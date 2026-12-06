@@ -35,14 +35,19 @@ namespace ARSandbox
         {
             MockDepthFile,      // Replays a recorded Kinect frame (MockData/DepthData.txt).
             HeightMapTexture,   // Reads a greyscale height map. White = highest. Texture must have Read/Write enabled.
-            Flat                // Flat sand bed at FlatHeight.
+            Flat,               // Flat sand bed at FlatHeight.
+            PerlinNoise         // Generated test terrain (fractal Perlin noise), see the Perlin settings.
         }
 
-        // Frame size kept at the Kinect 2 resolution so the compute shaders and buffers need no changes yet.
-        public const int FRAME_WIDTH = 512;
-        public const int FRAME_HEIGHT = 424;
+        // The recorded Kinect frame is always 512 x 424.
+        public const int KINECT_WIDTH = 512;
+        public const int KINECT_HEIGHT = 424;
 
         public SourceMode Mode = SourceMode.MockDepthFile;
+
+        // Grid size for every mode except MockDepthFile. Square by default.
+        public int FrameWidth = 512;
+        public int FrameHeight = 512;
 
         [FormerlySerializedAs("SavedData")]
         public TextAsset MockDepthData;
@@ -51,6 +56,16 @@ namespace ARSandbox
         public float FlatHeight = 0.5f;
 
         // Depth (mm) given to the highest and lowest heights. These also become the sandbox's min/max depth.
+        [Header("Perlin test terrain")]
+        public int PerlinSeed = 1;
+        // Feature size: higher = more, smaller hills.
+        public float PerlinScale = 3f;
+        [Range(1, 6)]
+        public int PerlinOctaves = 4;
+        // Output height range (0..1) the noise is mapped into.
+        [Range(0, 1)] public float PerlinMinHeight = 0.15f;
+        [Range(0, 1)] public float PerlinMaxHeight = 0.85f;
+
         public float NearDepth = 1100;
         public float FarDepth = 1400;
 
@@ -62,10 +77,20 @@ namespace ARSandbox
         private bool dataReady = false;
         private bool newData = false;
 
-        void Start()
+        private int FRAME_WIDTH;
+        private int FRAME_HEIGHT;
+
+        void Awake()
         {
+            bool mock = Mode == SourceMode.MockDepthFile && MockDepthData != null;
+            FRAME_WIDTH = mock ? KINECT_WIDTH : Mathf.Max(16, FrameWidth);
+            FRAME_HEIGHT = mock ? KINECT_HEIGHT : Mathf.Max(16, FrameHeight);
             depthData = new ushort[FRAME_WIDTH * FRAME_HEIGHT];
             heights = new float[FRAME_WIDTH * FRAME_HEIGHT];
+        }
+
+        void Start()
+        {
 
             if (Mode == SourceMode.MockDepthFile && MockDepthData != null)
             {
@@ -75,6 +100,10 @@ namespace ARSandbox
             else if (Mode == SourceMode.HeightMapTexture && HeightMap != null)
             {
                 LoadHeightMap(HeightMap);
+            }
+            else if (Mode == SourceMode.PerlinNoise)
+            {
+                GeneratePerlin(PerlinSeed);
             }
             else
             {
@@ -133,6 +162,39 @@ namespace ARSandbox
                     heights[y * FRAME_WIDTH + x] = texture.GetPixelBilinear(u, v).r;
                 }
             }
+            DepthFromHeights(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+        }
+        // Fractal Perlin noise terrain. Call again with a new seed to regenerate at runtime.
+        public void GeneratePerlin(int seed)
+        {
+            System.Random random = new System.Random(seed);
+            Vector2[] offsets = new Vector2[PerlinOctaves];
+            for (int o = 0; o < PerlinOctaves; o++)
+                offsets[o] = new Vector2((float)random.NextDouble() * 1000f, (float)random.NextDouble() * 1000f);
+
+            // Square cells: scale both axes by the longer side.
+            float side = Mathf.Max(FRAME_WIDTH, FRAME_HEIGHT);
+            float min = float.MaxValue, max = float.MinValue;
+            for (int y = 0; y < FRAME_HEIGHT; y++)
+            {
+                for (int x = 0; x < FRAME_WIDTH; x++)
+                {
+                    float value = 0, amplitude = 1, frequency = PerlinScale;
+                    for (int o = 0; o < PerlinOctaves; o++)
+                    {
+                        value += amplitude * Mathf.PerlinNoise(x / side * frequency + offsets[o].x,
+                                                               y / side * frequency + offsets[o].y);
+                        amplitude *= 0.5f;
+                        frequency *= 2f;
+                    }
+                    heights[y * FRAME_WIDTH + x] = value;
+                    if (value < min) min = value;
+                    if (value > max) max = value;
+                }
+            }
+            float range = Mathf.Max(1e-5f, max - min);
+            for (int i = 0; i < heights.Length; i++)
+                heights[i] = Mathf.Lerp(PerlinMinHeight, PerlinMaxHeight, (heights[i] - min) / range);
             DepthFromHeights(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
         }
         public void SetFlat(float height)
