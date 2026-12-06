@@ -1,7 +1,21 @@
 {
+  "scopedRegistries": [
+    {
+      "name": "Meta XR",
+      "url": "https://npm.developer.oculus.com",
+      "scopes": [
+        "com.meta.xr.sdk"
+      ]
+    }
+  ],
   "dependencies": {
+    "com.meta.xr.sdk.core": "210.0.0",
+    "com.unity.inputsystem": "1.20.2",
+    "com.unity.xr.management": "4.6.1",
+    "com.unity.xr.openxr": "1.19.0",
     "com.unity.ugui": "2.0.0",
     "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.assetbundle": "1.0.0",
     "com.unity.modules.audio": "1.0.0",
     "com.unity.modules.imageconversion": "1.0.0",
     "com.unity.modules.imgui": "1.0.0",
