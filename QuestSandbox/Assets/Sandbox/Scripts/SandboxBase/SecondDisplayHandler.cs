@@ -80,6 +80,21 @@ namespace ARSandbox
             }
         }
 
+        // The sandbox preview RawImages use an opaque Unlit/Texture material (fine in screen space, where depth
+        // is ignored). In world space it draws in the opaque queue and writes depth, then the transparent
+        // panel Image behind it draws over it on the same plane and z-fights. Swap any non-UI material on the
+        // canvas's graphics back to the default UI material (null), which draws in hierarchy order.
+        private void UseUIMaterialsInWorldSpace()
+        {
+            foreach (Graphic graphic in UICanvas.GetComponentsInChildren<Graphic>(true))
+            {
+                Material material = graphic.material;
+                if (material == null || material == graphic.defaultMaterial) continue;
+                if (material.shader != null && material.shader.name.StartsWith("UI/")) continue;
+                graphic.material = null;
+            }
+        }
+
         private void SetUpWorldSpacePanel()
         {
             // The settings UI behaves as if a second screen exists (touch-style menus, no projector-only paths).
@@ -97,6 +112,7 @@ namespace ARSandbox
             }
 
             UICanvas.renderMode = RenderMode.WorldSpace;
+            UseUIMaterialsInWorldSpace();
             UICanvas.worldCamera = Camera.main;
 
             RectTransform rect = UICanvas.GetComponent<RectTransform>();
