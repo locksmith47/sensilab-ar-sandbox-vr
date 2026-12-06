@@ -20,6 +20,9 @@
 //
 
 
+using System.Collections.Generic;
+using System.Text;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -50,6 +53,23 @@ namespace ARSandbox
         public bool LogFrameTimes = true;
         public float LogInterval = 5f;
 
+        // Main-thread breakdown, logged with the frame times. Markers that don't exist in this
+        // Unity version are skipped.
+        static readonly string[] Markers =
+        {
+            "PlayerLoop", "EditorLoop",
+            "Update.ScriptRunBehaviourUpdate", "PreLateUpdate.ScriptRunBehaviourLateUpdate",
+            "PostLateUpdate.FinishFrameRendering", "Camera.Render", "Render.OpaqueGeometry",
+            "Gfx.WaitForPresentOnGfxThread", "Gfx.WaitForRenderThread", "Gfx.WaitForGfxCommandsFromMainThread",
+            "XR.WaitForGPU", "XRWaitForGPU", "WaitForTargetFPS", "Semaphore.WaitForSignal",
+            "Physics.Simulate", "Physics.ProcessReports", "Canvas.SendWillRenderCanvases", "UIEvents.ProcessEvents",
+            "GC.Collect", "Profiler.CollectEditorStats", "Debug.Log",
+        };
+        private readonly List<KeyValuePair<string, ProfilerRecorder>> recorders = new List<KeyValuePair<string, ProfilerRecorder>>();
+        private readonly Dictionary<string, double> markerTotals = new Dictionary<string, double>();
+        private ProfilerRecorder gcAlloc;
+        private long gcBytes;
+
         private float logStart;
         private int frames;
         private float worstFrame;
@@ -63,6 +83,20 @@ namespace ARSandbox
             QualitySettings.shadows = ShadowQuality.Disable;
             if (MaxMSAA > 0 && QualitySettings.antiAliasing > MaxMSAA) QualitySettings.antiAliasing = MaxMSAA;
             logStart = Time.unscaledTime;
+
+            foreach (string marker in Markers)
+            {
+                var recorder = ProfilerRecorder.StartNew(ProfilerCategory.Any, marker);
+                if (recorder.Valid) recorders.Add(new KeyValuePair<string, ProfilerRecorder>(marker, recorder));
+                else recorder.Dispose();
+            }
+            gcAlloc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC.Alloc");
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var pair in recorders) pair.Value.Dispose();
+            gcAlloc.Dispose();
         }
 
         private void Update()
@@ -70,11 +104,26 @@ namespace ARSandbox
             if (!LogFrameTimes) return;
             frames++;
             worstFrame = Mathf.Max(worstFrame, Time.unscaledDeltaTime);
+            foreach (var pair in recorders)
+            {
+                double ms = pair.Value.LastValue * 1e-6;   // nanoseconds -> ms
+                double total;
+                markerTotals.TryGetValue(pair.Key, out total);
+                markerTotals[pair.Key] = total + ms;
+            }
+            if (gcAlloc.Valid) gcBytes += gcAlloc.LastValue;
             float elapsed = Time.unscaledTime - logStart;
             if (elapsed >= LogInterval)
             {
                 Debug.Log("[VRPerformance] avg " + (elapsed / frames * 1000f).ToString("F1") + " ms (" + (frames / elapsed).ToString("F0")
                           + " fps), worst " + (worstFrame * 1000f).ToString("F1") + " ms");
+                var breakdown = new StringBuilder("[VRPerformance] main thread ms/frame:");
+                foreach (var pair in markerTotals)
+                    if (pair.Value / frames >= 0.05) breakdown.Append(" ").Append(pair.Key).Append("=").Append((pair.Value / frames).ToString("F2"));
+                breakdown.Append(" | GC alloc/frame=").Append((gcBytes / (double)frames / 1024.0).ToString("F1")).Append(" KB");
+                Debug.Log(breakdown.ToString());
+                markerTotals.Clear();
+                gcBytes = 0;
                 logStart = Time.unscaledTime;
                 frames = 0;
                 worstFrame = 0;
