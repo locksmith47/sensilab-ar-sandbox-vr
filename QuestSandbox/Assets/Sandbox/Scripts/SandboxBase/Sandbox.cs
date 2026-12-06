@@ -159,7 +159,7 @@ namespace ARSandbox
             {
                 LoadData();
 
-                if (Input.GetKeyDown("="))
+                if (SandboxInput.GetKeyDown("="))
                 {
                     CalibrationManager.StartCalibration();
                 }

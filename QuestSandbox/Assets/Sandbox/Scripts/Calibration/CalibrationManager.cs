@@ -102,7 +102,7 @@ namespace ARSandbox
                     {
                         CalibrationPointInteractions();
                     }
-                    if (Input.GetKeyDown(KeyCode.Return))
+                    if (SandboxInput.GetKeyDown(KeyCode.Return))
                     {
                         UI_CompleteBoxCalibration();
                     }
@@ -111,9 +111,9 @@ namespace ARSandbox
                 {
                     if (SecondDisplayHandler.USING_ONLY_PROJECTOR)
                     {
-                        HandleDepthCalibration(Input.mousePosition, false);
+                        HandleDepthCalibration(SandboxInput.mousePosition, false);
                     }
-                    if (Input.GetKeyDown(KeyCode.Return))
+                    if (SandboxInput.GetKeyDown(KeyCode.Return))
                     {
                         CalibrationMode = CalibrationMode.LensShiftCalibration;
                         Sandbox.RenderRawData(false);
@@ -572,13 +572,13 @@ namespace ARSandbox
         // Projection cameras at this point are zoomed out.
         private void CalibrationPointInteractions()
         {
-            Vector2 mousePos = Input.mousePosition;
+            Vector2 mousePos = SandboxInput.mousePosition;
             Vector3 worldPos = SandboxUICameras[0].ScreenToWorldPoint(new Vector3(mousePos.x, mousePos.y, 0));
             CalibrationPointInteractions(worldPos);
         }
         public void CalibrationPointInteractions(Vector2 viewportPos)
         {
-            Vector2 mousePos = Input.mousePosition;
+            Vector2 mousePos = SandboxInput.mousePosition;
             Vector3 worldPos = SandboxUICameras[0].ViewportToWorldPoint(viewportPos);
             CalibrationPointInteractions(worldPos);
         }
@@ -593,7 +593,7 @@ namespace ARSandbox
         }
         private void CalibrationPointInteractions(Vector3 worldPos)
         {
-            if (Input.GetMouseButtonDown(0))
+            if (SandboxInput.GetMouseButtonDown(0))
             {
                 Collider2D collider2D = Physics2D.OverlapPoint(new Vector2(worldPos.x, worldPos.y));
 
@@ -607,7 +607,7 @@ namespace ARSandbox
             }
             else if (grabbedPoint != null)
             {
-                if (Input.GetMouseButton(0))
+                if (SandboxInput.GetMouseButton(0))
                 {
                     grabbedPoint.transform.position = new Vector3(worldPos.x, worldPos.y, -1.01f) + grabOffset;
 
@@ -627,7 +627,7 @@ namespace ARSandbox
                         UpdateSandboxBoundLines();
                     }
                 }
-                else if (Input.GetMouseButtonUp(0))
+                else if (SandboxInput.GetMouseButtonUp(0))
                 {
                     DropCalibartionPoint();
                 }
@@ -736,7 +736,7 @@ namespace ARSandbox
         // --------- Depth Calibration ----------
         public void HandleDepthCalibration(Vector2 position, bool usingViewportPoint)
         {
-            if (Input.GetMouseButtonDown(0))
+            if (SandboxInput.GetMouseButtonDown(0))
             {
                 Ray ray;
                 if (usingViewportPoint)
@@ -775,47 +775,47 @@ namespace ARSandbox
         }
         private void LensShiftKeyboardInput()
         {
-            if (Input.GetKey("q"))
+            if (SandboxInput.GetKey("q"))
             {
                 UI_ChangeLensShift(true);
             }
-            if (Input.GetKey("e"))
+            if (SandboxInput.GetKey("e"))
             {
                 UI_ChangeLensShift(false);
             }
-            if (Input.GetKey("w"))
+            if (SandboxInput.GetKey("w"))
             {
                 UI_ChangeCameraTranslationY(false);
             }
-            if (Input.GetKey("s"))
+            if (SandboxInput.GetKey("s"))
             {
                 UI_ChangeCameraTranslationY(true);
             }
-            if (Input.GetKey("a"))
+            if (SandboxInput.GetKey("a"))
             {
                 UI_ChangeCameraTranslationX(false);
             }
-            if (Input.GetKey("d"))
+            if (SandboxInput.GetKey("d"))
             {
                 UI_ChangeCameraTranslationX(true);
             }
-            if (Input.GetKey("r"))
+            if (SandboxInput.GetKey("r"))
             {
                 UI_ResetLensShiftCalibration();
             }
-            if (Input.GetKey("z"))
+            if (SandboxInput.GetKey("z"))
             {
                 UI_ChangeCameraScaleX(true);
             }
-            if (Input.GetKey("x"))
+            if (SandboxInput.GetKey("x"))
             {
                 UI_ChangeCameraScaleX(false);
             }
-            if (Input.GetKey("c"))
+            if (SandboxInput.GetKey("c"))
             {
                 UI_ChangeCameraScaleY(true);
             }
-            if (Input.GetKey("v"))
+            if (SandboxInput.GetKey("v"))
             {
                 UI_ChangeCameraScaleY(false);
             }
