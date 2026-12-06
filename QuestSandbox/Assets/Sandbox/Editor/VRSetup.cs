@@ -12,7 +12,9 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
+using UnityEditor.XR.OpenXR.Features;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.XR.Management;
 using UnityEngine.XR.OpenXR;
 
@@ -23,6 +25,8 @@ namespace ARSandbox.EditorTools
         const string SourceScene = "Assets/Sandbox/Scenes/SandboxScene.unity";
         const string VRScene = "Assets/Sandbox/Scenes/SandboxVR.unity";
         const string XRSettingsFolder = "Assets/XR";
+        const string VRMaterialsFolder = "Assets/Sandbox/Materials/VR";
+        static readonly Color BoxGrey = new Color(0.25f, 0.25f, 0.27f);
 
         // OpenXR features to switch on, by class name, so this file doesn't depend on exact namespaces.
         static readonly HashSet<string> FeaturesToEnable = new HashSet<string>
@@ -81,6 +85,8 @@ namespace ARSandbox.EditorTools
             }
             // The sandbox shaders aren't single-pass-instanced aware yet.
             openXR.renderMode = OpenXRSettings.RenderMode.MultiPass;
+            // Feature instances are only created once the feature list is refreshed (the settings UI normally does this).
+            FeatureHelpers.RefreshFeatures(group);
             foreach (var feature in openXR.GetFeatures())
             {
                 if (FeaturesToEnable.Contains(feature.GetType().Name))
@@ -110,10 +116,18 @@ namespace ARSandbox.EditorTools
 
             // Room anchors: sandpit on a table in front of the user, settings panel to its right.
             var sandpitAnchor = new GameObject("VRSandpitAnchor");
-            sandpitAnchor.transform.position = new Vector3(0f, 0.8f, 0.7f);
+            sandpitAnchor.transform.position = new Vector3(0f, 1.0f, 0.7f);
             var panelAnchor = new GameObject("VRSettingsPanelAnchor");
             panelAnchor.transform.position = new Vector3(0.85f, 1.15f, 0.7f);
             panelAnchor.transform.rotation = Quaternion.Euler(0f, 30f, 0f);
+
+            // Floating open-top tray around the terrain (1.0 m x 0.828 m, sand bed at local y = 0).
+            var tray = sandpitAnchor.transform;
+            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(1.06f, 0.06f, 0.888f), BoxGrey);
+            Box("SandpitWallLeft", tray, new Vector3(-0.515f, 0.07f, 0f), new Vector3(0.03f, 0.26f, 0.888f), BoxGrey);
+            Box("SandpitWallRight", tray, new Vector3(0.515f, 0.07f, 0f), new Vector3(0.03f, 0.26f, 0.888f), BoxGrey);
+            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -0.429f), new Vector3(1.06f, 0.26f, 0.03f), BoxGrey);
+            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, 0.429f), new Vector3(1.06f, 0.26f, 0.03f), BoxGrey);
 
             // Projector camera: no longer the main camera, and not rendered (the headset replaces it).
             var projector = GameObject.Find("SandboxProjectorCamera");
@@ -140,8 +154,8 @@ namespace ARSandbox.EditorTools
             ovrManager.isInsightPassthroughEnabled = true;
             ovrManager.trackingOriginType = OVRManager.TrackingOrigin.FloorLevel;
 
-            var passthrough = rig.AddComponent<OVRPassthroughLayer>();
-            passthrough.overlayType = OVROverlay.OverlayType.Underlay;
+            // Meta XR Core 210 always draws OVRPassthroughLayer as an underlay; there is no overlay-type setting.
+            rig.AddComponent<OVRPassthroughLayer>();
 
             var centerEye = rig.GetComponentsInChildren<Camera>(true).First(c => c.name == "CenterEyeAnchor");
             centerEye.tag = "MainCamera";
@@ -165,6 +179,21 @@ namespace ARSandbox.EditorTools
                 EditorUtility.SetDirty(display);
             }
 
+            // Backing box just behind the panel, centred on the canvas even if its pivot isn't.
+            float panelWidth = display != null ? display.PanelWidthMetres : 0.6f;
+            Vector2 refSize = new Vector2(1920, 1080);
+            Vector2 pivot = new Vector2(0.5f, 0.5f);
+            if (display != null && display.UICanvas != null)
+            {
+                var scaler = display.UICanvas.GetComponent<CanvasScaler>();
+                if (scaler != null) refSize = scaler.referenceResolution;
+                pivot = display.UICanvas.GetComponent<RectTransform>().pivot;
+            }
+            float panelHeight = panelWidth * refSize.y / refSize.x;
+            var backingPos = new Vector3((0.5f - pivot.x) * panelWidth, (0.5f - pivot.y) * panelHeight, 0.02f);
+            Box("SettingsPanelBacking", panelAnchor.transform, backingPos,
+                new Vector3(panelWidth + 0.06f, panelHeight + 0.06f, 0.03f), BoxGrey);
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
 
@@ -172,6 +201,32 @@ namespace ARSandbox.EditorTools
             var scenes = EditorBuildSettings.scenes.Where(s => s.path != VRScene).ToList();
             scenes.Insert(0, new EditorBuildSettingsScene(VRScene, true));
             EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        // Collider-less cube with a Standard material saved as an asset, so the scene keeps the reference.
+        static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale, Color color)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = localScale;
+
+            if (!AssetDatabase.IsValidFolder(VRMaterialsFolder))
+                AssetDatabase.CreateFolder("Assets/Sandbox/Materials", "VR");
+            string matPath = VRMaterialsFolder + "/" + name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Standard"));
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            mat.color = color;
+            EditorUtility.SetDirty(mat);
+            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
         }
     }
 }
