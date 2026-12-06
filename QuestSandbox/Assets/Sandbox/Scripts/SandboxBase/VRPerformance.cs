@@ -26,6 +26,7 @@ using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.XR;
 
 namespace ARSandbox
 {
@@ -71,6 +72,11 @@ namespace ARSandbox
         private ProfilerRecorder gcAlloc;
         private long gcBytes;
 
+        // CPU main / CPU render / GPU frame times from FrameTimingManager (needs Frame Timing Stats on in Player settings).
+        private readonly FrameTiming[] frameTimings = new FrameTiming[1];
+        private double mainMs, renderMs, gpuMs;
+        private int timingSamples;
+
         private float logStart;
         private int frames;
         private float worstFrame;
@@ -93,7 +99,7 @@ namespace ARSandbox
             {
                 string name = ProfilerRecorderHandle.GetDescription(handle).Name;
                 if (!wanted.Remove(name)) continue;
-                var recorder = new ProfilerRecorder(handle, 1, ProfilerRecorderOptions.Default | ProfilerRecorderOptions.StartImmediately);
+                var recorder = new ProfilerRecorder(handle, 1, ProfilerRecorderOptions.Default | ProfilerRecorderOptions.SumAllSamplesInFrame | ProfilerRecorderOptions.StartImmediately);
                 if (recorder.Valid) recorders.Add(new KeyValuePair<string, ProfilerRecorder>(name, recorder));
                 else recorder.Dispose();
             }
@@ -119,6 +125,14 @@ namespace ARSandbox
                 markerTotals[pair.Key] = total + ms;
             }
             if (gcAlloc.Valid) gcBytes += gcAlloc.LastValue;
+            FrameTimingManager.CaptureFrameTimings();
+            if (FrameTimingManager.GetLatestTimings(1, frameTimings) > 0)
+            {
+                mainMs += frameTimings[0].cpuMainThreadFrameTime;
+                renderMs += frameTimings[0].cpuRenderThreadFrameTime;
+                gpuMs += frameTimings[0].gpuFrameTime;
+                timingSamples++;
+            }
             float elapsed = Time.unscaledTime - logStart;
             if (elapsed >= LogInterval)
             {
@@ -129,6 +143,16 @@ namespace ARSandbox
                     if (pair.Value / frames >= 0.05) breakdown.Append(" ").Append(pair.Key).Append("=").Append((pair.Value / frames).ToString("F2"));
                 breakdown.Append(" | GC alloc/frame=").Append((gcBytes / (double)frames / 1024.0).ToString("F1")).Append(" KB");
                 Debug.Log(breakdown.ToString());
+                if (timingSamples > 0)
+                    Debug.Log("[VRPerformance] busy ms/frame: CPU main " + (mainMs / timingSamples).ToString("F2")
+                              + ", CPU render " + (renderMs / timingSamples).ToString("F2")
+                              + ", GPU " + (gpuMs / timingSamples).ToString("F2")
+                              + " | eye texture " + XRSettings.eyeTextureWidth + "x" + XRSettings.eyeTextureHeight
+                              + ", MSAA " + QualitySettings.antiAliasing);
+                else
+                    Debug.Log("[VRPerformance] no FrameTimingManager data (Frame Timing Stats off?)");
+                mainMs = renderMs = gpuMs = 0;
+                timingSamples = 0;
                 markerTotals.Clear();
                 gcBytes = 0;
                 logStart = Time.unscaledTime;
