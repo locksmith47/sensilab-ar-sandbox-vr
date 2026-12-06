@@ -22,6 +22,8 @@
 using System;
 using UnityEngine;
 using UnityEngine.Serialization;
+using UnityEngine.Rendering;
+using Unity.Collections;
 
 namespace ARSandbox
 {
@@ -118,6 +120,9 @@ namespace ARSandbox
         private Vector3[] collMeshVertices;
         private int[] collMeshTris;
         private int colliderDelay = 0;
+        // Async readback of the collider mesh, so the CPU never waits on the GPU.
+        private bool collMeshReadbackPending = false;
+        private int collMeshBufferGeneration = 0;
 
         private byte[] rawDepthData;
         public ushort[] depthDataBuffer { get; private set; }
@@ -554,8 +559,40 @@ namespace ARSandbox
 
             return renderTexture;
         }
+        private void RequestColliderMeshReadback()
+        {
+            int generation = collMeshBufferGeneration;
+            bool trisDone = false, vertsDone = false, failed = false;
+            collMeshReadbackPending = true;
+
+            Action<AsyncGPUReadbackRequest, bool> onDone = (request, isVertices) =>
+            {
+                // Buffers were released or recreated since the request: drop the result.
+                if (generation != collMeshBufferGeneration) return;
+
+                if (request.hasError) failed = true;
+                else if (isVertices)
+                    NativeArray<Vector3>.Copy(request.GetData<Vector3>(), 0, collMeshVertices, 0, collMeshVertices.Length);
+                else
+                    NativeArray<int>.Copy(request.GetData<int>(), 0, collMeshTris, 0, collMeshTris.Length);
+
+                if (isVertices) vertsDone = true; else trisDone = true;
+                if (!trisDone || !vertsDone) return;
+
+                collMeshReadbackPending = false;
+                if (failed) return;
+
+                colliderMesh.vertices = collMeshVertices;
+                colliderMesh.triangles = collMeshTris;
+                meshCollider.sharedMesh = colliderMesh;
+            };
+            AsyncGPUReadback.Request(collMeshVertices_Buffer, request => onDone(request, true));
+            AsyncGPUReadback.Request(collMeshTris_Buffer, request => onDone(request, false));
+        }
         private void ReleaseBuffers()
         {
+            collMeshBufferGeneration++;
+            collMeshReadbackPending = false;
             if (initialCalibrationComplete)
             {
                 internalLowPassDataRT.Release();
@@ -730,15 +767,9 @@ namespace ARSandbox
                                                         meshStart, MESH_XY_STRIDE_DS3, MESH_Z_SCALE);
             }
 
-            if (colliderDelay == COLL_MESH_DELAY)
+            if (colliderDelay >= COLL_MESH_DELAY && !collMeshReadbackPending)
             {
-                collMeshVertices_Buffer.GetData(collMeshVertices);
-                collMeshTris_Buffer.GetData(collMeshTris);
-
-                colliderMesh.vertices = collMeshVertices;
-                colliderMesh.triangles = collMeshTris;
-
-                meshCollider.sharedMesh = colliderMesh;
+                RequestColliderMeshReadback();
                 colliderDelay = 0;
             }
             else

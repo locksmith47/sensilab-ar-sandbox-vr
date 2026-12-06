@@ -22,6 +22,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using Unity.Collections;
 
 namespace ARSandbox
 {
@@ -71,6 +73,9 @@ namespace ARSandbox
         private RenderTexture contourRT, sobelRT, maximalContourRT;
         private ComputeBuffer contourPathsBuffer;
         private int[] linePixels;
+        // Async readback of the contour paths, so the CPU never waits on the GPU.
+        private bool contourReadbackPending = false;
+        private int contourBufferGeneration = 0;
         private float texHeight = 256;
         private Point rT_Size;
 
@@ -132,6 +137,8 @@ namespace ARSandbox
         }
         private void ReleaseBuffers()
         {
+            contourBufferGeneration++;
+            contourReadbackPending = false;
             if (contourRT != null)
             {
                 contourRT.Release();
@@ -294,12 +301,30 @@ namespace ARSandbox
         {
             if (ContourLabelsEnabled && !CalibrationManager.IsCalibrating)
             {
+                // Skip this frame if the previous readback hasn't come back yet.
+                if (contourReadbackPending) return;
+
                 SandboxCSHelper.Run_ContourSobelFilter(SandboxCS, contourRT, sobelRT);
                 SandboxCSHelper.Run_ContourNonMaximalSupression(SandboxCS, sobelRT, maximalContourRT);
                 SandboxCSHelper.Run_ContourFindPaths(SandboxCS, maximalContourRT, contourPathsBuffer);
 
-                contourPathsBuffer.GetData(linePixels);
+                int generation = contourBufferGeneration;
+                contourReadbackPending = true;
+                AsyncGPUReadback.Request(contourPathsBuffer, request =>
+                {
+                    if (generation != contourBufferGeneration) return;
+                    contourReadbackPending = false;
+                    if (request.hasError || !ContourLabelsEnabled) return;
 
+                    NativeArray<int>.Copy(request.GetData<int>(), 0, linePixels, 0, linePixels.Length);
+                    ProcessContourLabels();
+                });
+            }
+        }
+
+        void ProcessContourLabels()
+        {
+            {
                 ContourLineProcessor.ProcessContourPixels(linePixels, rT_Size);
 
                 if (delayedRemoveLabels)
