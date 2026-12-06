@@ -76,6 +76,15 @@ namespace ARSandbox
         // Async readback of the contour paths, so the CPU never waits on the GPU.
         private bool contourReadbackPending = false;
         private int contourBufferGeneration = 0;
+        // Label generation runs on the CPU and is heavy, so cap how often it runs. While the terrain
+        // keeps changing (sculpting), labels update at this rate; the last change is always processed.
+        [Range(1f, 60f)]
+        public float MaxLabelUpdatesPerSecond = 5f;
+        private bool contourLabelsDirty = false;
+        private float nextLabelUpdateTime = 0f;
+        // Main-thread time spent on label generation, read by VRPerformance.
+        public static double LabelMsTotal;
+        private readonly System.Diagnostics.Stopwatch labelStopwatch = new System.Diagnostics.Stopwatch();
         private float texHeight = 256;
         private Point rT_Size;
 
@@ -299,27 +308,36 @@ namespace ARSandbox
 
         void OnNewProcessedData()
         {
-            if (ContourLabelsEnabled && !CalibrationManager.IsCalibrating)
+            contourLabelsDirty = true;
+        }
+
+        void Update()
+        {
+            if (!contourLabelsDirty || contourReadbackPending) return;
+            if (Time.unscaledTime < nextLabelUpdateTime) return;
+            if (!ContourLabelsEnabled || CalibrationManager.IsCalibrating) { contourLabelsDirty = false; return; }
+
+            contourLabelsDirty = false;
+            nextLabelUpdateTime = Time.unscaledTime + 1f / Mathf.Max(1f, MaxLabelUpdatesPerSecond);
+
+            SandboxCSHelper.Run_ContourSobelFilter(SandboxCS, contourRT, sobelRT);
+            SandboxCSHelper.Run_ContourNonMaximalSupression(SandboxCS, sobelRT, maximalContourRT);
+            SandboxCSHelper.Run_ContourFindPaths(SandboxCS, maximalContourRT, contourPathsBuffer);
+
+            int generation = contourBufferGeneration;
+            contourReadbackPending = true;
+            AsyncGPUReadback.Request(contourPathsBuffer, request =>
             {
-                // Skip this frame if the previous readback hasn't come back yet.
-                if (contourReadbackPending) return;
+                if (generation != contourBufferGeneration) return;
+                contourReadbackPending = false;
+                if (request.hasError || !ContourLabelsEnabled) return;
 
-                SandboxCSHelper.Run_ContourSobelFilter(SandboxCS, contourRT, sobelRT);
-                SandboxCSHelper.Run_ContourNonMaximalSupression(SandboxCS, sobelRT, maximalContourRT);
-                SandboxCSHelper.Run_ContourFindPaths(SandboxCS, maximalContourRT, contourPathsBuffer);
-
-                int generation = contourBufferGeneration;
-                contourReadbackPending = true;
-                AsyncGPUReadback.Request(contourPathsBuffer, request =>
-                {
-                    if (generation != contourBufferGeneration) return;
-                    contourReadbackPending = false;
-                    if (request.hasError || !ContourLabelsEnabled) return;
-
-                    NativeArray<int>.Copy(request.GetData<int>(), 0, linePixels, 0, linePixels.Length);
-                    ProcessContourLabels();
-                });
-            }
+                labelStopwatch.Restart();
+                NativeArray<int>.Copy(request.GetData<int>(), 0, linePixels, 0, linePixels.Length);
+                ProcessContourLabels();
+                labelStopwatch.Stop();
+                LabelMsTotal += labelStopwatch.Elapsed.TotalMilliseconds;
+            });
         }
 
         void ProcessContourLabels()

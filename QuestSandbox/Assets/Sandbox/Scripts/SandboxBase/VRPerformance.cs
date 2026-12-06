@@ -141,6 +141,8 @@ namespace ARSandbox
                 var breakdown = new StringBuilder("[VRPerformance] main thread ms/frame:");
                 foreach (var pair in markerTotals)
                     if (pair.Value / frames >= 0.05) breakdown.Append(" ").Append(pair.Key).Append("=").Append((pair.Value / frames).ToString("F2"));
+                breakdown.Append(" ContourLabels=").Append((TopographyLabelManager.LabelMsTotal / frames).ToString("F2"));
+                TopographyLabelManager.LabelMsTotal = 0;
                 breakdown.Append(" | GC alloc/frame=").Append((gcBytes / (double)frames / 1024.0).ToString("F1")).Append(" KB");
                 Debug.Log(breakdown.ToString());
                 if (timingSamples > 0)

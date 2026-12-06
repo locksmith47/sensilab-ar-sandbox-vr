@@ -61,16 +61,27 @@ namespace ARSandbox
             public bool LoopDetector;
             public bool ContourLabelPlaced;
 
-            public ContourNode(int ContourDepth, int ContourAngle, Point GridPosition,
+            public ContourNode Set(int ContourDepth, int ContourAngle, Point GridPosition,
                                     Vector2 NormalisedPosition, ContourNode Child)
             {
+                this.LoopDetector = false;
                 this.ContourDepth = ContourDepth;
                 this.ContourAngle = ContourAngle / 255.0f * 360.0f;
                 this.GridPosition = GridPosition;
                 this.NormalisedPosition = NormalisedPosition;
                 this.Child = Child;
                 this.ContourLabelPlaced = false;
+                return this;
             }
+        }
+
+        // Nodes are reused between runs instead of allocated per contour pixel (avoids GC churn).
+        private static readonly List<ContourNode> nodePool = new List<ContourNode>();
+        private static int nodesUsed;
+        private static ContourNode NewNode(int depth, int angle, Point gridPosition, Vector2 normalisedPosition)
+        {
+            if (nodesUsed == nodePool.Count) nodePool.Add(new ContourNode());
+            return nodePool[nodesUsed++].Set(depth, angle, gridPosition, normalisedPosition, null);
         }
 
         private class ContourNodeStorage
@@ -154,6 +165,7 @@ namespace ARSandbox
                 contourNodeStorage = new ContourNodeStorage();
             }
             contourNodeStorage.ClearNodeStorage();
+            nodesUsed = 0;
             negateLoopDetector = false;
 
             for (int i = 0; i < contourPixels.Length; i++)
@@ -180,8 +192,8 @@ namespace ARSandbox
                     }
 
                     ContourNode currContourNode, prevContourNode, rootContourNode;
-                    rootContourNode = new ContourNode(rootContourDepth, currAngle, new Point(xPos, yPos),
-                        new Vector2(xPos / (float)imageSize.x, yPos / (float)imageSize.y), null);
+                    rootContourNode = NewNode(rootContourDepth, currAngle, new Point(xPos, yPos),
+                        new Vector2(xPos / (float)imageSize.x, yPos / (float)imageSize.y));
 
                     contourNodeStorage.AddNode(rootContourNode.ContourDepth, rootContourNode);
 
@@ -257,8 +269,8 @@ namespace ARSandbox
                             {
                                 currAngle = (currPixel & ANGLE_OPERATOR) >> 16;
 
-                                currContourNode = new ContourNode(currContourDepth, currAngle, new Point(currXPos, currYPos),
-                                    new Vector2(currXPos / (float)imageSize.x, currYPos / (float)imageSize.y), null);
+                                currContourNode = NewNode(currContourDepth, currAngle, new Point(currXPos, currYPos),
+                                    new Vector2(currXPos / (float)imageSize.x, currYPos / (float)imageSize.y));
                                 prevContourNode.Child = currContourNode;
                                 contourNodeGrid[currIndex] = currContourNode;
 
@@ -362,13 +374,21 @@ namespace ARSandbox
         {
             if (contourNodeStorage != null)
             {
-                potentialLabelPositions = new List<ContourLabelProps>[MaxDepthLevel];
-                potentialCentreLabelPositions = new List<ContourCentreLabelProps>[MaxDepthLevel];
+                if (potentialLabelPositions == null)
+                {
+                    potentialLabelPositions = new List<ContourLabelProps>[MaxDepthLevel];
+                    potentialCentreLabelPositions = new List<ContourCentreLabelProps>[MaxDepthLevel];
+                    for (int i = 0; i < MaxDepthLevel; i++)
+                    {
+                        potentialLabelPositions[i] = new List<ContourLabelProps>();
+                        potentialCentreLabelPositions[i] = new List<ContourCentreLabelProps>();
+                    }
+                }
 
                 for (int i = 0; i < MaxDepthLevel; i++)
                 {
-                    potentialLabelPositions[i] = new List<ContourLabelProps>();
-                    potentialCentreLabelPositions[i] = new List<ContourCentreLabelProps>();
+                    potentialLabelPositions[i].Clear();
+                    potentialCentreLabelPositions[i].Clear();
                     int numContourLines = contourNodeStorage.contourRoots[i].Count;
 
                     for (int j = 0; j < numContourLines; j++)
