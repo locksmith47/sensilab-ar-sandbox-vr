@@ -42,7 +42,8 @@ namespace ARSandbox
         // point away from the user (a world-space canvas faces along -forward).
         public Transform PanelAnchor;
         // Physical width of the panel. Height follows the canvas's 16:9 reference resolution.
-        public float PanelWidthMetres = 1.7f;
+        // Set at startup by VRRoomLayout (its defaults live in code).
+        public float PanelWidthMetres = VRRoomLayout.DefaultPanelWidthMetres;
         // Resolution text is rasterised at, per canvas unit (one unit = one pixel of the 1920-wide layout).
         // Dynamic font textures have no mipmaps, so rasterising far finer than the headset shows the panel
         // (the old value was 4) makes glyphs shimmer and smear. About 1 to 2 suits a panel ~1 m away.
@@ -105,6 +106,11 @@ namespace ARSandbox
             // The settings UI behaves as if a second screen exists (touch-style menus, no projector-only paths).
             USING_ONLY_PROJECTOR = false;
             USING_SECOND_SCREEN = true;
+
+            // Panel size and placement, box colours and the key light, from VRRoomLayout's defaults.
+            VRRoomLayout layout = FindFirstObjectByType<VRRoomLayout>();
+            if (layout == null) layout = gameObject.AddComponent<VRRoomLayout>();
+            layout.Apply(this);
 
             Vector2 referenceSize = new Vector2(1920, 1080);
             CanvasScaler scaler = UICanvas.GetComponent<CanvasScaler>();

@@ -13,6 +13,7 @@ using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
 using UnityEditor.XR.OpenXR.Features;
+using Oculus.Interaction;
 using Oculus.Interaction.Editor.QuickActions;
 using Oculus.Interaction.OVR.Editor.QuickActions;
 using UnityEngine;
@@ -28,21 +29,11 @@ namespace ARSandbox.EditorTools
         const string VRScene = "Assets/Sandbox/Scenes/SandboxVR.unity";
         const string XRSettingsFolder = "Assets/XR";
         const string VRMaterialsFolder = "Assets/Sandbox/Materials/VR";
-        // Light grey (sRGB). The old 0.25 grey with no ambient light read as pure black in passthrough.
-        static readonly Color BoxGrey = new Color(0.62f, 0.62f, 0.64f);
-        // Share of the box colour added as emission, so faces the key light misses still read as grey.
-        const float BoxFill = 0.6f;
+        // Box colours, panel size and placement live in VRRoomLayout (applied again at runtime).
         // Width of the terrain in the room; also written to SandboxVRCamera so the tray and terrain agree.
         const float SandpitWidthMetres = 1.0f;
-
-        // Settings panel placement, relative to a standing user at the floor origin looking along +Z.
-        // The panel shows a 1920 x 1080 UI, so its size in the user's view decides how sharp it looks:
-        // 1.7 m at 1.2 m away covers about 70 degrees, versus about 31 degrees for the old 0.6 m panel.
-        const float PanelWidthMetres = 1.7f;
-        const float PanelDistanceMetres = 1.2f;     // horizontal, from the user's standing spot
-        const float PanelBearingDegrees = 63f;      // clockwise from straight ahead; clears the tray's right wall
-        const float PanelCentreHeightMetres = 1.45f;
-        const float EyeHeightMetres = 1.6f;         // the panel is turned to face this point
+        // Range the panel and tray can be resized to with a two-handed grab (1 = as built).
+        const float MinGrabScale = 0.5f, MaxGrabScale = 2f;
 
         // OpenXR features to switch on, by class name, so this file doesn't depend on exact namespaces.
         static readonly HashSet<string> FeaturesToEnable = new HashSet<string>
@@ -166,11 +157,11 @@ namespace ARSandbox.EditorTools
             var tray = sandpitAnchor.transform;
             float outerX = pitWidth + 0.06f, outerZ = pitDepth + 0.06f;
             float wallX = pitWidth / 2f + 0.015f, wallZ = pitDepth / 2f + 0.015f;
-            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ), BoxGrey);
-            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), BoxGrey);
-            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), BoxGrey);
-            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), BoxGrey);
-            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), BoxGrey);
+            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ));
+            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
+            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
+            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
+            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
 
             // Projector camera: no longer the main camera, and not rendered (the headset replaces it).
             var projector = GameObject.Find("SandboxProjectorCamera");
@@ -220,12 +211,12 @@ namespace ARSandbox.EditorTools
             {
                 display.UseWorldSpacePanel = true;
                 display.PanelAnchor = panelAnchor.transform;
-                display.PanelWidthMetres = PanelWidthMetres;
+                display.PanelWidthMetres = VRRoomLayout.DefaultPanelWidthMetres;
                 EditorUtility.SetDirty(display);
             }
 
-            // Backing box just behind the panel, centred on the canvas even if its pivot isn't.
-            float panelWidth = PanelWidthMetres;
+            // Backing box just behind the panel and a grab bar under it, centred on the canvas even if its pivot isn't.
+            float panelWidth = VRRoomLayout.DefaultPanelWidthMetres;
             Vector2 refSize = new Vector2(1920, 1080);
             Vector2 pivot = new Vector2(0.5f, 0.5f);
             if (display != null && display.UICanvas != null)
@@ -235,12 +226,16 @@ namespace ARSandbox.EditorTools
                 pivot = display.UICanvas.GetComponent<RectTransform>().pivot;
             }
             float panelHeight = panelWidth * refSize.y / refSize.x;
-            PlacePanelAnchor(panelAnchor.transform, panelWidth, panelHeight, pivot);
-            var backingPos = new Vector3((0.5f - pivot.x) * panelWidth, (0.5f - pivot.y) * panelHeight, 0.02f);
-            Box("SettingsPanelBacking", panelAnchor.transform, backingPos,
-                new Vector3(panelWidth + 0.06f, panelHeight + 0.06f, 0.03f), BoxGrey);
+            VRRoomLayout.PlacePanelAnchor(panelAnchor.transform, panelWidth, panelHeight, pivot,
+                VRRoomLayout.DefaultPanelDistanceMetres, VRRoomLayout.DefaultPanelBearingDegrees,
+                VRRoomLayout.DefaultPanelCentreHeightMetres, VRRoomLayout.DefaultEyeHeightMetres);
+            Box(VRRoomLayout.PanelBackingName, panelAnchor.transform, Vector3.zero, Vector3.one);
+            Box(VRRoomLayout.GrabBarName, panelAnchor.transform, Vector3.zero, Vector3.one,
+                keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
+            VRRoomLayout.SizePanelExtras(panelAnchor.transform, panelWidth, panelHeight, pivot);
 
-            AddKeyLight();
+            var keyLight = VRRoomLayout.AddKeyLight();
+            keyLight.lightmapBakeType = LightmapBakeType.Realtime;
 
             // ------ Hands ------
             // Interaction SDK comprehensive rig: hand + controller visuals, poke and ray interactors.
@@ -288,6 +283,17 @@ namespace ARSandbox.EditorTools
                 Debug.LogWarning("[VRSetup] No settings canvas found; panel is not hand-usable");
             }
 
+            // ------ Grab to move and resize ------
+            // Panel: grab the bar under it (hand or controller up close, ray from a distance). Two hands resize.
+            var grabBar = panelAnchor.transform.Find(VRRoomLayout.GrabBarName).gameObject;
+            QuickActionsAPI.AddGrabInteraction(grabBar);
+            QuickActionsAPI.AddRayGrabInteraction(grabBar);
+            ConfigureGrabbables(grabBar, panelAnchor.transform, keepLevel: false);
+            // Tray: grab its walls (only the walls have colliders, so sculpting inside isn't a grab). Stays level.
+            QuickActionsAPI.AddGrabInteraction(sandpitAnchor);
+            ConfigureGrabbables(sandpitAnchor, sandpitAnchor.transform, keepLevel: true);
+            Debug.Log("[VRSetup] Added grab-to-move/resize to the panel bar and tray walls");
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
 
@@ -299,36 +305,43 @@ namespace ARSandbox.EditorTools
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 
-        // Puts the panel centre PanelDistanceMetres from the user at PanelBearingDegrees, turned to face
-        // their eyes (so it tilts back slightly). The anchor is the canvas pivot, so offset it when the
-        // pivot isn't centred. A world-space canvas faces along -forward, so forward points away from the user.
-        static void PlacePanelAnchor(Transform anchor, float width, float height, Vector2 pivot)
+        // Grabbables the Quick Actions added: move `target`, never throw it, and resize with two hands within
+        // [MinGrabScale, MaxGrabScale]. The default transformer would lock the scale. keepLevel stops tilting
+        // (pitch and roll); otherwise only roll is stopped, so the panel can still be angled up or down.
+        static void ConfigureGrabbables(GameObject go, Transform target, bool keepLevel)
         {
-            float bearing = PanelBearingDegrees * Mathf.Deg2Rad;
-            var centre = new Vector3(Mathf.Sin(bearing) * PanelDistanceMetres, PanelCentreHeightMetres,
-                                     Mathf.Cos(bearing) * PanelDistanceMetres);
-            var eye = new Vector3(0f, EyeHeightMetres, 0f);
-            anchor.rotation = Quaternion.LookRotation(centre - eye, Vector3.up);
-            var pivotOffset = new Vector3((pivot.x - 0.5f) * width, (pivot.y - 0.5f) * height, 0f);
-            anchor.position = centre + anchor.rotation * pivotOffset;
-        }
+            foreach (var grabbable in go.GetComponents<Grabbable>())
+            {
+                grabbable.InjectOptionalTargetTransform(target);
+                grabbable.InjectOptionalThrowWhenUnselected(false);
 
-        // The source scene's only light is a horizontal directional light aimed for the projector setup,
-        // and with no baked ambient the boxes' tops and sides came out black. This light shines down and
-        // away from the user, only on the Default layer (the tray and panel backing), so the simulation
-        // layers and UI are untouched. Forced per-pixel because the Android quality level allows one pixel light.
-        static void AddKeyLight()
-        {
-            var go = new GameObject("VRKeyLight");
-            go.transform.rotation = Quaternion.Euler(50f, 20f, 0f);
-            var light = go.AddComponent<Light>();
-            light.type = LightType.Directional;
-            light.color = Color.white;
-            light.intensity = 1f;
-            light.shadows = LightShadows.None;
-            light.renderMode = LightRenderMode.ForcePixel;
-            light.lightmapBakeType = LightmapBakeType.Realtime;
-            light.cullingMask = LayerMask.GetMask("Default");
+                var transformer = go.AddComponent<GrabFreeTransformer>();
+                var scaleRange = new TransformerUtils.ConstrainedAxis
+                {
+                    ConstrainAxis = true,
+                    AxisRange = new TransformerUtils.FloatRange { Min = MinGrabScale, Max = MaxGrabScale },
+                };
+                transformer.InjectOptionalScaleConstraints(new TransformerUtils.ScaleConstraints
+                {
+                    ConstraintsAreRelative = false,
+                    XAxis = scaleRange, YAxis = scaleRange, ZAxis = scaleRange,
+                });
+                var locked = new TransformerUtils.ConstrainedAxis
+                {
+                    ConstrainAxis = true,
+                    AxisRange = new TransformerUtils.FloatRange { Min = 0f, Max = 0f },
+                };
+                transformer.InjectOptionalRotationConstraints(new TransformerUtils.RotationConstraints
+                {
+                    XAxis = keepLevel ? locked : new TransformerUtils.ConstrainedAxis(),
+                    YAxis = new TransformerUtils.ConstrainedAxis(),
+                    ZAxis = locked,
+                });
+                grabbable.InjectOptionalOneGrabTransformer(transformer);
+                grabbable.InjectOptionalTwoGrabTransformer(transformer);
+                EditorUtility.SetDirty(transformer);
+                EditorUtility.SetDirty(grabbable);
+            }
         }
 
         static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
@@ -351,13 +364,14 @@ namespace ARSandbox.EditorTools
             return hand;
         }
 
-        // Collider-less cube with a Standard material saved as an asset, so the scene keeps the reference.
-        // Existing material assets are updated in place each run.
-        static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale, Color color)
+        // Cube with a Standard material saved as an asset, so the scene keeps the reference. Existing material
+        // assets are updated in place each run. Only boxes meant to be grabbed keep their collider.
+        static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale,
+            bool keepCollider = false, Color? colour = null)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
-            Object.DestroyImmediate(go.GetComponent<Collider>());
+            if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.identity;
@@ -372,13 +386,9 @@ namespace ARSandbox.EditorTools
                 mat = new Material(Shader.Find("Standard"));
                 AssetDatabase.CreateAsset(mat, matPath);
             }
-            mat.color = color;
-            // Emission as a flat fill light: the scene has no baked ambient, so unlit faces would be black.
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", color * BoxFill);
-            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-            EditorUtility.SetDirty(mat);
             go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            VRRoomLayout.Colour(go, colour ?? VRRoomLayout.DefaultBoxColour, VRRoomLayout.DefaultBoxFill);
+            EditorUtility.SetDirty(mat);
             return go;
         }
     }
