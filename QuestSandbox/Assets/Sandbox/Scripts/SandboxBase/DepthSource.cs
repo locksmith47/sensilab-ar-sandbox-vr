@@ -66,6 +66,9 @@ namespace ARSandbox
         [Range(0, 1)] public float PerlinMinHeight = 0.15f;
         [Range(0, 1)] public float PerlinMaxHeight = 0.85f;
 
+        // 0 = only send a frame when the heights change.
+        public float ResendRateHz = 0;
+
         public float NearDepth = 1100;
         public float FarDepth = 1400;
 
@@ -123,10 +126,11 @@ namespace ARSandbox
             dataReady = true;
             if (OnDataStarted != null) OnDataStarted();
 
-            // Re-send the frame at 30 Hz like the Kinect did, so the sandbox's temporal filtering settles.
-            while (true)
+            // Optionally re-send the frame like the Kinect did (only needed with Sandbox.SmoothInput on, so
+            // its temporal filter settles). Otherwise the sandbox only reprocesses when the heights change.
+            while (ResendRateHz > 0)
             {
-                yield return new WaitForSeconds(1 / 30.0f);
+                yield return new WaitForSeconds(1 / ResendRateHz);
                 newData = true;
             }
         }

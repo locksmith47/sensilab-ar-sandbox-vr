@@ -35,7 +35,9 @@ namespace ARSandbox
     {
         // Cameras not needed in VR, found by name if the list is empty.
         public Camera[] DisableInVR;
-        public string[] DisableCameraNames = { "SandboxProjectorCamera", "SandboxProjectorCameraRT" };
+        // ScreenshotCamera is rendered on demand by SharingManager (Camera.Render works while disabled).
+        // "2nd Display UI" drew the screen-space menu for monitor 2; the VR panel is world space.
+        public string[] DisableCameraNames = { "SandboxProjectorCamera", "SandboxProjectorCameraRT", "ScreenshotCamera", "2nd Display UI" };
 
         // The panel preview's render texture is 1920 x 1080; the panel shows it a few hundred pixels wide.
         public string PreviewCameraName = "SandboxUICamera";
@@ -55,7 +57,10 @@ namespace ARSandbox
         private void Start()
         {
             DisableUnusedCameras();
+            KeepOffscreenCamerasOutOfStereo();
             ScalePreview();
+            // The VR scene has no shadow-casting lights; skip shadow-map setup for every camera.
+            QualitySettings.shadows = ShadowQuality.Disable;
             if (MaxMSAA > 0 && QualitySettings.antiAliasing > MaxMSAA) QualitySettings.antiAliasing = MaxMSAA;
             logStart = Time.unscaledTime;
         }
@@ -89,6 +94,22 @@ namespace ARSandbox
                 {
                     c.enabled = false;
                     Debug.Log("[VRPerformance] Disabled camera " + c.name);
+                }
+            }
+        }
+
+        // With XR on, every camera whose stereoTargetEye is Both renders once per eye at headset resolution,
+        // and cameras without a target texture also draw into the headset. Only the headset camera should.
+        private void KeepOffscreenCamerasOutOfStereo()
+        {
+            Camera headset = GetComponent<Camera>();
+            foreach (Camera c in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (c == headset || c.GetComponentInParent<OVRCameraRig>() != null) continue;
+                if (c.stereoTargetEye != StereoTargetEyeMask.None)
+                {
+                    c.stereoTargetEye = StereoTargetEyeMask.None;
+                    Debug.Log("[VRPerformance] " + c.name + " taken out of stereo rendering");
                 }
             }
         }
