@@ -29,6 +29,8 @@ namespace ARSandbox.EditorTools
         const string XRSettingsFolder = "Assets/XR";
         const string VRMaterialsFolder = "Assets/Sandbox/Materials/VR";
         static readonly Color BoxGrey = new Color(0.25f, 0.25f, 0.27f);
+        // Width of the terrain in the room; also written to SandboxVRCamera so the tray and terrain agree.
+        const float SandpitWidthMetres = 1.0f;
 
         // OpenXR features to switch on, by class name, so this file doesn't depend on exact namespaces.
         static readonly HashSet<string> FeaturesToEnable = new HashSet<string>
@@ -136,13 +138,28 @@ namespace ARSandbox.EditorTools
             panelAnchor.transform.position = new Vector3(0.85f, 1.15f, 0.7f);
             panelAnchor.transform.rotation = Quaternion.Euler(0f, 30f, 0f);
 
-            // Floating open-top tray around the terrain (1.0 m x 0.828 m, sand bed at local y = 0).
+            // Test terrain: generated Perlin noise on the DepthSource's (square, 512x512) grid.
+            var depthSource = Object.FindFirstObjectByType<DepthSource>();
+            if (depthSource != null)
+            {
+                depthSource.Mode = DepthSource.SourceMode.PerlinNoise;
+                EditorUtility.SetDirty(depthSource);
+                Debug.Log("[VRSetup] DepthSource set to PerlinNoise, " + depthSource.FrameWidth + "x" + depthSource.FrameHeight);
+            }
+
+            // Floating open-top tray around the terrain, sized from the frame aspect (sand bed at local y = 0).
+            float pitWidth = SandpitWidthMetres;
+            float pitDepth = depthSource != null
+                ? pitWidth * depthSource.FrameHeight / depthSource.FrameWidth
+                : pitWidth;
             var tray = sandpitAnchor.transform;
-            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(1.06f, 0.06f, 0.888f), BoxGrey);
-            Box("SandpitWallLeft", tray, new Vector3(-0.515f, 0.07f, 0f), new Vector3(0.03f, 0.26f, 0.888f), BoxGrey);
-            Box("SandpitWallRight", tray, new Vector3(0.515f, 0.07f, 0f), new Vector3(0.03f, 0.26f, 0.888f), BoxGrey);
-            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -0.429f), new Vector3(1.06f, 0.26f, 0.03f), BoxGrey);
-            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, 0.429f), new Vector3(1.06f, 0.26f, 0.03f), BoxGrey);
+            float outerX = pitWidth + 0.06f, outerZ = pitDepth + 0.06f;
+            float wallX = pitWidth / 2f + 0.015f, wallZ = pitDepth / 2f + 0.015f;
+            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ), BoxGrey);
+            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), BoxGrey);
+            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), BoxGrey);
+            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), BoxGrey);
+            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), BoxGrey);
 
             // Projector camera: no longer the main camera, and not rendered (the headset replaces it).
             var projector = GameObject.Find("SandboxProjectorCamera");
@@ -184,6 +201,7 @@ namespace ARSandbox.EditorTools
             var vrCamera = centerEye.gameObject.AddComponent<SandboxVRCamera>();
             vrCamera.Sandbox = sandbox;
             vrCamera.Placement = sandpitAnchor.transform;
+            vrCamera.SandpitWidthMetres = SandpitWidthMetres;
 
             // Settings UI on a world-space panel beside the sandpit.
             var display = Object.FindFirstObjectByType<SecondDisplayHandler>();
