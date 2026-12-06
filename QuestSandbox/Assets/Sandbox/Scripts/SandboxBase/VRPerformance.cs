@@ -84,10 +84,16 @@ namespace ARSandbox
             if (MaxMSAA > 0 && QualitySettings.antiAliasing > MaxMSAA) QualitySettings.antiAliasing = MaxMSAA;
             logStart = Time.unscaledTime;
 
-            foreach (string marker in Markers)
+            // Look markers up by name across all categories.
+            var available = new List<ProfilerRecorderHandle>();
+            ProfilerRecorderHandle.GetAvailable(available);
+            var wanted = new HashSet<string>(Markers);
+            foreach (var handle in available)
             {
-                var recorder = ProfilerRecorder.StartNew(ProfilerCategory.Any, marker);
-                if (recorder.Valid) recorders.Add(new KeyValuePair<string, ProfilerRecorder>(marker, recorder));
+                string name = ProfilerRecorderHandle.GetDescription(handle).Name;
+                if (!wanted.Remove(name)) continue;
+                var recorder = new ProfilerRecorder(handle, 1, ProfilerRecorderOptions.Default | ProfilerRecorderOptions.StartImmediately);
+                if (recorder.Valid) recorders.Add(new KeyValuePair<string, ProfilerRecorder>(name, recorder));
                 else recorder.Dispose();
             }
             gcAlloc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC.Alloc");
