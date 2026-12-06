@@ -252,6 +252,8 @@ namespace ARSandbox
                 if (OnContourLabelsToggled != null) OnContourLabelsToggled(labelToggle);
                 DestroyAllLabels();
             }
+            if (labelToggle != ContourLabelsEnabled)
+                Debug.Log("[VRPerformance] Contour labels " + (labelToggle ? "ON" : "OFF"));
             ContourLabelsEnabled = labelToggle;
         }
 

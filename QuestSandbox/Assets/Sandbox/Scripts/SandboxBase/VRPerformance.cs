@@ -138,7 +138,9 @@ namespace ARSandbox
             {
                 Debug.Log("[VRPerformance] avg " + (elapsed / frames * 1000f).ToString("F1") + " ms (" + (frames / elapsed).ToString("F0")
                           + " fps), worst " + (worstFrame * 1000f).ToString("F1") + " ms");
-                var breakdown = new StringBuilder("[VRPerformance] main thread ms/frame:");
+                var labels = FindAnyObjectByType<TopographyLabelManager>();
+                string labelState = labels == null ? "n/a" : (labels.ContourLabelsEnabled ? "ON" : "OFF");
+                var breakdown = new StringBuilder("[VRPerformance] (labels " + labelState + ") main thread ms/frame:");
                 foreach (var pair in markerTotals)
                     if (pair.Value / frames >= 0.05) breakdown.Append(" ").Append(pair.Key).Append("=").Append((pair.Value / frames).ToString("F2"));
                 breakdown.Append(" ContourLabels=").Append((TopographyLabelManager.LabelMsTotal / frames).ToString("F2"));
