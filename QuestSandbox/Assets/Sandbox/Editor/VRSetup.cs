@@ -28,9 +28,21 @@ namespace ARSandbox.EditorTools
         const string VRScene = "Assets/Sandbox/Scenes/SandboxVR.unity";
         const string XRSettingsFolder = "Assets/XR";
         const string VRMaterialsFolder = "Assets/Sandbox/Materials/VR";
-        static readonly Color BoxGrey = new Color(0.25f, 0.25f, 0.27f);
+        // Light grey (sRGB). The old 0.25 grey with no ambient light read as pure black in passthrough.
+        static readonly Color BoxGrey = new Color(0.62f, 0.62f, 0.64f);
+        // Share of the box colour added as emission, so faces the key light misses still read as grey.
+        const float BoxFill = 0.6f;
         // Width of the terrain in the room; also written to SandboxVRCamera so the tray and terrain agree.
         const float SandpitWidthMetres = 1.0f;
+
+        // Settings panel placement, relative to a standing user at the floor origin looking along +Z.
+        // The panel shows a 1920 x 1080 UI, so its size in the user's view decides how sharp it looks:
+        // 1.1 m at 1 m away covers about 58 degrees, versus about 31 degrees for the old 0.6 m panel.
+        const float PanelWidthMetres = 1.1f;
+        const float PanelDistanceMetres = 1.0f;     // horizontal, from the user's standing spot
+        const float PanelBearingDegrees = 63f;      // clockwise from straight ahead; clears the tray's right wall
+        const float PanelCentreHeightMetres = 1.35f;
+        const float EyeHeightMetres = 1.6f;         // the panel is turned to face this point
 
         // OpenXR features to switch on, by class name, so this file doesn't depend on exact namespaces.
         static readonly HashSet<string> FeaturesToEnable = new HashSet<string>
@@ -134,9 +146,8 @@ namespace ARSandbox.EditorTools
             // Room anchors: sandpit on a table in front of the user, settings panel to its right.
             var sandpitAnchor = new GameObject("VRSandpitAnchor");
             sandpitAnchor.transform.position = new Vector3(0f, 1.0f, 0.7f);
+            // Placed once the canvas pivot is known (see "Settings UI" below).
             var panelAnchor = new GameObject("VRSettingsPanelAnchor");
-            panelAnchor.transform.position = new Vector3(0.85f, 1.15f, 0.7f);
-            panelAnchor.transform.rotation = Quaternion.Euler(0f, 30f, 0f);
 
             // Test terrain: generated Perlin noise on the DepthSource's (square, 512x512) grid.
             var depthSource = Object.FindFirstObjectByType<DepthSource>();
@@ -209,11 +220,12 @@ namespace ARSandbox.EditorTools
             {
                 display.UseWorldSpacePanel = true;
                 display.PanelAnchor = panelAnchor.transform;
+                display.PanelWidthMetres = PanelWidthMetres;
                 EditorUtility.SetDirty(display);
             }
 
             // Backing box just behind the panel, centred on the canvas even if its pivot isn't.
-            float panelWidth = display != null ? display.PanelWidthMetres : 0.6f;
+            float panelWidth = PanelWidthMetres;
             Vector2 refSize = new Vector2(1920, 1080);
             Vector2 pivot = new Vector2(0.5f, 0.5f);
             if (display != null && display.UICanvas != null)
@@ -223,9 +235,12 @@ namespace ARSandbox.EditorTools
                 pivot = display.UICanvas.GetComponent<RectTransform>().pivot;
             }
             float panelHeight = panelWidth * refSize.y / refSize.x;
+            PlacePanelAnchor(panelAnchor.transform, panelWidth, panelHeight, pivot);
             var backingPos = new Vector3((0.5f - pivot.x) * panelWidth, (0.5f - pivot.y) * panelHeight, 0.02f);
             Box("SettingsPanelBacking", panelAnchor.transform, backingPos,
                 new Vector3(panelWidth + 0.06f, panelHeight + 0.06f, 0.03f), BoxGrey);
+
+            AddKeyLight();
 
             // ------ Hands ------
             // Interaction SDK comprehensive rig: hand + controller visuals, poke and ray interactors.
@@ -284,6 +299,38 @@ namespace ARSandbox.EditorTools
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 
+        // Puts the panel centre PanelDistanceMetres from the user at PanelBearingDegrees, turned to face
+        // their eyes (so it tilts back slightly). The anchor is the canvas pivot, so offset it when the
+        // pivot isn't centred. A world-space canvas faces along -forward, so forward points away from the user.
+        static void PlacePanelAnchor(Transform anchor, float width, float height, Vector2 pivot)
+        {
+            float bearing = PanelBearingDegrees * Mathf.Deg2Rad;
+            var centre = new Vector3(Mathf.Sin(bearing) * PanelDistanceMetres, PanelCentreHeightMetres,
+                                     Mathf.Cos(bearing) * PanelDistanceMetres);
+            var eye = new Vector3(0f, EyeHeightMetres, 0f);
+            anchor.rotation = Quaternion.LookRotation(centre - eye, Vector3.up);
+            var pivotOffset = new Vector3((pivot.x - 0.5f) * width, (pivot.y - 0.5f) * height, 0f);
+            anchor.position = centre + anchor.rotation * pivotOffset;
+        }
+
+        // The source scene's only light is a horizontal directional light aimed for the projector setup,
+        // and with no baked ambient the boxes' tops and sides came out black. This light shines down and
+        // away from the user, only on the Default layer (the tray and panel backing), so the simulation
+        // layers and UI are untouched. Forced per-pixel because the Android quality level allows one pixel light.
+        static void AddKeyLight()
+        {
+            var go = new GameObject("VRKeyLight");
+            go.transform.rotation = Quaternion.Euler(50f, 20f, 0f);
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.color = Color.white;
+            light.intensity = 1f;
+            light.shadows = LightShadows.None;
+            light.renderMode = LightRenderMode.ForcePixel;
+            light.lightmapBakeType = LightmapBakeType.Realtime;
+            light.cullingMask = LayerMask.GetMask("Default");
+        }
+
         static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
         {
             var anchor = rig.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == anchorName);
@@ -305,6 +352,7 @@ namespace ARSandbox.EditorTools
         }
 
         // Collider-less cube with a Standard material saved as an asset, so the scene keeps the reference.
+        // Existing material assets are updated in place each run.
         static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale, Color color)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -325,6 +373,10 @@ namespace ARSandbox.EditorTools
                 AssetDatabase.CreateAsset(mat, matPath);
             }
             mat.color = color;
+            // Emission as a flat fill light: the scene has no baked ambient, so unlit faces would be black.
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", color * BoxFill);
+            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             EditorUtility.SetDirty(mat);
             go.GetComponent<MeshRenderer>().sharedMaterial = mat;
             return go;
