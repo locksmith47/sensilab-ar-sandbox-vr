@@ -13,6 +13,8 @@ using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
 using UnityEditor.XR.OpenXR.Features;
+using Oculus.Interaction.Editor.QuickActions;
+using Oculus.Interaction.OVR.Editor.QuickActions;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.XR.Management;
@@ -103,6 +105,7 @@ namespace ARSandbox.EditorTools
             OVRProjectConfig config = OVRProjectConfig.CachedProjectConfig;
             config.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
             config.handTrackingSupport = OVRProjectConfig.HandTrackingSupport.ControllersAndHands;
+            config.handTrackingFrequency = OVRProjectConfig.HandTrackingFrequency.HIGH;
             OVRProjectConfig.CommitProjectConfig(config);
         }
 
@@ -110,9 +113,21 @@ namespace ARSandbox.EditorTools
         static void BuildVRScene()
         {
             // Rebuilt from SandboxScene every run, so hand edits to SandboxVR are overwritten.
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(VRScene) != null) AssetDatabase.DeleteAsset(VRScene);
-            AssetDatabase.CopyAsset(SourceScene, VRScene);
+            // Overwrite the file in place when it exists, so the scene keeps its GUID (build settings and
+            // anything else referencing it stay valid) and keeps its own lighting settings asset.
+            const string VRLighting = "Assets/Sandbox/Scenes/SandboxVRSettings.lighting";
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(VRScene) != null)
+            {
+                System.IO.File.Copy(SourceScene, VRScene, true);
+                AssetDatabase.ImportAsset(VRScene, ImportAssetOptions.ForceUpdate);
+            }
+            else
+            {
+                AssetDatabase.CopyAsset(SourceScene, VRScene);
+            }
             var scene = EditorSceneManager.OpenScene(VRScene, OpenSceneMode.Single);
+            var vrLighting = AssetDatabase.LoadAssetAtPath<LightingSettings>(VRLighting);
+            if (vrLighting != null) Lightmapping.lightingSettings = vrLighting;
 
             // Room anchors: sandpit on a table in front of the user, settings panel to its right.
             var sandpitAnchor = new GameObject("VRSandpitAnchor");
@@ -194,13 +209,81 @@ namespace ARSandbox.EditorTools
             Box("SettingsPanelBacking", panelAnchor.transform, backingPos,
                 new Vector3(panelWidth + 0.06f, panelHeight + 0.06f, 0.03f), BoxGrey);
 
+            // ------ Hands ------
+            // Interaction SDK comprehensive rig: hand + controller visuals, poke and ray interactors.
+            OVRQuickActionsAPI.AddOVRInteractionRig(false);
+            Debug.Log("[VRSetup] Added OVR comprehensive interaction rig");
+
+            // HandSculpt reads OVRHand + OVRSkeleton, which the interaction rig doesn't provide,
+            // so add a mesh-less pair under each hand anchor.
+            var leftHand = AddTrackedHand(rig.transform, "LeftHandAnchor", OVRHand.Hand.HandLeft);
+            var rightHand = AddTrackedHand(rig.transform, "RightHandAnchor", OVRHand.Hand.HandRight);
+
+            var sculpt = rig.AddComponent<HandSculpt>();
+            sculpt.SandboxVRCamera = vrCamera;
+            sculpt.DepthSource = Object.FindFirstObjectByType<DepthSource>();
+            sculpt.LeftHand = leftHand;
+            sculpt.RightHand = rightHand;
+            sculpt.LeftSkeleton = leftHand != null ? leftHand.GetComponent<OVRSkeleton>() : null;
+            sculpt.RightSkeleton = rightHand != null ? rightHand.GetComponent<OVRSkeleton>() : null;
+            if (sculpt.DepthSource == null) Debug.LogWarning("[VRSetup] No DepthSource in scene for HandSculpt");
+            Debug.Log("[VRSetup] Added HandSculpt");
+
+            // ------ Hand-usable settings panel ------
+            // Convert the canvas to world space here (same values SecondDisplayHandler applies at runtime),
+            // so the Interaction SDK's canvas surfaces can be built against it.
+            if (display != null && display.UICanvas != null)
+            {
+                var canvas = display.UICanvas;
+                var scaler = canvas.GetComponent<CanvasScaler>();
+                if (scaler != null) scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+                canvas.renderMode = RenderMode.WorldSpace;
+                var rect = canvas.GetComponent<RectTransform>();
+                rect.SetParent(panelAnchor.transform, false);
+                rect.sizeDelta = refSize;
+                float s = panelWidth / refSize.x;
+                rect.localScale = new Vector3(s, s, s);
+                rect.localPosition = Vector3.zero;
+                rect.localRotation = Quaternion.identity;
+
+                QuickActionsAPI.AddPokeCanvasInteraction(canvas.gameObject);
+                QuickActionsAPI.AddRayCanvasInteraction(canvas.gameObject);
+                Debug.Log("[VRSetup] Added poke + ray canvas interaction to " + canvas.name);
+            }
+            else
+            {
+                Debug.LogWarning("[VRSetup] No settings canvas found; panel is not hand-usable");
+            }
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
 
             // Put the VR scene first in the build.
             var scenes = EditorBuildSettings.scenes.Where(s => s.path != VRScene).ToList();
-            scenes.Insert(0, new EditorBuildSettingsScene(VRScene, true));
+            scenes.Insert(0, new EditorBuildSettingsScene(new GUID(AssetDatabase.AssetPathToGUID(VRScene)), true));
+            // Clear first: Unity skips the write when only an entry's GUID differs, which left a stale GUID before.
+            EditorBuildSettings.scenes = new EditorBuildSettingsScene[0];
             EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
+        {
+            var anchor = rig.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == anchorName);
+            if (anchor == null)
+            {
+                Debug.LogError("[VRSetup] " + anchorName + " not found under the camera rig");
+                return null;
+            }
+            var go = new GameObject("SculptHand" + (handType == OVRHand.Hand.HandLeft ? "Left" : "Right"));
+            go.transform.SetParent(anchor, false);
+            var skeleton = go.AddComponent<OVRSkeleton>();
+            var hand = go.AddComponent<OVRHand>();
+            // HandType is internal; OVRHand.OnValidate then syncs the skeleton type to match.
+            var so = new SerializedObject(hand);
+            so.FindProperty("HandType").intValue = (int)handType;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            Debug.Log("[VRSetup] Added " + go.name + " (" + handType + ", skeleton " + skeleton.GetSkeletonType() + ")");
+            return hand;
         }
 
         // Collider-less cube with a Standard material saved as an asset, so the scene keeps the reference.

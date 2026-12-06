@@ -7,7 +7,7 @@ EditorBuildSettings:
   m_Scenes:
   - enabled: 1
     path: Assets/Sandbox/Scenes/SandboxVR.unity
-    guid: 018b28ca17e670342abad55b346636b5
+    guid: 546071751812f9e4182ec945d2886fea
   - enabled: 1
     path: Assets/Sandbox/Scenes/SandboxScene.unity
     guid: 6b4b09e3d916dbd4dae8cddb2d8a52b0
