@@ -3,10 +3,18 @@ UserSettings/
 Library/
 Temp/
 obj/
-Build/
-Builds/
+[Bb]uild/
+[Bb]uilds/
 *.csproj
 *.sln
 *.bak
 .vs/
+
+# Android / Quest build outputs
 .utmp/
+*.apk
+*.aab
+*.obb
+*.symbols.zip
+*_BurstDebugInformation_DoNotShip/
+*_BackUpThisFolder_ButDontShipItWithYourGame/
