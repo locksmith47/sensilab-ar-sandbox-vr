@@ -9,3 +9,4 @@ Builds/
 *.sln
 *.bak
 .vs/
+.utmp/
