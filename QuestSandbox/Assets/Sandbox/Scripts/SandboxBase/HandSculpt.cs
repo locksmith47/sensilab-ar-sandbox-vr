@@ -1,0 +1,107 @@
+﻿//  
+//  HandSculpt.cs
+//
+//	Copyright 2021 SensiLab, Monash University <sensilab@monash.edu>
+//
+//  This file is part of sensilab-ar-sandbox.
+//
+//  sensilab-ar-sandbox is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+// 
+//  sensilab-ar-sandbox is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+// 
+//  You should have received a copy of the GNU General Public License
+//  along with sensilab-ar-sandbox.  If not, see <https://www.gnu.org/licenses/>.
+//
+
+
+using UnityEngine;
+
+namespace ARSandbox
+{
+    // Sculpt the sand with tracked hands:
+    //  - push an index fingertip below the sand surface to dig,
+    //  - pinch (thumb + index) above the sandpit to pile sand up under the pinch.
+    // Writes into DepthSource through ApplyBrush, so every simulation sees the change.
+    public class HandSculpt : MonoBehaviour
+    {
+        public SandboxVRCamera SandboxVRCamera;
+        public DepthSource DepthSource;
+        public OVRHand LeftHand;
+        public OVRHand RightHand;
+        public OVRSkeleton LeftSkeleton;
+        public OVRSkeleton RightSkeleton;
+
+        [Header("Brush")]
+        public float BrushRadiusMetres = 0.04f;
+        // How much a fingertip 1 cm under the surface lowers the sand per second (normalised height units).
+        public float DigRate = 0.6f;
+        // How fast a pinch raises sand (normalised height per second).
+        public float RaiseRate = 0.25f;
+        // Pinches higher than this above the sand are ignored, so the panel and the room stay usable.
+        public float MaxPinchHeightMetres = 0.25f;
+        [Range(0, 1)]
+        public float PinchThreshold = 0.8f;
+
+        private void Update()
+        {
+            if (SandboxVRCamera == null || DepthSource == null || !DepthSource.StreamStarted()) return;
+            SculptWith(LeftHand, LeftSkeleton);
+            SculptWith(RightHand, RightSkeleton);
+        }
+
+        private void SculptWith(OVRHand hand, OVRSkeleton skeleton)
+        {
+            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid) return;
+
+            Transform indexTip = FindBone(skeleton, "IndexTip");
+            if (indexTip == null) return;
+
+            Vector2 size = SandboxVRCamera.SandpitSizeMetres();
+            float radiusUV = BrushRadiusMetres / size.x;
+
+            bool pinching = hand.GetFingerIsPinching(OVRHand.HandFinger.Index)
+                            && hand.GetFingerPinchStrength(OVRHand.HandFinger.Index) >= PinchThreshold;
+            Vector3 point = indexTip.position;
+            if (pinching)
+            {
+                Transform thumbTip = FindBone(skeleton, "ThumbTip");
+                if (thumbTip != null) point = (indexTip.position + thumbTip.position) * 0.5f;
+            }
+
+            float aboveBed;
+            Vector2 uv = SandboxVRCamera.WorldToSandpit(point, out aboveBed);
+            if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) return;
+
+            float surface = SandboxVRCamera.HeightToMetres(DepthSource.GetHeight(uv));
+            if (pinching)
+            {
+                if (aboveBed - surface <= MaxPinchHeightMetres)
+                    DepthSource.ApplyBrush(uv, radiusUV, RaiseRate * Time.deltaTime);
+            }
+            else if (aboveBed < surface)
+            {
+                float penetrationCm = (surface - aboveBed) * 100f;
+                DepthSource.ApplyBrush(uv, radiusUV, -DigRate * penetrationCm * Time.deltaTime);
+            }
+        }
+
+        // Bone ids differ between the OVR and OpenXR hand skeletons (Hand_IndexTip vs XRHand_IndexTip),
+        // so match by name.
+        private static Transform FindBone(OVRSkeleton skeleton, string boneNameSuffix)
+        {
+            var bones = skeleton.Bones;
+            if (bones == null) return null;
+            for (int i = 0; i < bones.Count; i++)
+            {
+                if (bones[i].Id.ToString().EndsWith(boneNameSuffix)) return bones[i].Transform;
+            }
+            return null;
+        }
+    }
+}

@@ -75,6 +75,30 @@ namespace ARSandbox
             drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, totalVerts, 1, propertyBlock);
         }
 
+        // ------ Geometry helpers for hand interaction (Placement-local metres) ------
+        // Size of the sandpit in metres: x = width (data X), y = depth (data Y).
+        public Vector2 SandpitSizeMetres()
+        {
+            Point frame = Sandbox.DepthSource.GetFrameSize();
+            return new Vector2(SandpitWidthMetres, SandpitWidthMetres * frame.y / (float)frame.x);
+        }
+        // Height in metres above the sand bed of a normalised DepthSource height (0..1).
+        public float HeightToMetres(float height01)
+        {
+            Point frame = Sandbox.DepthSource.GetFrameSize();
+            float s = SandpitWidthMetres / (frame.x * Sandbox.MESH_XY_STRIDE.x);
+            float range = (Sandbox.DepthSource.FarDepth - Sandbox.DepthSource.NearDepth) * Sandbox.MESH_Z_SCALE;
+            return height01 * range * s * VerticalExaggeration;
+        }
+        // World point -> sandpit uv (0..1 inside the pit) and height above the sand bed in metres.
+        public Vector2 WorldToSandpit(Vector3 world, out float metresAboveBed)
+        {
+            Vector3 local = Placement.InverseTransformPoint(world);
+            Vector2 size = SandpitSizeMetres();
+            metresAboveBed = local.y;
+            return new Vector2(local.x / size.x + 0.5f, local.z / size.y + 0.5f);
+        }
+
         // Maps sandbox space (X/Y = data pixels * MESH_XY_STRIDE, Z = depth * MESH_Z_SCALE, larger Z = lower)
         // to Placement's local space in metres: centred on X/Z, sand bed (FarDepth) at Y = 0, up = +Y.
         private Matrix4x4 SandboxToPlacement()
