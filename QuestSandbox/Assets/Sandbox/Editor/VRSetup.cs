@@ -37,11 +37,11 @@ namespace ARSandbox.EditorTools
 
         // Settings panel placement, relative to a standing user at the floor origin looking along +Z.
         // The panel shows a 1920 x 1080 UI, so its size in the user's view decides how sharp it looks:
-        // 1.1 m at 1 m away covers about 58 degrees, versus about 31 degrees for the old 0.6 m panel.
-        const float PanelWidthMetres = 1.1f;
-        const float PanelDistanceMetres = 1.0f;     // horizontal, from the user's standing spot
+        // 1.7 m at 1.2 m away covers about 70 degrees, versus about 31 degrees for the old 0.6 m panel.
+        const float PanelWidthMetres = 1.7f;
+        const float PanelDistanceMetres = 1.2f;     // horizontal, from the user's standing spot
         const float PanelBearingDegrees = 63f;      // clockwise from straight ahead; clears the tray's right wall
-        const float PanelCentreHeightMetres = 1.35f;
+        const float PanelCentreHeightMetres = 1.45f;
         const float EyeHeightMetres = 1.6f;         // the panel is turned to face this point
 
         // OpenXR features to switch on, by class name, so this file doesn't depend on exact namespaces.

@@ -42,7 +42,7 @@ namespace ARSandbox
         // point away from the user (a world-space canvas faces along -forward).
         public Transform PanelAnchor;
         // Physical width of the panel. Height follows the canvas's 16:9 reference resolution.
-        public float PanelWidthMetres = 1.1f;
+        public float PanelWidthMetres = 1.7f;
         // Resolution text is rasterised at, per canvas unit (one unit = one pixel of the 1920-wide layout).
         // Dynamic font textures have no mipmaps, so rasterising far finer than the headset shows the panel
         // (the old value was 4) makes glyphs shimmer and smear. About 1 to 2 suits a panel ~1 m away.
