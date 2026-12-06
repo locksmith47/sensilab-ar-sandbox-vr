@@ -119,7 +119,20 @@ namespace ARSandbox
         {
             Vector2 localPt;
             Vector2 normalisedPt = new Vector2();
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(imageRectTransform, eventData.position, EventCamera(eventData), out localPt))
+            bool hit;
+            Canvas canvas = imageRectTransform.GetComponentInParent<Canvas>();
+            if (canvas != null && canvas.renderMode == RenderMode.WorldSpace && eventData.pointerCurrentRaycast.isValid)
+            {
+                // VR: the Interaction SDK moves one shared event camera between pointers, so screen positions
+                // read later are unreliable. Use the world-space hit point of this pointer's raycast instead.
+                localPt = imageRectTransform.InverseTransformPoint(eventData.pointerCurrentRaycast.worldPosition);
+                hit = true;
+            }
+            else
+            {
+                hit = RectTransformUtility.ScreenPointToLocalPointInRectangle(imageRectTransform, eventData.position, EventCamera(eventData), out localPt);
+            }
+            if (hit)
             {
                 Vector2 offsetPt = localPt + imageRectTransform.rect.size / 2;
                 normalisedPt = new Vector2(offsetPt.x / imageRectTransform.rect.width * widthAspect + xOffset, offsetPt.y / imageRectTransform.rect.height * heightAspect + yOffset);
@@ -132,6 +145,7 @@ namespace ARSandbox
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            Debug.Log("[UI_SandboxHandInput] pointer " + eventData.pointerId + " down at " + GetTouchViewportPosition(eventData).ToString("F2"));
             activeEvents.Add(eventData);
             Vector2 normalisedPt = GetTouchViewportPosition(eventData);
             HandInput.OnUITouchDown(eventData.pointerId, normalisedPt);

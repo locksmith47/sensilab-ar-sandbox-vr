@@ -71,7 +71,7 @@ namespace ARSandbox
                 return;
             }
 
-            Transform indexTip = FindBone(skeleton, "IndexTip");
+            Transform indexTip = FindBone(skeleton, OVRSkeleton.BoneId.XRHand_IndexTip, OVRSkeleton.BoneId.Hand_IndexTip);
             if (indexTip == null)
             {
                 if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": no IndexTip bone among " + skeleton.Bones.Count + " bones");
@@ -86,7 +86,7 @@ namespace ARSandbox
             Vector3 point = indexTip.position;
             if (pinching)
             {
-                Transform thumbTip = FindBone(skeleton, "ThumbTip");
+                Transform thumbTip = FindBone(skeleton, OVRSkeleton.BoneId.XRHand_ThumbTip, OVRSkeleton.BoneId.Hand_ThumbTip);
                 if (thumbTip != null) point = (indexTip.position + thumbTip.position) * 0.5f;
             }
 
@@ -114,15 +114,17 @@ namespace ARSandbox
             }
         }
 
-        // Bone ids differ between the OVR and OpenXR hand skeletons (Hand_IndexTip vs XRHand_IndexTip),
-        // so match by name.
-        private static Transform FindBone(OVRSkeleton skeleton, string boneNameSuffix)
+        // BoneId values are shared between skeleton types (XRHand_IndexTip, Hand_Middle2 and others are
+        // the same number), so pick the id for this skeleton's type and compare numbers, not names.
+        private static Transform FindBone(OVRSkeleton skeleton, OVRSkeleton.BoneId openXRId, OVRSkeleton.BoneId legacyId)
         {
             var bones = skeleton.Bones;
             if (bones == null) return null;
+            bool openXR = skeleton.GetSkeletonType().ToString().StartsWith("XR");
+            int wanted = openXR ? (int)openXRId : (int)legacyId;
             for (int i = 0; i < bones.Count; i++)
             {
-                if (bones[i].Id.ToString().EndsWith(boneNameSuffix)) return bones[i].Transform;
+                if ((int)bones[i].Id == wanted) return bones[i].Transform;
             }
             return null;
         }
