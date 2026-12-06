@@ -64,6 +64,9 @@ namespace ARSandbox
         public Vector2 MESH_XY_STRIDE_DS3 { get; private set; }
 
         [Range(0, 50)]
+        // The Kinect noise filter (slow low-pass + hold time) delays every change by about a second.
+        // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
+        public bool SmoothInput = false;
         public float NoiseTolerance = 5.0f;
 
         [Range(0, 60)]
@@ -727,8 +730,9 @@ namespace ARSandbox
                                                               lowPassDataRT, calibrationDescriptor.MinDepth, calibrationDescriptor.MaxDepth);
                 }
                 SandboxCSHelper.Run_ComputeLowPassRT(SandboxProcessingShader, initialData, calibrationDescriptor.DataSize, internalLowPassDataRT, lowPassCounterRT, lowPassDataRT,
-                                                     ALPHA_1, ALPHA_2, calibrationDescriptor.MinDepth, calibrationDescriptor.MaxDepth,
-                                                     NoiseTolerance, LowPassHoldTime);
+                                                     SmoothInput ? ALPHA_1 : 1f, SmoothInput ? ALPHA_2 : 1f,
+                                                     calibrationDescriptor.MinDepth, calibrationDescriptor.MaxDepth,
+                                                     SmoothInput ? NoiseTolerance : 0f, SmoothInput ? LowPassHoldTime : -1f);
 
                 SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, lowPassDataRT, blurredDataTempRT, processedDepthsRT);
 

@@ -52,6 +52,7 @@ namespace ARSandbox
                 cameraInitialised = true;
             }
         }
+        public SandboxRenderMaterial RenderMaterial { get { return sandboxRenderMaterial; } }
         public void SetSandboxRenderMaterial(SandboxRenderMaterial sandboxRenderMaterial)
         {
             this.sandboxRenderMaterial = sandboxRenderMaterial;

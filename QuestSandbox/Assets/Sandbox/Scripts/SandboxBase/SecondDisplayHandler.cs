@@ -93,7 +93,7 @@ namespace ARSandbox
                 referenceSize = scaler.referenceResolution;
                 // CanvasScaler resizes screen-space canvases only; in world space it would fight our sizing.
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-                scaler.dynamicPixelsPerUnit = 2;
+                scaler.dynamicPixelsPerUnit = 4;
             }
 
             UICanvas.renderMode = RenderMode.WorldSpace;

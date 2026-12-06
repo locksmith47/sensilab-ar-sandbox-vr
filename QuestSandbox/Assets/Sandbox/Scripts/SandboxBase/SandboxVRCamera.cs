@@ -42,6 +42,9 @@ namespace ARSandbox
         public float SandpitWidthMetres = 1.0f;
         // Height scale relative to the horizontal scale. 1 = true proportions of the depth data.
         public float VerticalExaggeration = 0.5f;
+        // Camera whose render material (normal, geology, black and white...) this view copies.
+        // If empty, the first SandboxCamera in the scene is used.
+        public SandboxCamera MirrorCamera;
 
         private Camera vrCamera;
         private CommandBuffer drawSandboxBuffer;
@@ -66,6 +69,11 @@ namespace ARSandbox
             if (drawSandboxBuffer == null) return;
             drawSandboxBuffer.Clear();
             if (Sandbox == null || !Sandbox.SandboxReady || Placement == null) return;
+
+            // Every sandbox camera shares the Sandbox's material state, and the data/contour cameras switch it
+            // to their own data materials. Select ours explicitly, or the headset view flickers between them.
+            if (MirrorCamera == null) MirrorCamera = FindFirstObjectByType<SandboxCamera>(FindObjectsInactive.Include);
+            Sandbox.SetRenderMaterial(MirrorCamera != null ? MirrorCamera.RenderMaterial : SandboxRenderMaterial.Normal);
 
             Material material;
             int totalVerts;

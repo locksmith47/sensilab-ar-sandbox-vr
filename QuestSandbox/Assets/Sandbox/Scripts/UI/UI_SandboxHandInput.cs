@@ -108,11 +108,18 @@ namespace ARSandbox
             Sandbox.OnSandboxReady -= SetUpScreen;
         }
 
+        // Screen-space overlay canvases need no camera; world-space (VR) canvases need the camera the
+        // pointer event was raycast from.
+        private static Camera EventCamera(PointerEventData eventData)
+        {
+            if (eventData.pressEventCamera != null) return eventData.pressEventCamera;
+            return eventData.enterEventCamera;
+        }
         public Vector2 GetTouchViewportPosition(PointerEventData eventData)
         {
             Vector2 localPt;
             Vector2 normalisedPt = new Vector2();
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(imageRectTransform, eventData.position, null, out localPt))
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(imageRectTransform, eventData.position, EventCamera(eventData), out localPt))
             {
                 Vector2 offsetPt = localPt + imageRectTransform.rect.size / 2;
                 normalisedPt = new Vector2(offsetPt.x / imageRectTransform.rect.width * widthAspect + xOffset, offsetPt.y / imageRectTransform.rect.height * heightAspect + yOffset);

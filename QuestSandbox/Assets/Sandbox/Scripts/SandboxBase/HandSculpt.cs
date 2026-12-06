@@ -47,20 +47,36 @@ namespace ARSandbox
         public float MaxPinchHeightMetres = 0.25f;
         [Range(0, 1)]
         public float PinchThreshold = 0.8f;
+        // Logs what each hand is doing every couple of seconds, to diagnose sculpting over Link.
+        public bool DebugLog = true;
+        private float nextLogTime;
 
         private void Update()
         {
             if (SandboxVRCamera == null || DepthSource == null || !DepthSource.StreamStarted()) return;
-            SculptWith(LeftHand, LeftSkeleton);
-            SculptWith(RightHand, RightSkeleton);
+            bool log = DebugLog && Time.time >= nextLogTime;
+            if (log) nextLogTime = Time.time + 2f;
+            SculptWith(LeftHand, LeftSkeleton, log ? "L" : null);
+            SculptWith(RightHand, RightSkeleton, log ? "R" : null);
         }
 
-        private void SculptWith(OVRHand hand, OVRSkeleton skeleton)
+        private void SculptWith(OVRHand hand, OVRSkeleton skeleton, string logLabel)
         {
-            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid) return;
+            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid)
+            {
+                if (logLabel != null)
+                    Debug.Log("[HandSculpt] " + logLabel + ": hand=" + (hand != null) + " skeleton=" + (skeleton != null)
+                              + " tracked=" + (hand != null && hand.IsTracked) + " skeletonValid=" + (skeleton != null && skeleton.IsDataValid)
+                              + " bones=" + (skeleton != null && skeleton.Bones != null ? skeleton.Bones.Count : -1));
+                return;
+            }
 
             Transform indexTip = FindBone(skeleton, "IndexTip");
-            if (indexTip == null) return;
+            if (indexTip == null)
+            {
+                if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": no IndexTip bone among " + skeleton.Bones.Count + " bones");
+                return;
+            }
 
             Vector2 size = SandboxVRCamera.SandpitSizeMetres();
             float radiusUV = BrushRadiusMetres / size.x;
@@ -76,9 +92,16 @@ namespace ARSandbox
 
             float aboveBed;
             Vector2 uv = SandboxVRCamera.WorldToSandpit(point, out aboveBed);
-            if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) return;
+            if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1)
+            {
+                if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": tip " + indexTip.position.ToString("F3") + " outside sandpit, uv=" + uv.ToString("F2"));
+                return;
+            }
 
             float surface = SandboxVRCamera.HeightToMetres(DepthSource.GetHeight(uv));
+            if (logLabel != null)
+                Debug.Log("[HandSculpt] " + logLabel + ": tip=" + indexTip.position.ToString("F3") + " uv=" + uv.ToString("F2")
+                          + " aboveBed=" + aboveBed.ToString("F3") + " surface=" + surface.ToString("F3") + " pinching=" + pinching);
             if (pinching)
             {
                 if (aboveBed - surface <= MaxPinchHeightMetres)
