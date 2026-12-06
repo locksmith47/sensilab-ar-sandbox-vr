@@ -52,6 +52,7 @@ namespace ARSandbox
 
         private void Start()
         {
+            if (GetComponent<VRPerformance>() == null) gameObject.AddComponent<VRPerformance>();
             vrCamera = GetComponent<Camera>();
             drawSandboxBuffer = new CommandBuffer();
             drawSandboxBuffer.name = "Draw Sandbox (VR)";
