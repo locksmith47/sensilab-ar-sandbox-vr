@@ -36,7 +36,6 @@ namespace ARSandbox
         public GameObject UI_CalibrationMenu;
         public UI_ConfirmationPanel UI_ConfirmationPanel;
         public UI_SandboxSettings UI_SandboxSettings;
-        public UI_SharingMenu UI_SharingMenu;
         public GameObject UI_WaterSimulation;
         public GameObject UI_GeologySimulation;
         public GameObject UI_FireSimulation;
@@ -50,12 +49,10 @@ namespace ARSandbox
 
         public GameObject UI_OnScreenKeyboardMenu;
         public GameObject UI_OnScreenNumpadMenu;
-        public GameObject UI_TopographyBuilderMenu;
         public UI_OnScreenKeyboard UI_OnScreenKeyboard;
         public UI_OnScreenNumpad UI_OnScreenNumpad;
 
         public bool SandboxSettingsOpen { get; private set; }
-        public bool SharingMenuOpen { get; private set; }
 
         private GameObject activeMenu;
         private bool initialCalibrationComplete;
@@ -71,13 +68,11 @@ namespace ARSandbox
             UI_CalibrationMenu.SetActive(false);
             UI_ConfirmationPanel.gameObject.SetActive(false);
             UI_SandboxSettings.gameObject.SetActive(false);
-            UI_SharingMenu.gameObject.SetActive(false);
             UI_WaterSimulation.SetActive(false);
             UI_GeologySimulation.SetActive(false);
             UI_FireSimulation.SetActive(false);
             UI_OnScreenKeyboardMenu.SetActive(false);
             UI_OnScreenNumpadMenu.SetActive(false);
-            UI_TopographyBuilderMenu.SetActive(false);
             UI_MenuTitlePanel.SetActive(false);
             UI_SandboxUIVisual.SetActive(false);
             UI_WindSimulationMenu.SetActive(false);
@@ -95,15 +90,14 @@ namespace ARSandbox
             newActiveMenu.SetActive(true);
             activeMenu = newActiveMenu;
             if (SandboxSettingsOpen) CloseSandboxSettings();
-            if (SharingMenuOpen) CloseSharingMenu();
 
-            UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.RemoveAllListeners();
-            if (newActiveMenu == UI_MainMenu)
+            // VR build: no projector calibration, so the main menu has no "Start Calibration" button.
+            // The same button is "Exit Simulation" everywhere else. Shown first: GetComponentInChildren
+            // skips inactive objects.
+            UI_CalibrationExitButton.SetActive(newActiveMenu != UI_MainMenu);
+            if (newActiveMenu != UI_MainMenu)
             {
-                UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.AddListener(CalibrationManager.StartCalibration);
-                UI_CalibrationExitButton.GetComponentInChildren<Text>().text = "Start Calibration";
-            } else
-            {
+                UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.RemoveAllListeners();
                 UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.AddListener(OpenMainMenu);
                 UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.AddListener(ModeSelector.DisableCurrentMode);
                 UI_CalibrationExitButton.GetComponentInChildren<Text>().text = "Exit Simulation";
@@ -114,12 +108,6 @@ namespace ARSandbox
         {
             UI_MenuTitle.text = "Wind Simulation";
             OpenMenu(UI_WindSimulationMenu);
-        }
-
-        public void OpenTopographyBuilder()
-        {
-            UI_MenuTitle.text = "Topography Builder";
-            OpenMenu(UI_TopographyBuilderMenu);
         }
 
         public void OpenGeologySimulation()
@@ -154,7 +142,6 @@ namespace ARSandbox
         }
         public void OpenSandboxSettings()
         {
-            CloseSharingMenu();
             UI_SandboxSettings.OpenSandboxSettings();
             UI_SandboxSettings.gameObject.SetActive(true);
             SandboxSettingsOpen = true;
@@ -165,39 +152,12 @@ namespace ARSandbox
             UI_SandboxSettings.gameObject.SetActive(false);
             SandboxSettingsOpen = false;
         }
-        public void OpenSharingMenu()
-        {
-            CloseSandboxSettings();
-            UI_SharingMenu.OpenSharingMenu();
-            UI_SharingMenu.gameObject.SetActive(true);
-            SharingMenuOpen = true;
-        }
-        public void CloseSharingMenu()
-        {
-            UI_SharingMenu.gameObject.SetActive(false);
-            SharingMenuOpen = false;
-        }
-        public void OpenConfirmDesktopSavePanel(string captureName)
-        {
-            UI_ConfirmationPanel.gameObject.SetActive(true);
-            UI_ConfirmationPanel.SetUpConfirmDesktopSavePanel(captureName);
-        }
-        public void OpenConfirmEmailPanel(string emailAddress, string captureName)
-        {
-            UI_ConfirmationPanel.gameObject.SetActive(true);
-            UI_ConfirmationPanel.SetUpConfirmEmailPanel(emailAddress, captureName);
-        }
         public void OpenCalibrationCancelPanel()
         {
             UI_ConfirmationPanel.gameObject.SetActive(true);
             UI_ConfirmationPanel.SetUpCalibrationCancelPanel();
         }
 
-        public void OpenTopographyDeletePanel()
-        {
-            UI_ConfirmationPanel.gameObject.SetActive(true);
-            UI_ConfirmationPanel.SetUpTopographyDeletePanel();
-        }
         public void OpenGeologyFileDeletePanel(string filename)
         {
             UI_ConfirmationPanel.gameObject.SetActive(true);
@@ -222,7 +182,6 @@ namespace ARSandbox
 
             UI_CalibrationMenu.SetActive(true);
             if (SandboxSettingsOpen) CloseSandboxSettings();
-            if (SharingMenuOpen) CloseSharingMenu();
         }
 
         private void OnCalibrationComplete()
@@ -233,10 +192,6 @@ namespace ARSandbox
 
                 activeMenu = UI_MainMenu;
                 initialCalibrationComplete = true;
-
-                UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.RemoveAllListeners();
-                UI_CalibrationExitButton.GetComponentInChildren<Button>().onClick.AddListener(CalibrationManager.StartCalibration);
-                UI_CalibrationExitButton.GetComponentInChildren<Text>().text = "Start Calibration";
             }
             else
             {
@@ -245,7 +200,7 @@ namespace ARSandbox
             }
             UI_MenuTitlePanel.SetActive(true);
             UI_SandboxUIVisual.SetActive(true);
-            UI_CalibrationExitButton.SetActive(true);
+            UI_CalibrationExitButton.SetActive(activeMenu != UI_MainMenu);
         }
 
         public void OpenOnScreenKeyboard(string inputTitleString, string inputFieldString, Action<string> Action_AcceptInput, Action Action_CancelInput, 

@@ -31,7 +31,6 @@ namespace ARSandbox
         public WaterSimulation.WaterSimulation WaterSimulation;
         public GeologySimulation.GeologySimulation GeologySimulation;
         public FireSimulation.FireSimulation FireSimulation;
-        public TopographyBuilder.TopographyBuilder TopographyBuilder;
         public WindSimulation.WindSimulation WindSimulation;
 
         private GameObject CurrentMode;
@@ -40,11 +39,6 @@ namespace ARSandbox
         {
             WindSimulation.gameObject.SetActive(true);
             CurrentMode = WindSimulation.gameObject;
-        }
-        public void EnableTopographyBuilder()
-        {
-            TopographyBuilder.gameObject.SetActive(true);
-            CurrentMode = TopographyBuilder.gameObject;
         }
         public void EnableGeologySimulation()
         {
