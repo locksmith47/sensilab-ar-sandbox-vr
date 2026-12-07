@@ -232,9 +232,8 @@ namespace ARSandbox.EditorTools
             Box(VRRoomLayout.PanelBackingName, panelAnchor.transform, Vector3.zero, Vector3.one);
             Box(VRRoomLayout.GrabBarName, panelAnchor.transform, Vector3.zero, Vector3.one,
                 keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
-            foreach (string cornerName in VRRoomLayout.PanelCornerNames)
-                Box(cornerName, panelAnchor.transform, Vector3.zero, Vector3.one,
-                    keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
+            for (int i = 0; i < VRRoomLayout.PanelCornerNames.Length; i++)
+                AddPanelCorner(panelAnchor.transform, i);
             // Lock button: hides the panel's bar and corners and stops the tray being grabbed (its wall colliders).
             var panelHandles = new[] { VRRoomLayout.GrabBarName }.Concat(VRRoomLayout.PanelCornerNames)
                 .Select(n => panelAnchor.transform.Find(n).gameObject).ToArray();
@@ -401,7 +400,38 @@ namespace ARSandbox.EditorTools
                 EditorUtility.SetDirty((Object)transformer);
                 EditorUtility.SetDirty(grabbable);
             }
-            if (corner && handle.GetComponent<HoverReveal>() == null) handle.AddComponent<HoverReveal>();
+            if (corner)
+            {
+                var reveal = handle.GetComponent<HoverReveal>();
+                if (reveal == null) reveal = handle.AddComponent<HoverReveal>();
+                reveal.Group = new[] { VRRoomLayout.GrabBarName }.Concat(VRRoomLayout.PanelCornerNames)
+                    .Select(n => anchor.Find(n)).Where(t => t != null).Select(t => t.gameObject).ToArray();
+                EditorUtility.SetDirty(reveal);
+            }
+        }
+
+        // A corner handle: a box collider to grab, drawn as a rounded L (generated at runtime) with an unlit
+        // alpha-blended material so it can be shown faintly. The material asset keeps its shader in builds.
+        static GameObject AddPanelCorner(Transform anchor, int index)
+        {
+            var go = Box(VRRoomLayout.PanelCornerNames[index], anchor, Vector3.zero, Vector3.one, keepCollider: true);
+            string matPath = VRMaterialsFolder + "/SettingsPanelCorner.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Sprites/Default"));
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            mat.color = Color.white;
+            EditorUtility.SetDirty(mat);
+            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            go.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var corner = go.AddComponent<RoundedCornerMesh>();
+            float sx = (index % 2 == 0) ? -1f : 1f;      // matches VRRoomLayout.SizePanelExtras
+            float sy = (index < 2) ? 1f : -1f;
+            corner.ArmDirectionX = -sx;
+            corner.ArmDirectionY = -sy;
+            return go;
         }
 
         // Small world-space button beside the panel's move bar that locks the environment (tray and panel).

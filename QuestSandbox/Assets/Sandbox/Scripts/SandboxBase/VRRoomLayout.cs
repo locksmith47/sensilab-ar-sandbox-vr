@@ -102,11 +102,6 @@ namespace ARSandbox
             {
                 Transform bar = panelAnchor.Find(GrabBarName);
                 if (bar != null) Colour(bar.gameObject, GrabBarColour, BoxFill);
-                foreach (string name in PanelCornerNames)
-                {
-                    Transform corner = panelAnchor.Find(name);
-                    if (corner != null) Colour(corner.gameObject, GrabBarColour, BoxFill);
-                }
             }
             if (GameObject.Find(KeyLightName) == null) AddKeyLight();
         }
@@ -143,7 +138,7 @@ namespace ARSandbox
                 bar.localPosition = centre + new Vector3(0f, barY, 0.01f);
                 bar.localScale = new Vector3(barWidth, 0.035f, 0.035f);
             }
-            // Corner pads just outside the backing's corners: big enough to hit with a ray (hidden until hovered).
+            // Rounded L corners just outside the backing's corners: big enough to hit with a ray (see HoverReveal).
             for (int i = 0; i < PanelCornerNames.Length; i++)
             {
                 Transform corner = anchor.Find(PanelCornerNames[i]);
