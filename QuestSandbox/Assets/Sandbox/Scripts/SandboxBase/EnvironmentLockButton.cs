@@ -1,6 +1,7 @@
-// TrayLockButton.cs
-// Button beside the settings panel's grab bar that locks the sandbox tray in place: while locked, the tray's
-// grab handles are hidden, so the tray can't be moved or resized by accident. Remembered between sessions.
+// EnvironmentLockButton.cs
+// Button beside the settings panel's move bar that locks the environment in place: while locked, the sandbox
+// tray can't be grabbed (its grab colliders are off) and the panel's move bar and corner handles are hidden.
+// Remembered between sessions.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -9,18 +10,20 @@ using UnityEngine.UI;
 
 namespace ARSandbox
 {
-    public class TrayLockButton : MonoBehaviour
+    public class EnvironmentLockButton : MonoBehaviour
     {
         public Button Button;
         public Text Label;
         public Image Background;
-        // The tray's grab handles.
-        public GameObject[] Handles;
+        // Hidden while locked (the panel's move bar and corner handles).
+        public GameObject[] HideWhenLocked;
+        // Turned off while locked (the colliders the tray is grabbed by).
+        public Collider[] DisableWhenLocked;
         public bool LockedByDefault = false;
 
         public static readonly Color UnlockedColour = new Color(0.92f, 0.92f, 0.94f);
         public static readonly Color LockedColour = new Color(1f, 0.82f, 0.45f);
-        private const string SaveKey = "VRRoomLayout/TrayLocked";
+        private const string SaveKey = "VRRoomLayout/EnvironmentLocked";
 
         public bool Locked { get; private set; }
 
@@ -41,10 +44,13 @@ namespace ARSandbox
 
         private void Refresh()
         {
-            if (Handles != null)
-                foreach (GameObject handle in Handles)
-                    if (handle != null) handle.SetActive(!Locked);
-            if (Label != null) Label.text = Locked ? "Sandbox locked" : "Lock sandbox";
+            if (HideWhenLocked != null)
+                foreach (GameObject go in HideWhenLocked)
+                    if (go != null) go.SetActive(!Locked);
+            if (DisableWhenLocked != null)
+                foreach (Collider c in DisableWhenLocked)
+                    if (c != null) c.enabled = !Locked;
+            if (Label != null) Label.text = Locked ? "Environment locked" : "Lock environment";
             if (Background != null) Background.color = Locked ? LockedColour : UnlockedColour;
         }
     }

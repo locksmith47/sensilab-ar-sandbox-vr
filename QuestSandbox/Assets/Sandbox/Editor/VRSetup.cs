@@ -158,17 +158,10 @@ namespace ARSandbox.EditorTools
             float outerX = pitWidth + 0.06f, outerZ = pitDepth + 0.06f;
             float wallX = pitWidth / 2f + 0.015f, wallZ = pitDepth / 2f + 0.015f;
             Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ));
-            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ));
-            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ));
-            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f));
-            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f));
-            // Handles outside the left and right walls: the only parts of the tray that can be grabbed, so
-            // sculpting near a wall doesn't pick the tray up.
-            float handleX = wallX + 0.015f + 0.05f;
-            Box(VRRoomLayout.TrayHandleNames[0], tray, new Vector3(-handleX, 0.17f, 0f), new Vector3(0.035f, 0.035f, 0.3f),
-                keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
-            Box(VRRoomLayout.TrayHandleNames[1], tray, new Vector3(handleX, 0.17f, 0f), new Vector3(0.035f, 0.035f, 0.3f),
-                keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
+            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
+            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
+            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
+            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
 
             // Projector camera: no longer the main camera, and not rendered (the headset replaces it).
             var projector = GameObject.Find("SandboxProjectorCamera");
@@ -242,8 +235,11 @@ namespace ARSandbox.EditorTools
             foreach (string cornerName in VRRoomLayout.PanelCornerNames)
                 Box(cornerName, panelAnchor.transform, Vector3.zero, Vector3.one,
                     keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
-            var trayHandles = VRRoomLayout.TrayHandleNames.Select(n => sandpitAnchor.transform.Find(n).gameObject).ToArray();
-            var trayLock = AddTrayLockButton(panelAnchor.transform, trayHandles);
+            // Lock button: hides the panel's bar and corners and stops the tray being grabbed (its wall colliders).
+            var panelHandles = new[] { VRRoomLayout.GrabBarName }.Concat(VRRoomLayout.PanelCornerNames)
+                .Select(n => panelAnchor.transform.Find(n).gameObject).ToArray();
+            var trayColliders = sandpitAnchor.GetComponentsInChildren<Collider>(true);
+            var environmentLock = AddEnvironmentLockButton(panelAnchor.transform, panelHandles, trayColliders);
             VRRoomLayout.SizePanelExtras(panelAnchor.transform, panelWidth, panelHeight, pivot);
 
             var keyLight = VRRoomLayout.AddKeyLight();
@@ -296,24 +292,24 @@ namespace ARSandbox.EditorTools
             }
 
             // Lock button: a small canvas of its own, so it needs its own poke and ray interaction.
-            QuickActionsAPI.AddPokeCanvasInteraction(trayLock);
-            QuickActionsAPI.AddRayCanvasInteraction(trayLock);
+            QuickActionsAPI.AddPokeCanvasInteraction(environmentLock);
+            QuickActionsAPI.AddRayCanvasInteraction(environmentLock);
 
             // ------ Grab to move and resize ------
             // Panel, like Meta's OS windows: the bar under it moves it (always facing you, same apparent size),
-            // the corners resize it (facing unchanged). Hand or controller up close, ray from a distance.
-            var canvasRect = display != null && display.UICanvas != null ? display.UICanvas.GetComponent<RectTransform>() : null;
+            // the corners resize it about the bar (facing unchanged); both at once works. Hand or controller up
+            // close, ray from a distance. Corners are hidden until hovered.
             var grabBar = panelAnchor.transform.Find(VRRoomLayout.GrabBarName).gameObject;
-            AddPanelHandle(grabBar, panelAnchor.transform, canvasRect, centerEye.transform, corner: false);
+            AddPanelHandle(grabBar, panelAnchor.transform, grabBar.transform, centerEye.transform, corner: false);
             foreach (string cornerName in VRRoomLayout.PanelCornerNames)
-                AddPanelHandle(panelAnchor.transform.Find(cornerName).gameObject, panelAnchor.transform, canvasRect,
+                AddPanelHandle(panelAnchor.transform.Find(cornerName).gameObject, panelAnchor.transform, grabBar.transform,
                     centerEye.transform, corner: true);
-            // Tray: grab the handles outside its left and right walls (only they have colliders). Two hands
+            // Tray: grab it by any wall (the base has no collider, so sculpting inside isn't a grab). Two hands
             // resize. Stays level.
             QuickActionsAPI.AddGrabInteraction(sandpitAnchor);
             ConfigureGrabbables(sandpitAnchor, sandpitAnchor.transform, keepLevel: true);
             PinchOnlyNoSnapping(sandpitAnchor);
-            Debug.Log("[VRSetup] Added panel move bar + resize corners, tray handles and the tray lock button");
+            Debug.Log("[VRSetup] Added panel move bar + resize corners, tray grab and the environment lock button");
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -373,7 +369,7 @@ namespace ARSandbox.EditorTools
         // One handle of the settings panel: grabbing it (hand or controller up close, ray from a distance) moves
         // the panel anchor. The bar moves it facing the user; a corner resizes it about its centre. One grab
         // point at a time, never thrown.
-        static void AddPanelHandle(GameObject handle, Transform anchor, RectTransform canvasRect, Transform head, bool corner)
+        static void AddPanelHandle(GameObject handle, Transform anchor, Transform bar, Transform head, bool corner)
         {
             QuickActionsAPI.AddGrabInteraction(handle);
             QuickActionsAPI.AddRayGrabInteraction(handle);
@@ -391,19 +387,13 @@ namespace ARSandbox.EditorTools
                 if (corner)
                 {
                     var scale = handle.AddComponent<PanelCornerScaleTransformer>();
-                    scale.Panel = canvasRect;
+                    scale.Bar = bar;
                     transformer = scale;
                 }
                 else
                 {
-                    var inner = handle.AddComponent<OSPanelTransformer>();
-                    inner.InjectAllOSPanelTransformer(head, canvasRect);
-                    inner.MinScaleDistance = 0.3f;
                     var move = handle.AddComponent<PanelMoveTransformer>();
-                    move.Inner = inner;
-                    move.Panel = canvasRect;
                     move.Center = head;
-                    EditorUtility.SetDirty(inner);
                     transformer = move;
                 }
                 grabbable.InjectOptionalOneGrabTransformer(transformer);
@@ -411,13 +401,14 @@ namespace ARSandbox.EditorTools
                 EditorUtility.SetDirty((Object)transformer);
                 EditorUtility.SetDirty(grabbable);
             }
+            if (corner && handle.GetComponent<HoverReveal>() == null) handle.AddComponent<HoverReveal>();
         }
 
-        // Small world-space button beside the panel's grab bar that locks the tray (hides its handles).
-        static GameObject AddTrayLockButton(Transform panelAnchor, GameObject[] trayHandles)
+        // Small world-space button beside the panel's move bar that locks the environment (tray and panel).
+        static GameObject AddEnvironmentLockButton(Transform panelAnchor, GameObject[] panelHandles, Collider[] trayColliders)
         {
             const float unitsPerMetre = 1000f;
-            var go = new GameObject(VRRoomLayout.TrayLockName, typeof(RectTransform), typeof(Canvas),
+            var go = new GameObject(VRRoomLayout.EnvironmentLockName, typeof(RectTransform), typeof(Canvas),
                 typeof(CanvasScaler), typeof(GraphicRaycaster));
             go.layer = LayerMask.NameToLayer("UI");
             var canvas = go.GetComponent<Canvas>();
@@ -425,7 +416,7 @@ namespace ARSandbox.EditorTools
             go.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 2f;
             var rect = go.GetComponent<RectTransform>();
             rect.SetParent(panelAnchor, false);
-            rect.sizeDelta = VRRoomLayout.TrayLockSizeMetres * unitsPerMetre;
+            rect.sizeDelta = VRRoomLayout.EnvironmentLockSizeMetres * unitsPerMetre;
             rect.localScale = Vector3.one / unitsPerMetre;
             rect.localRotation = Quaternion.identity;
 
@@ -439,7 +430,7 @@ namespace ARSandbox.EditorTools
             var image = buttonGo.GetComponent<UnityEngine.UI.Image>();
             image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
             image.type = UnityEngine.UI.Image.Type.Sliced;
-            image.color = TrayLockButton.UnlockedColour;
+            image.color = EnvironmentLockButton.UnlockedColour;
             var button = buttonGo.GetComponent<UnityEngine.UI.Button>();
             button.targetGraphic = image;
 
@@ -455,14 +446,15 @@ namespace ARSandbox.EditorTools
             label.fontSize = 34;
             label.alignment = TextAnchor.MiddleCenter;
             label.color = new Color(0.1f, 0.1f, 0.12f);
-            label.text = "Lock sandbox";
+            label.text = "Lock environment";
             label.raycastTarget = false;
 
-            var lockButton = go.AddComponent<TrayLockButton>();
+            var lockButton = go.AddComponent<EnvironmentLockButton>();
             lockButton.Button = button;
             lockButton.Label = label;
             lockButton.Background = image;
-            lockButton.Handles = trayHandles;
+            lockButton.HideWhenLocked = panelHandles;
+            lockButton.DisableWhenLocked = trayColliders;
             return go;
         }
 
