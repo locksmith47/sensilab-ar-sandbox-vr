@@ -1,8 +1,8 @@
 // HoverReveal.cs
-// Visibility of a settings-panel corner handle. Hidden normally; shown faintly while any of the panel's handles
-// (the move bar or another corner) is hovered or grabbed, so the corners can be seen while working the panel;
-// shown solid while this corner itself is hovered or grabbed. The collider stays, so a hidden corner can still
-// be found by pointing at where it is.
+// Fades a settings-panel handle (move bar or corner) between three opacities: idle; "group" while any of the
+// panel's other handles is hovered or grabbed, so the handles can be seen while working the panel; and active
+// while this handle itself is hovered or grabbed. Opacity eases rather than jumping. The collider stays, so a
+// faint or hidden handle can still be found by pointing at where it is.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -18,12 +18,16 @@ namespace ARSandbox
         // The panel's other handles (move bar, other corners).
         public GameObject[] Group;
         public Color Colour = Color.white;
+        [Range(0, 1)] public float IdleAlpha = 0f;
         [Range(0, 1)] public float GroupAlpha = 0.35f;
         [Range(0, 1)] public float ActiveAlpha = 0.95f;
+        // How quickly opacity eases toward its target, per second (exponential).
+        public float FadeSpeed = 10f;
 
         private readonly List<IInteractableView> own = new List<IInteractableView>();
         private readonly List<IInteractableView> group = new List<IInteractableView>();
         private Material material;
+        private float alpha;
 
         private void Start()
         {
@@ -33,6 +37,8 @@ namespace ARSandbox
             if (Group != null)
                 foreach (GameObject go in Group)
                     if (go != null && go != gameObject) Collect(go, group);
+            alpha = IdleAlpha;
+            Apply();
         }
 
         private static void Collect(GameObject go, List<IInteractableView> into)
@@ -50,10 +56,17 @@ namespace ARSandbox
 
         private void Update()
         {
+            float target = Active(own) ? ActiveAlpha : Active(group) ? Mathf.Max(GroupAlpha, IdleAlpha) : IdleAlpha;
+            alpha = Mathf.Lerp(alpha, target, 1f - Mathf.Exp(-FadeSpeed * Time.deltaTime));
+            if (Mathf.Abs(alpha - target) < 0.002f) alpha = target;
+            Apply();
+        }
+
+        private void Apply()
+        {
             if (Target == null) return;
-            float alpha = Active(own) ? ActiveAlpha : Active(group) ? GroupAlpha : 0f;
-            Target.enabled = alpha > 0f;
-            if (material != null && alpha > 0f) material.color = new Color(Colour.r, Colour.g, Colour.b, alpha);
+            Target.enabled = alpha > 0.002f;
+            if (material != null && Target.enabled) material.color = new Color(Colour.r, Colour.g, Colour.b, alpha);
         }
     }
 }

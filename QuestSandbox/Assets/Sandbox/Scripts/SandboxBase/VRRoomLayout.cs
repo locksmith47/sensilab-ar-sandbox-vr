@@ -100,8 +100,6 @@ namespace ARSandbox
             foreach (string name in BoxNames) Colour(GameObject.Find(name), BoxColour, BoxFill);
             if (panelAnchor != null)
             {
-                Transform bar = panelAnchor.Find(GrabBarName);
-                if (bar != null) Colour(bar.gameObject, GrabBarColour, BoxFill);
             }
             if (GameObject.Find(KeyLightName) == null) AddKeyLight();
         }
