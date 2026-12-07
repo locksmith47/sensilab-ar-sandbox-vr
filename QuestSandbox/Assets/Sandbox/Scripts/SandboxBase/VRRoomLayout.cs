@@ -102,6 +102,7 @@ namespace ARSandbox
             }
 
             foreach (string name in BoxNames) Colour(GameObject.Find(name), BoxColour, BoxFill);
+            if (trayAnchor != null) RoundTray(trayAnchor);
             if (panelAnchor != null)
             {
             }
@@ -159,6 +160,18 @@ namespace ARSandbox
                 lockCanvas.localPosition = centre + new Vector3(barWidth / 2f + 0.06f + EnvironmentLockSizeMetres.x / 2f, barY, -0.005f);
                 lockCanvas.localRotation = Quaternion.identity;
             }
+        }
+
+        // Replaces the tray's square boxes with one rounded mesh (the boxes keep their colliders for grabbing).
+        private static void RoundTray(Transform tray)
+        {
+            var rounded = tray.GetComponent<RoundedTrayMesh>();
+            if (rounded == null) rounded = tray.gameObject.AddComponent<RoundedTrayMesh>();
+            if (!rounded.MeasureFromBoxes()) return;
+            Transform wall = tray.Find("SandpitWallLeft");
+            var wallRenderer = wall != null ? wall.GetComponent<Renderer>() : null;
+            if (wallRenderer == null) return;
+            rounded.Build(wallRenderer.material);
         }
 
         private static void SetHitArea(Transform handle, Vector3 scale)
