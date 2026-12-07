@@ -263,6 +263,13 @@ namespace ARSandbox.EditorTools
             if (sculpt.DepthSource == null) Debug.LogWarning("[VRSetup] No DepthSource in scene for HandSculpt");
             Debug.Log("[VRSetup] Added HandSculpt");
 
+            // Sand you can scoop, carry, pour and throw (hands and spade share it).
+            var sandPhysics = rig.AddComponent<SandPhysics>();
+            sandPhysics.SandboxVRCamera = vrCamera;
+            sandPhysics.DepthSource = sculpt.DepthSource;
+            sandPhysics.ClumpMaterial = SandMaterial(sandPhysics.SandColour);
+            sculpt.Sand = sandPhysics;
+
             // ------ Hand-usable settings panel ------
             // Convert the canvas to world space here (same values SecondDisplayHandler applies at runtime),
             // so the Interaction SDK's canvas surfaces can be built against it.
@@ -308,6 +315,10 @@ namespace ARSandbox.EditorTools
             ConfigureGrabbables(sandpitAnchor, sandpitAnchor.transform, keepLevel: true);
             PinchOnlyNoSnapping(sandpitAnchor);
             Debug.Log("[VRSetup] Added panel move bar + resize corners, tray grab and the environment lock button");
+
+            // Spade: pinch the handle to pick it up. Not a child of the tray, so it isn't part of the tray's grab;
+            // it docks beside the tray at runtime.
+            sculpt.Spade = AddSpade(sandPhysics);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -550,6 +561,82 @@ namespace ARSandbox.EditorTools
             if (property != null) property.boolValue = value;
         }
 
+        // A spade (handle, shaft, blade) that a pinch picks up and moves freely, never thrown. SpadeTool digs with
+        // the blade while it's held. Its local +Y is up the handle; the blade's face points along local +Z.
+        static SpadeTool AddSpade(SandPhysics sand)
+        {
+            var spade = new GameObject("Spade");
+            var wood = new Color(0.55f, 0.38f, 0.22f);
+            var metal = new Color(0.62f, 0.64f, 0.68f);
+            // Cylinders are 2 units tall: a y scale of h/2 makes them h long.
+            var grip = Box("SpadeGrip", spade.transform, new Vector3(0f, 0.21f, 0f), new Vector3(0.028f, 0.05f, 0.028f),
+                keepCollider: true, colour: wood, shape: PrimitiveType.Cylinder);
+            grip.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            var shaft = Box("SpadeShaft", spade.transform, new Vector3(0f, 0.075f, 0f), new Vector3(0.022f, 0.135f, 0.022f),
+                keepCollider: true, colour: wood, shape: PrimitiveType.Cylinder);
+            var blade = Box("SpadeBlade", spade.transform, new Vector3(0f, -0.13f, 0f), new Vector3(0.13f, 0.15f, 0.008f),
+                colour: metal);
+
+            QuickActionsAPI.AddGrabInteraction(spade);
+            PinchOnlyNoSnapping(spade);
+            var body = spade.GetComponent<Rigidbody>();
+            if (body == null) body = spade.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            var locked = new TransformerUtils.ConstrainedAxis
+            {
+                ConstrainAxis = true,
+                AxisRange = new TransformerUtils.FloatRange { Min = 1f, Max = 1f },
+            };
+            foreach (var grabbable in spade.GetComponents<Grabbable>())
+            {
+                grabbable.InjectOptionalTargetTransform(spade.transform);
+                grabbable.InjectOptionalThrowWhenUnselected(false);
+                var transformer = spade.AddComponent<GrabFreeTransformer>();
+                transformer.InjectOptionalScaleConstraints(new TransformerUtils.ScaleConstraints
+                {
+                    ConstraintsAreRelative = false,
+                    XAxis = locked, YAxis = locked, ZAxis = locked,
+                });
+                grabbable.InjectOptionalOneGrabTransformer(transformer);
+                grabbable.InjectOptionalTwoGrabTransformer(transformer);
+                EditorUtility.SetDirty(transformer);
+                EditorUtility.SetDirty(grabbable);
+            }
+
+            var tool = spade.AddComponent<SpadeTool>();
+            tool.Sand = sand;
+            tool.Blade = blade.transform;
+            tool.GripColliders = new[] { grip.GetComponent<Collider>(), shaft.GetComponent<Collider>() };
+            // Placed at runtime beside the tray; start roughly there.
+            if (sand.SandboxVRCamera != null && sand.SandboxVRCamera.Placement != null)
+            {
+                var tray = sand.SandboxVRCamera.Placement;
+                spade.transform.SetPositionAndRotation(tray.TransformPoint(tool.DockPosition),
+                    tray.rotation * Quaternion.Euler(tool.DockEuler));
+            }
+            Debug.Log("[VRSetup] Added the spade");
+            return tool;
+        }
+
+        // Material for carried and thrown sand, saved as an asset so its shader is kept in builds.
+        static Material SandMaterial(Color colour)
+        {
+            if (!AssetDatabase.IsValidFolder(VRMaterialsFolder))
+                AssetDatabase.CreateFolder("Assets/Sandbox/Materials", "VR");
+            string matPath = VRMaterialsFolder + "/SandClump.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Standard"));
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            mat.color = colour;
+            mat.SetFloat("_Glossiness", 0.05f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
         static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
         {
             var anchor = rig.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == anchorName);
@@ -573,9 +660,9 @@ namespace ARSandbox.EditorTools
         // Cube with a Standard material saved as an asset, so the scene keeps the reference. Existing material
         // assets are updated in place each run. Only boxes meant to be grabbed keep their collider.
         static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale,
-            bool keepCollider = false, Color? colour = null)
+            bool keepCollider = false, Color? colour = null, PrimitiveType shape = PrimitiveType.Cube)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var go = GameObject.CreatePrimitive(shape);
             go.name = name;
             if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
             go.transform.SetParent(parent, false);
