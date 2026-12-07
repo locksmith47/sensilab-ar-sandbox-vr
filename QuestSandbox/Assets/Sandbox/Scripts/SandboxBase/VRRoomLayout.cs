@@ -33,6 +33,10 @@ namespace ARSandbox
         };
         public const string EnvironmentLockName = "EnvironmentLockCanvas";
         // Size of the lock button's canvas in metres (at panel scale 1).
+        // Grab hit areas, as multiples of the handle's drawn size (x, y, depth), so they're easy to hit by hand
+        // or ray without changing the shapes. Corners stay small enough not to cover the panel's buttons much.
+        public static readonly Vector3 BarHitScale = new Vector3(1.15f, 3f, 3f);
+        public static readonly Vector3 CornerHitScale = new Vector3(1.4f, 1.4f, 4f);
         public static readonly Vector2 EnvironmentLockSizeMetres = new Vector2(0.34f, 0.07f);
         public static readonly string[] BoxNames =
         {
@@ -135,6 +139,7 @@ namespace ARSandbox
             {
                 bar.localPosition = centre + new Vector3(0f, barY, 0.01f);
                 bar.localScale = new Vector3(barWidth, 0.035f, 0.035f);
+                SetHitArea(bar, BarHitScale);
             }
             // Rounded L corners just outside the backing's corners: big enough to hit with a ray (see HoverReveal).
             for (int i = 0; i < PanelCornerNames.Length; i++)
@@ -145,6 +150,7 @@ namespace ARSandbox
                 float sy = (i < 2) ? 1f : -1f;
                 corner.localPosition = centre + new Vector3(sx * (width / 2f + 0.06f), sy * (height / 2f + 0.06f), 0.01f);
                 corner.localScale = new Vector3(0.12f, 0.12f, 0.03f);
+                SetHitArea(corner, CornerHitScale);
             }
             // Lock button to the right of the bar.
             Transform lockCanvas = anchor.Find(EnvironmentLockName);
@@ -153,6 +159,14 @@ namespace ARSandbox
                 lockCanvas.localPosition = centre + new Vector3(barWidth / 2f + 0.06f + EnvironmentLockSizeMetres.x / 2f, barY, -0.005f);
                 lockCanvas.localRotation = Quaternion.identity;
             }
+        }
+
+        private static void SetHitArea(Transform handle, Vector3 scale)
+        {
+            var box = handle.GetComponent<BoxCollider>();
+            if (box == null) return;
+            box.center = Vector3.zero;
+            box.size = scale;
         }
 
         // The source scene's only light is aimed for the projector setup, and with no baked ambient the boxes'
