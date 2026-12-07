@@ -169,6 +169,11 @@ namespace ARSandbox
         {
             ReleaseBuffers();
         }
+        // The mesh buffers the last GetSandboxProceduralMaterials call bound, for extra passes over the same
+        // terrain (SandboxVRCamera's sand surface).
+        public ComputeBuffer ProceduralVertexBuffer { get; private set; }
+        public ComputeBuffer ProceduralUVBuffer { get; private set; }
+        public int ProceduralMeshWidth { get; private set; }
         public void GetSandboxProceduralMaterials(out Material material, out int totalVerts)
         {
             Material sandboxMaterial;
@@ -230,6 +235,9 @@ namespace ARSandbox
             sandboxMaterial.SetBuffer("VertexBuffer", verticesBuffer);
             sandboxMaterial.SetBuffer("UVBuffer", uvBuffer);
             sandboxMaterial.SetInt("MeshWidth", meshWidth);
+            ProceduralVertexBuffer = verticesBuffer;
+            ProceduralUVBuffer = uvBuffer;
+            ProceduralMeshWidth = meshWidth;
 
             material = sandboxMaterial;
         }
