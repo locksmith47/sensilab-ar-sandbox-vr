@@ -27,6 +27,14 @@ namespace ARSandbox
         public const string GrabBarName = "SettingsPanelGrabBar";
         public const string KeyLightName = "VRKeyLight";
         public static readonly string[] TrayHandleNames = { "SandpitHandleLeft", "SandpitHandleRight" };
+        // Corner handles that resize the panel: top left, top right, bottom left, bottom right.
+        public static readonly string[] PanelCornerNames =
+        {
+            "SettingsPanelCornerTL", "SettingsPanelCornerTR", "SettingsPanelCornerBL", "SettingsPanelCornerBR",
+        };
+        public const string TrayLockName = "TrayLockCanvas";
+        // Size of the lock button's canvas in metres (at panel scale 1).
+        public static readonly Vector2 TrayLockSizeMetres = new Vector2(0.3f, 0.07f);
         public static readonly string[] BoxNames =
         {
             "SandpitBase", "SandpitWallLeft", "SandpitWallRight", "SandpitWallFront", "SandpitWallBack", PanelBackingName,
@@ -95,6 +103,11 @@ namespace ARSandbox
             {
                 Transform bar = panelAnchor.Find(GrabBarName);
                 if (bar != null) Colour(bar.gameObject, GrabBarColour, BoxFill);
+                foreach (string name in PanelCornerNames)
+                {
+                    Transform corner = panelAnchor.Find(name);
+                    if (corner != null) Colour(corner.gameObject, GrabBarColour, BoxFill);
+                }
             }
             foreach (string name in TrayHandleNames) Colour(GameObject.Find(name), GrabBarColour, BoxFill);
             if (GameObject.Find(KeyLightName) == null) AddKeyLight();
@@ -125,10 +138,29 @@ namespace ARSandbox
                 backing.localScale = new Vector3(width + 0.06f, height + 0.06f, 0.03f);
             }
             Transform bar = anchor.Find(GrabBarName);
+            float barWidth = Mathf.Min(0.5f, width * 0.4f);
+            float barY = -height / 2f - 0.08f;
             if (bar != null)
             {
-                bar.localPosition = centre + new Vector3(0f, -height / 2f - 0.08f, 0.01f);
-                bar.localScale = new Vector3(Mathf.Min(0.5f, width * 0.4f), 0.035f, 0.035f);
+                bar.localPosition = centre + new Vector3(0f, barY, 0.01f);
+                bar.localScale = new Vector3(barWidth, 0.035f, 0.035f);
+            }
+            // L-ish corner pads just outside the backing's corners.
+            for (int i = 0; i < PanelCornerNames.Length; i++)
+            {
+                Transform corner = anchor.Find(PanelCornerNames[i]);
+                if (corner == null) continue;
+                float sx = (i % 2 == 0) ? -1f : 1f;
+                float sy = (i < 2) ? 1f : -1f;
+                corner.localPosition = centre + new Vector3(sx * (width / 2f + 0.04f), sy * (height / 2f + 0.04f), 0.01f);
+                corner.localScale = new Vector3(0.06f, 0.06f, 0.025f);
+            }
+            // Lock button to the right of the bar.
+            Transform lockCanvas = anchor.Find(TrayLockName);
+            if (lockCanvas != null)
+            {
+                lockCanvas.localPosition = centre + new Vector3(barWidth / 2f + 0.06f + TrayLockSizeMetres.x / 2f, barY, -0.005f);
+                lockCanvas.localRotation = Quaternion.identity;
             }
         }
 
