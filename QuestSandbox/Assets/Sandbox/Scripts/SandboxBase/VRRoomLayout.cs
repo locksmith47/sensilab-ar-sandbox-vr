@@ -26,6 +26,7 @@ namespace ARSandbox
         public const string PanelBackingName = "SettingsPanelBacking";
         public const string GrabBarName = "SettingsPanelGrabBar";
         public const string KeyLightName = "VRKeyLight";
+        public static readonly string[] TrayHandleNames = { "SandpitHandleLeft", "SandpitHandleRight" };
         public static readonly string[] BoxNames =
         {
             "SandpitBase", "SandpitWallLeft", "SandpitWallRight", "SandpitWallFront", "SandpitWallBack", PanelBackingName,
@@ -95,6 +96,7 @@ namespace ARSandbox
                 Transform bar = panelAnchor.Find(GrabBarName);
                 if (bar != null) Colour(bar.gameObject, GrabBarColour, BoxFill);
             }
+            foreach (string name in TrayHandleNames) Colour(GameObject.Find(name), GrabBarColour, BoxFill);
             if (GameObject.Find(KeyLightName) == null) AddKeyLight();
         }
 

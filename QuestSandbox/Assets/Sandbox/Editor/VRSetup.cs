@@ -158,10 +158,17 @@ namespace ARSandbox.EditorTools
             float outerX = pitWidth + 0.06f, outerZ = pitDepth + 0.06f;
             float wallX = pitWidth / 2f + 0.015f, wallZ = pitDepth / 2f + 0.015f;
             Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ));
-            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
-            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
-            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
-            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
+            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ));
+            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ));
+            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f));
+            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f));
+            // Handles outside the left and right walls: the only parts of the tray that can be grabbed, so
+            // sculpting near a wall doesn't pick the tray up.
+            float handleX = wallX + 0.015f + 0.05f;
+            Box(VRRoomLayout.TrayHandleNames[0], tray, new Vector3(-handleX, 0.17f, 0f), new Vector3(0.035f, 0.035f, 0.3f),
+                keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
+            Box(VRRoomLayout.TrayHandleNames[1], tray, new Vector3(handleX, 0.17f, 0f), new Vector3(0.035f, 0.035f, 0.3f),
+                keepCollider: true, colour: VRRoomLayout.DefaultGrabBarColour);
 
             // Projector camera: no longer the main camera, and not rendered (the headset replaces it).
             var projector = GameObject.Find("SandboxProjectorCamera");
@@ -289,9 +296,11 @@ namespace ARSandbox.EditorTools
             QuickActionsAPI.AddGrabInteraction(grabBar);
             QuickActionsAPI.AddRayGrabInteraction(grabBar);
             ConfigureGrabbables(grabBar, panelAnchor.transform, keepLevel: false);
-            // Tray: grab its walls (only the walls have colliders, so sculpting inside isn't a grab). Stays level.
+            // Tray: grab the handles outside its left and right walls (only they have colliders). Stays level.
             QuickActionsAPI.AddGrabInteraction(sandpitAnchor);
             ConfigureGrabbables(sandpitAnchor, sandpitAnchor.transform, keepLevel: true);
+            PinchOnlyNoSnapping(grabBar);
+            PinchOnlyNoSnapping(sandpitAnchor);
             Debug.Log("[VRSetup] Added grab-to-move/resize to the panel bar and tray walls");
 
             EditorSceneManager.MarkSceneDirty(scene);
@@ -339,9 +348,56 @@ namespace ARSandbox.EditorTools
                 });
                 grabbable.InjectOptionalOneGrabTransformer(transformer);
                 grabbable.InjectOptionalTwoGrabTransformer(transformer);
+                // At the scale limits, follow the hands again as soon as they reverse instead of
+                // waiting for them to come back to where the limit was hit.
+                var transformerSo = new SerializedObject(transformer);
+                SetBool(transformerSo, true, "_resetScaleResponsivenessOnConstraintOvershoot");
+                transformerSo.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(transformer);
                 EditorUtility.SetDirty(grabbable);
             }
+        }
+
+        // Hand grabs from the Quick Action accept a palm grab as well as a pinch, and snap the drawn hand onto the
+        // grab point. A closed hand near a handle then grabbed by accident, a grab stayed held after the pinch
+        // opened (the hand still counted as a palm grab), and the drawn hand stayed glued to the handle while
+        // resizing. Pinch only, and the drawn hand follows the real one. Set by field name so this doesn't
+        // depend on Interaction SDK enum types; anything not found is logged.
+        static void PinchOnlyNoSnapping(GameObject root)
+        {
+            foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour == null || behaviour.GetType().Name != "HandGrabInteractable") continue;
+                var so = new SerializedObject(behaviour);
+                var grabTypes = FindProperty(so, "_supportedGrabTypes");
+                if (grabTypes != null) grabTypes.intValue = 1;   // GrabTypeFlags.Pinch
+                var align = FindProperty(so, "_handAligment", "_handAlignment");
+                if (align != null)
+                {
+                    int none = System.Array.IndexOf(align.enumNames, "None");
+                    if (none >= 0) align.enumValueIndex = none;
+                    else Debug.LogWarning("[VRSetup] HandAlignType has no None value on " + root.name);
+                }
+                so.ApplyModifiedPropertiesWithoutUndo();
+                Debug.Log("[VRSetup] " + root.name + ": hand grab is pinch-only" + (align != null ? ", no hand snapping" : ""));
+            }
+        }
+
+        static SerializedProperty FindProperty(SerializedObject so, params string[] names)
+        {
+            foreach (string name in names)
+            {
+                var property = so.FindProperty(name);
+                if (property != null) return property;
+            }
+            Debug.LogWarning("[VRSetup] " + so.targetObject.GetType().Name + " has no field " + string.Join(" / ", names));
+            return null;
+        }
+
+        static void SetBool(SerializedObject so, bool value, params string[] names)
+        {
+            var property = FindProperty(so, names);
+            if (property != null) property.boolValue = value;
         }
 
         static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
