@@ -92,7 +92,7 @@ namespace ARSandbox.GeologySimulation {
                     selectedLayer = currentLayer;
                 }
 
-                selectionItem.gameObject.transform.SetParent(UI_BedSelectionArea.transform);
+                selectionItem.gameObject.transform.AttachTo(UI_BedSelectionArea.transform);
                 selectionItem.gameObject.transform.localScale = Vector3.one;
                 selectionItem.SetSelectFunction(Action_SelectItem);
 
@@ -127,7 +127,7 @@ namespace ARSandbox.GeologySimulation {
 
                 selectionItem.InitialiseItem((GeologicalLayerTextures.Type)i, geologicalLayer.LayerDefinition.Colour, i == (int)geologicalLayer.TextureType);
 
-                selectionItem.gameObject.transform.SetParent(UI_TextureSelectionArea.transform);
+                selectionItem.gameObject.transform.AttachTo(UI_TextureSelectionArea.transform);
                 selectionItem.gameObject.transform.localScale = Vector3.one;
                 selectionItem.SetSelectFunction(Action_SelectTexture);
 

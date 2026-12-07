@@ -85,20 +85,23 @@ RWTexture2D<float4> GeologySurfaceRT;
 
 float BellFunc(float x)
 	{
+		// One return through a variable: early returns inside branches trip the Vulkan compiler's
+		// "potentially uninitialized variable" warning.
 		float f = (x / 2.0) * 1.5; // Converting -2 to +2 to -1.5 to +1.5
+		float result = 0.0;
 		if (f > -1.5 && f < -0.5)
 		{
-			return(0.5 * pow(f + 1.5, 2.0));
+			result = 0.5 * (f + 1.5) * (f + 1.5);
 		}
 		else if (f > -0.5 && f < 0.5)
 		{
-			return 3.0 / 4.0 - (f * f);
+			result = 3.0 / 4.0 - (f * f);
 		}
-		else if ((f > 0.5 && f < 1.5))
+		else if (f > 0.5 && f < 1.5)
 		{
-			return(0.5 * pow(f - 1.5, 2.0));
+			result = 0.5 * (f - 1.5) * (f - 1.5);
 		}
-		return 0.0;
+		return result;
 	}
 
 float BiCubic(float2 uv)
@@ -263,20 +266,26 @@ RWTexture2D<float4> ColouredOutputRT;
 [numthreads(16,16,1)]
 void CS_RasteriseGeologySurface (uint3 id : SV_DispatchThreadID)
 {
+	// Neighbour reads are clamped to the texture: out-of-range reads are zero on D3D but undefined on Vulkan.
+	uint surfaceW, surfaceH;
+	GeologySurfaceRT.GetDimensions(surfaceW, surfaceH);
+	uint2 maxPx = uint2(surfaceW - 1, surfaceH - 1);
+	if (id.x > maxPx.x || id.y > maxPx.y) return;
+
 	float4 surfaceData00 = GeologySurfaceRT[id.xy];
 	uint surfaceIndex = surfaceData00.r * 255.0f;
 	uint faultIndex00 = surfaceData00.g * POW_2_32;
 	uint foldIndex00 = surfaceData00.b * POW_2_32;
 
-	float4 surfaceData01 = GeologySurfaceRT[id.xy + int2(FaultLineWidth, 0)];
+	float4 surfaceData01 = GeologySurfaceRT[min(id.xy + uint2(FaultLineWidth, 0), maxPx)];
 	uint faultIndex01 = surfaceData01.g * POW_2_32;
 	uint foldIndex01 = surfaceData01.b * POW_2_32;
 
-	float4 surfaceData10 = GeologySurfaceRT[id.xy + int2(0, FaultLineWidth)];
+	float4 surfaceData10 = GeologySurfaceRT[min(id.xy + uint2(0, FaultLineWidth), maxPx)];
 	uint faultIndex10 = surfaceData10.g * POW_2_32;
 	uint foldIndex10 = surfaceData10.b * POW_2_32;
 
-	float4 surfaceData11 = GeologySurfaceRT[id.xy + int2(FaultLineWidth, FaultLineWidth)];
+	float4 surfaceData11 = GeologySurfaceRT[min(id.xy + uint2(FaultLineWidth, FaultLineWidth), maxPx)];
 	uint faultIndex11 = surfaceData11.g * POW_2_32;
 	uint foldIndex11 = surfaceData11.b * POW_2_32;
 
@@ -307,7 +316,13 @@ void CS_RasteriseGeologySurface (uint3 id : SV_DispatchThreadID)
 		}
 		if (foldLine == 0)
 		{
-			GeologicalLayer layerInfo = LayerBuffer[surfaceIndex];
+			// Index 254 marks "above the top bed", past the end of LayerBuffer. D3D reads that as zeros (black);
+			// Vulkan (Quest) gives undefined data or loses the device, so read the zeros explicitly.
+			GeologicalLayer layerInfo;
+			layerInfo.colour = float3(0, 0, 0);
+			layerInfo.depth = 0;
+			layerInfo.textureType = 0;
+			if (surfaceIndex < (uint)LAYER_LENGTH) layerInfo = LayerBuffer[surfaceIndex];
 			float offset = surfaceIndex % 2 == 1 ? 0.5 : 0;
 			float4 texCol = PatternsTex2DArr.SampleLevel(samplerPatternsTex2DArr, float3(id.x / 40.0 + offset, id.y / 40.0 + offset, layerInfo.textureType), 0);
 			ColouredOutputRT[id.xy] = texCol * float4(layerInfo.colour, 1);

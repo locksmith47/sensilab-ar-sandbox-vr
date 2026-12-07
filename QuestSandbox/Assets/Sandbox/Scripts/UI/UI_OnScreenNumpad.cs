@@ -118,7 +118,7 @@ namespace ARSandbox
                 UI_KeyboardButton keyboardButton = Instantiate(UI_KeyboardButtonPrefab);
                 keyboardButton.InitialiseItem(character);
 
-                keyboardButton.gameObject.transform.SetParent(keyboardRow.transform);
+                keyboardButton.gameObject.transform.AttachTo(keyboardRow.transform);
                 keyboardButton.gameObject.transform.SetSiblingIndex(i + siblingOffset);
                 keyboardButton.gameObject.transform.localScale = Vector3.one;
                 keyboardButton.SetKeyPressedFunction(Action_Keypressed);

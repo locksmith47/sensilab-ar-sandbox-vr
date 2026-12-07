@@ -115,7 +115,7 @@ namespace ARSandbox.GeologySimulation
 
                 item.SetSelectFunction(Action_SelectGeologyFile);
 
-                item.gameObject.transform.SetParent(UI_GeologyFileSelectionArea.transform);
+                item.gameObject.transform.AttachTo(UI_GeologyFileSelectionArea.transform);
                 item.gameObject.transform.localScale = Vector3.one;
 
                 loadedGeologyFileListItems.Add(item);

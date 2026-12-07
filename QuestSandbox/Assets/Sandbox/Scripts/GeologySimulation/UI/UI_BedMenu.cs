@@ -63,7 +63,7 @@ namespace ARSandbox.GeologySimulation
             UI_AddNewBedItem addBedBtn = Instantiate(UI_AddNewBedItemPrefab);
             addBedBtn.SetAddFunction(Action_AddItem);
 
-            addBedBtn.gameObject.transform.SetParent(UI_BedSelectionArea.transform);
+            addBedBtn.gameObject.transform.AttachTo(UI_BedSelectionArea.transform);
             addBedBtn.gameObject.transform.localScale = Vector3.one;
             listItems.Add(addBedBtn.gameObject);
 
@@ -76,7 +76,7 @@ namespace ARSandbox.GeologySimulation
                 item.SetDeleteFunction(Action_DeleteItem);
                 item.SetEditFunction(Action_EditItem);
 
-                item.gameObject.transform.SetParent(UI_BedSelectionArea.transform);
+                item.gameObject.transform.AttachTo(UI_BedSelectionArea.transform);
                 item.gameObject.transform.localScale = Vector3.one;
 
                 listItems.Add(item.gameObject);
@@ -113,7 +113,7 @@ namespace ARSandbox.GeologySimulation
             item.SetDeleteFunction(Action_DeleteItem);
             item.SetEditFunction(Action_EditItem);
 
-            item.gameObject.transform.SetParent(UI_BedSelectionArea.transform);
+            item.gameObject.transform.AttachTo(UI_BedSelectionArea.transform);
             item.gameObject.transform.SetSiblingIndex(1);
             item.gameObject.transform.localScale = Vector3.one;
 

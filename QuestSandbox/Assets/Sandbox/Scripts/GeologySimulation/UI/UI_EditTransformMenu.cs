@@ -125,7 +125,7 @@ namespace ARSandbox.GeologySimulation
 
                 selectionItem.InitialiseItem((GeologicalTransform.TransformType)i, (int)geologicalTransform.Type == i);
 
-                selectionItem.gameObject.transform.SetParent(UI_TransformSelectionArea.transform);
+                selectionItem.gameObject.transform.AttachTo(UI_TransformSelectionArea.transform);
                 selectionItem.gameObject.transform.localScale = Vector3.one;
                 selectionItem.SetSelectFunction(Action_SelectTransform);
 
@@ -155,7 +155,7 @@ namespace ARSandbox.GeologySimulation
 
                 selectionItem.InitialiseItem(i, selectedColourIndex1 == i);
 
-                selectionItem.gameObject.transform.SetParent(UI_Colour1SelectionArea.transform);
+                selectionItem.gameObject.transform.AttachTo(UI_Colour1SelectionArea.transform);
                 selectionItem.gameObject.transform.localScale = Vector3.one;
                 selectionItem.SetSelectFunction(Action_SelectColour1);
 
@@ -185,7 +185,7 @@ namespace ARSandbox.GeologySimulation
 
                 selectionItem.InitialiseItem(i, selectedColourIndex2 == i);
 
-                selectionItem.gameObject.transform.SetParent(UI_Colour2SelectionArea.transform);
+                selectionItem.gameObject.transform.AttachTo(UI_Colour2SelectionArea.transform);
                 selectionItem.gameObject.transform.localScale = Vector3.one;
                 selectionItem.SetSelectFunction(Action_SelectColour2);
 

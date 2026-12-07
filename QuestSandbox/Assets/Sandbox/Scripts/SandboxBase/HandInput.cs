@@ -46,7 +46,6 @@ namespace ARSandbox
 
             CalibrationManager.OnCalibration += OnCalibration;
             Sandbox.OnSandboxReady += OnSandboxReady;
-            Sandbox.OnNewProcessedData += OnNewProcessedData;
 
             CurrentGestures = new List<HandInputGesture>();
         }
@@ -61,12 +60,17 @@ namespace ARSandbox
             //sandboxDescriptor = Sandbox.GetSandboxDescriptor();
         }
 
-        private void OnNewProcessedData()
+        // The Kinect sent a new frame 30 times a second, and every simulation read the current gestures on that
+        // beat. The height map only sends a frame when the sand changes, so ticking on new data meant panel
+        // touches (start a fire, add water, wind) were never read. Tick at the Kinect's rate instead.
+        public const float GestureRateHz = 30f;
+        private float nextGestureTick;
+
+        private void Update()
         {
-            if (!IsCalibrating)
-            {
-                if (OnGesturesReady != null) OnGesturesReady();
-            }
+            if (IsCalibrating || Time.time < nextGestureTick) return;
+            nextGestureTick = Time.time + 1f / GestureRateHz;
+            if (OnGesturesReady != null) OnGesturesReady();
         }
 
         public void OnUITouchDown(int touchID, Vector2 screenSpacePoint)
