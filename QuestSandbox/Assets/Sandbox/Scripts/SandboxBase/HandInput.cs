@@ -117,13 +117,15 @@ namespace ARSandbox
                 bool meshHit = Physics.Raycast(ray, out hitInfo, 1000, SandboxLayerMask);
                 if (meshHit)
                 {
-                    depth = hitInfo.point.z / Sandbox.MESH_Z_SCALE - 5;
+                    depth = hitInfo.point.z / Sandbox.MESH_Z_SCALE;
                 }
                 else
                 {
                     outOfBounds = true;
                 }
-                worldPosition.z = depth * Sandbox.MESH_Z_SCALE;
+                // Same as OnUITouchDown: 5 units above the sand (the old code put moved touches only 1.25 units
+                // above it, so water droplets spawned half inside the sand).
+                worldPosition.z = depth * Sandbox.MESH_Z_SCALE - 5;
                 Point dataPosition = Sandbox.WorldPosToDataPos(worldPosition);
                 Vector2 normalisedPosition = Sandbox.WorldPosToNormalisedPos(worldPosition);
 

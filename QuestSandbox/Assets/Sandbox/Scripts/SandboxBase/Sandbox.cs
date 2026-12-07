@@ -122,7 +122,12 @@ namespace ARSandbox
 
         private Vector3[] collMeshVertices;
         private int[] collMeshTris;
-        private int colliderDelay = 0;
+        // The collider mesh (used by water droplets and touch raycasts) is read back from the GPU at most every
+        // ColliderMeshInterval seconds while the sand changes. This used to count COLL_MESH_DELAY Kinect frames,
+        // but the height map only sends a frame when the sand changes, so the collider was never built.
+        private const float ColliderMeshInterval = COLL_MESH_DELAY / 30f;
+        private bool colliderMeshDirty = false;
+        private float lastColliderRequestTime = float.NegativeInfinity;
         // Async readback of the collider mesh, so the CPU never waits on the GPU.
         private bool collMeshReadbackPending = false;
         private int collMeshBufferGeneration = 0;
@@ -158,6 +163,7 @@ namespace ARSandbox
             if (initialCalibrationComplete)
             {
                 LoadData();
+                RequestColliderMeshIfDue();
 
                 if (SandboxInput.GetKeyDown("="))
                 {
@@ -437,7 +443,7 @@ namespace ARSandbox
         public float GetDepthFromDataPos_DS3(Point dataPosition_DS3)
         {
             int index = dataPosition_DS3.y * sandboxDescriptor.DataSize_DS3.x + dataPosition_DS3.x;
-            if (index < 0 || index > collMeshVertices.Length)
+            if (index < 0 || index >= collMeshVertices.Length)
             {
                 return -1;
             }
@@ -587,6 +593,8 @@ namespace ARSandbox
 
                 colliderMesh.vertices = collMeshVertices;
                 colliderMesh.triangles = collMeshTris;
+                // Re-assign through null so PhysX re-cooks the changed mesh.
+                meshCollider.sharedMesh = null;
                 meshCollider.sharedMesh = colliderMesh;
             };
             AsyncGPUReadback.Request(collMeshVertices_Buffer, request => onDone(request, true));
@@ -596,6 +604,7 @@ namespace ARSandbox
         {
             collMeshBufferGeneration++;
             collMeshReadbackPending = false;
+            colliderMeshDirty = false;
             if (initialCalibrationComplete)
             {
                 internalLowPassDataRT.Release();
@@ -771,15 +780,16 @@ namespace ARSandbox
                                                         meshStart, MESH_XY_STRIDE_DS3, MESH_Z_SCALE);
             }
 
-            if (colliderDelay >= COLL_MESH_DELAY && !collMeshReadbackPending)
-            {
-                RequestColliderMeshReadback();
-                colliderDelay = 0;
-            }
-            else
-            {
-                colliderDelay++;
-            }
+            colliderMeshDirty = true;
+        }
+        private void RequestColliderMeshIfDue()
+        {
+            if (!colliderMeshDirty || collMeshReadbackPending) return;
+            if (Time.unscaledTime - lastColliderRequestTime < ColliderMeshInterval) return;
+
+            colliderMeshDirty = false;
+            lastColliderRequestTime = Time.unscaledTime;
+            RequestColliderMeshReadback();
         }
     }
 }
