@@ -55,6 +55,8 @@ namespace ARSandbox
         // long after, nothing sculpts (the sand would otherwise rise into the fingers and dig). A pinch that
         // starts outside the sandpit (a handle, the panel bar) is ignored until it opens, and for this long after.
         public float GrabCooldownSeconds = 0.3f;
+        // How far below the sand bed a fingertip may be and still count as in the tray.
+        public float BelowBedToleranceMetres = 0.02f;
         private Matrix4x4 lastPlacement;
         private float placementStillAt;
         private readonly HandState left = new HandState(), right = new HandState();
@@ -117,7 +119,9 @@ namespace ARSandbox
 
             float aboveBed;
             Vector2 uv = SandboxVRCamera.WorldToSandpit(point, out aboveBed);
-            bool inside = uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1;
+            // Only inside the tray: within its footprint and not below the sand bed (a hand under the tray
+            // would otherwise read as deep in the sand and dig straight to the bottom).
+            bool inside = uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1 && aboveBed >= -BelowBedToleranceMetres;
 
             // Pinches that start outside the pit are grabs; skip the hand until the pinch ends plus a cooldown.
             if (pinching && !state.WasPinching) state.PinchIsGrab = !inside;
