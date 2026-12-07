@@ -51,16 +51,43 @@ namespace ARSandbox
         public bool DebugLog = true;
         private float nextLogTime;
 
+        // Grabbing the tray or panel must not sculpt. While the tray is moving or being resized, and for this
+        // long after, nothing sculpts (the sand would otherwise rise into the fingers and dig). A pinch that
+        // starts outside the sandpit (a handle, the panel bar) is ignored until it opens, and for this long after.
+        public float GrabCooldownSeconds = 0.3f;
+        // How far below the sand bed a fingertip may be and still count as in the tray.
+        public float BelowBedToleranceMetres = 0.02f;
+        private Matrix4x4 lastPlacement;
+        private float placementStillAt;
+        private readonly HandState left = new HandState(), right = new HandState();
+
+        private class HandState
+        {
+            public bool WasPinching;
+            public bool PinchIsGrab;      // this pinch began outside the sandpit, so it is a grab, not a brush
+            public float IgnoreUntil;
+        }
+
         private void Update()
         {
             if (SandboxVRCamera == null || DepthSource == null || !DepthSource.StreamStarted()) return;
             bool log = DebugLog && Time.time >= nextLogTime;
             if (log) nextLogTime = Time.time + 2f;
-            SculptWith(LeftHand, LeftSkeleton, log ? "L" : null);
-            SculptWith(RightHand, RightSkeleton, log ? "R" : null);
+
+            Transform placement = SandboxVRCamera.Placement;
+            if (placement != null)
+            {
+                Matrix4x4 m = placement.localToWorldMatrix;
+                if (m != lastPlacement) placementStillAt = Time.time + GrabCooldownSeconds;
+                lastPlacement = m;
+            }
+            bool trayMoving = Time.time < placementStillAt;
+
+            SculptWith(LeftHand, LeftSkeleton, left, trayMoving, log ? "L" : null);
+            SculptWith(RightHand, RightSkeleton, right, trayMoving, log ? "R" : null);
         }
 
-        private void SculptWith(OVRHand hand, OVRSkeleton skeleton, string logLabel)
+        private void SculptWith(OVRHand hand, OVRSkeleton skeleton, HandState state, bool trayMoving, string logLabel)
         {
             if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid)
             {
@@ -92,7 +119,21 @@ namespace ARSandbox
 
             float aboveBed;
             Vector2 uv = SandboxVRCamera.WorldToSandpit(point, out aboveBed);
-            if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1)
+            // Only inside the tray: within its footprint and not below the sand bed (a hand under the tray
+            // would otherwise read as deep in the sand and dig straight to the bottom).
+            bool inside = uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1 && aboveBed >= -BelowBedToleranceMetres;
+
+            // Pinches that start outside the pit are grabs; skip the hand until the pinch ends plus a cooldown.
+            if (pinching && !state.WasPinching) state.PinchIsGrab = !inside;
+            if (!pinching && state.WasPinching && state.PinchIsGrab) state.IgnoreUntil = Time.time + GrabCooldownSeconds;
+            state.WasPinching = pinching;
+            if ((pinching && state.PinchIsGrab) || Time.time < state.IgnoreUntil || trayMoving)
+            {
+                if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": paused (grabbing or tray moving)");
+                return;
+            }
+
+            if (!inside)
             {
                 if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": tip " + indexTip.position.ToString("F3") + " outside sandpit, uv=" + uv.ToString("F2"));
                 return;

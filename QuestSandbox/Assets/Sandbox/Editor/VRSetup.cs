@@ -13,6 +13,7 @@ using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
 using UnityEditor.XR.OpenXR.Features;
+using Oculus.Interaction;
 using Oculus.Interaction.Editor.QuickActions;
 using Oculus.Interaction.OVR.Editor.QuickActions;
 using UnityEngine;
@@ -28,9 +29,11 @@ namespace ARSandbox.EditorTools
         const string VRScene = "Assets/Sandbox/Scenes/SandboxVR.unity";
         const string XRSettingsFolder = "Assets/XR";
         const string VRMaterialsFolder = "Assets/Sandbox/Materials/VR";
-        static readonly Color BoxGrey = new Color(0.25f, 0.25f, 0.27f);
+        // Box colours, panel size and placement live in VRRoomLayout (applied again at runtime).
         // Width of the terrain in the room; also written to SandboxVRCamera so the tray and terrain agree.
         const float SandpitWidthMetres = 1.0f;
+        // Range the panel and tray can be resized to with a two-handed grab (1 = as built).
+        const float MinGrabScale = 0.5f, MaxGrabScale = 2f;
 
         // OpenXR features to switch on, by class name, so this file doesn't depend on exact namespaces.
         static readonly HashSet<string> FeaturesToEnable = new HashSet<string>
@@ -134,9 +137,8 @@ namespace ARSandbox.EditorTools
             // Room anchors: sandpit on a table in front of the user, settings panel to its right.
             var sandpitAnchor = new GameObject("VRSandpitAnchor");
             sandpitAnchor.transform.position = new Vector3(0f, 1.0f, 0.7f);
+            // Placed once the canvas pivot is known (see "Settings UI" below).
             var panelAnchor = new GameObject("VRSettingsPanelAnchor");
-            panelAnchor.transform.position = new Vector3(0.85f, 1.15f, 0.7f);
-            panelAnchor.transform.rotation = Quaternion.Euler(0f, 30f, 0f);
 
             // Test terrain: generated Perlin noise on the DepthSource's (square, 512x512) grid.
             var depthSource = Object.FindFirstObjectByType<DepthSource>();
@@ -155,11 +157,11 @@ namespace ARSandbox.EditorTools
             var tray = sandpitAnchor.transform;
             float outerX = pitWidth + 0.06f, outerZ = pitDepth + 0.06f;
             float wallX = pitWidth / 2f + 0.015f, wallZ = pitDepth / 2f + 0.015f;
-            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ), BoxGrey);
-            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), BoxGrey);
-            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), BoxGrey);
-            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), BoxGrey);
-            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), BoxGrey);
+            Box("SandpitBase", tray, new Vector3(0f, -0.03f, 0f), new Vector3(outerX, 0.06f, outerZ));
+            Box("SandpitWallLeft", tray, new Vector3(-wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
+            Box("SandpitWallRight", tray, new Vector3(wallX, 0.07f, 0f), new Vector3(0.03f, 0.26f, outerZ), keepCollider: true);
+            Box("SandpitWallFront", tray, new Vector3(0f, 0.07f, -wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
+            Box("SandpitWallBack", tray, new Vector3(0f, 0.07f, wallZ), new Vector3(outerX, 0.26f, 0.03f), keepCollider: true);
 
             // Projector camera: no longer the main camera, and not rendered (the headset replaces it).
             var projector = GameObject.Find("SandboxProjectorCamera");
@@ -209,11 +211,12 @@ namespace ARSandbox.EditorTools
             {
                 display.UseWorldSpacePanel = true;
                 display.PanelAnchor = panelAnchor.transform;
+                display.PanelWidthMetres = VRRoomLayout.DefaultPanelWidthMetres;
                 EditorUtility.SetDirty(display);
             }
 
-            // Backing box just behind the panel, centred on the canvas even if its pivot isn't.
-            float panelWidth = display != null ? display.PanelWidthMetres : 0.6f;
+            // Backing box just behind the panel and a grab bar under it, centred on the canvas even if its pivot isn't.
+            float panelWidth = VRRoomLayout.DefaultPanelWidthMetres;
             Vector2 refSize = new Vector2(1920, 1080);
             Vector2 pivot = new Vector2(0.5f, 0.5f);
             if (display != null && display.UICanvas != null)
@@ -223,9 +226,22 @@ namespace ARSandbox.EditorTools
                 pivot = display.UICanvas.GetComponent<RectTransform>().pivot;
             }
             float panelHeight = panelWidth * refSize.y / refSize.x;
-            var backingPos = new Vector3((0.5f - pivot.x) * panelWidth, (0.5f - pivot.y) * panelHeight, 0.02f);
-            Box("SettingsPanelBacking", panelAnchor.transform, backingPos,
-                new Vector3(panelWidth + 0.06f, panelHeight + 0.06f, 0.03f), BoxGrey);
+            VRRoomLayout.PlacePanelAnchor(panelAnchor.transform, panelWidth, panelHeight, pivot,
+                VRRoomLayout.DefaultPanelDistanceMetres, VRRoomLayout.DefaultPanelBearingDegrees,
+                VRRoomLayout.DefaultPanelCentreHeightMetres, VRRoomLayout.DefaultEyeHeightMetres);
+            Box(VRRoomLayout.PanelBackingName, panelAnchor.transform, Vector3.zero, Vector3.one);
+            AddPanelBar(panelAnchor.transform);
+            for (int i = 0; i < VRRoomLayout.PanelCornerNames.Length; i++)
+                AddPanelCorner(panelAnchor.transform, i);
+            // Lock button: hides the panel's bar and corners and stops the tray being grabbed (its wall colliders).
+            var panelHandles = new[] { VRRoomLayout.GrabBarName }.Concat(VRRoomLayout.PanelCornerNames)
+                .Select(n => panelAnchor.transform.Find(n).gameObject).ToArray();
+            var trayColliders = sandpitAnchor.GetComponentsInChildren<Collider>(true);
+            var environmentLock = AddEnvironmentLockButton(panelAnchor.transform, panelHandles, trayColliders);
+            VRRoomLayout.SizePanelExtras(panelAnchor.transform, panelWidth, panelHeight, pivot);
+
+            var keyLight = VRRoomLayout.AddKeyLight();
+            keyLight.lightmapBakeType = LightmapBakeType.Realtime;
 
             // ------ Hands ------
             // Interaction SDK comprehensive rig: hand + controller visuals, poke and ray interactors.
@@ -273,6 +289,26 @@ namespace ARSandbox.EditorTools
                 Debug.LogWarning("[VRSetup] No settings canvas found; panel is not hand-usable");
             }
 
+            // Lock button: a small canvas of its own, so it needs its own poke and ray interaction.
+            QuickActionsAPI.AddPokeCanvasInteraction(environmentLock);
+            QuickActionsAPI.AddRayCanvasInteraction(environmentLock);
+
+            // ------ Grab to move and resize ------
+            // Panel, like Meta's OS windows: the bar under it moves it (always facing you, same apparent size),
+            // the corners resize it about the bar (facing unchanged); both at once works. Hand or controller up
+            // close, ray from a distance. Corners are hidden until hovered.
+            var grabBar = panelAnchor.transform.Find(VRRoomLayout.GrabBarName).gameObject;
+            AddPanelHandle(grabBar, panelAnchor.transform, grabBar.transform, centerEye.transform, corner: false);
+            foreach (string cornerName in VRRoomLayout.PanelCornerNames)
+                AddPanelHandle(panelAnchor.transform.Find(cornerName).gameObject, panelAnchor.transform, grabBar.transform,
+                    centerEye.transform, corner: true);
+            // Tray: grab it by any wall (the base has no collider, so sculpting inside isn't a grab). Two hands
+            // resize. Stays level.
+            QuickActionsAPI.AddGrabInteraction(sandpitAnchor);
+            ConfigureGrabbables(sandpitAnchor, sandpitAnchor.transform, keepLevel: true);
+            PinchOnlyNoSnapping(sandpitAnchor);
+            Debug.Log("[VRSetup] Added panel move bar + resize corners, tray grab and the environment lock button");
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
 
@@ -282,6 +318,236 @@ namespace ARSandbox.EditorTools
             // Clear first: Unity skips the write when only an entry's GUID differs, which left a stale GUID before.
             EditorBuildSettings.scenes = new EditorBuildSettingsScene[0];
             EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        // Grabbables the Quick Actions added: move `target`, never throw it, and resize with two hands within
+        // [MinGrabScale, MaxGrabScale]. The default transformer would lock the scale. keepLevel stops tilting
+        // (pitch and roll); otherwise only roll is stopped, so the panel can still be angled up or down.
+        static void ConfigureGrabbables(GameObject go, Transform target, bool keepLevel)
+        {
+            foreach (var grabbable in go.GetComponents<Grabbable>())
+            {
+                grabbable.InjectOptionalTargetTransform(target);
+                grabbable.InjectOptionalThrowWhenUnselected(false);
+
+                var transformer = go.AddComponent<GrabFreeTransformer>();
+                var scaleRange = new TransformerUtils.ConstrainedAxis
+                {
+                    ConstrainAxis = true,
+                    AxisRange = new TransformerUtils.FloatRange { Min = MinGrabScale, Max = MaxGrabScale },
+                };
+                transformer.InjectOptionalScaleConstraints(new TransformerUtils.ScaleConstraints
+                {
+                    ConstraintsAreRelative = false,
+                    XAxis = scaleRange, YAxis = scaleRange, ZAxis = scaleRange,
+                });
+                var locked = new TransformerUtils.ConstrainedAxis
+                {
+                    ConstrainAxis = true,
+                    AxisRange = new TransformerUtils.FloatRange { Min = 0f, Max = 0f },
+                };
+                transformer.InjectOptionalRotationConstraints(new TransformerUtils.RotationConstraints
+                {
+                    XAxis = keepLevel ? locked : new TransformerUtils.ConstrainedAxis(),
+                    YAxis = new TransformerUtils.ConstrainedAxis(),
+                    ZAxis = locked,
+                });
+                grabbable.InjectOptionalOneGrabTransformer(transformer);
+                grabbable.InjectOptionalTwoGrabTransformer(transformer);
+                // At the scale limits, follow the hands again as soon as they reverse instead of
+                // waiting for them to come back to where the limit was hit.
+                var transformerSo = new SerializedObject(transformer);
+                SetBool(transformerSo, true, "_resetScaleResponsivenessOnConstraintOvershoot");
+                transformerSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(transformer);
+                EditorUtility.SetDirty(grabbable);
+            }
+        }
+
+        // One handle of the settings panel: grabbing it (hand or controller up close, ray from a distance) moves
+        // the panel anchor. The bar moves it facing the user; a corner resizes it about its centre. One grab
+        // point at a time, never thrown.
+        static void AddPanelHandle(GameObject handle, Transform anchor, Transform bar, Transform head, bool corner)
+        {
+            QuickActionsAPI.AddGrabInteraction(handle);
+            QuickActionsAPI.AddRayGrabInteraction(handle);
+            PinchOnlyNoSnapping(handle);
+            foreach (var grabbable in handle.GetComponents<Grabbable>())
+            {
+                grabbable.InjectOptionalTargetTransform(anchor);
+                grabbable.InjectOptionalThrowWhenUnselected(false);
+                var so = new SerializedObject(grabbable);
+                var maxPoints = FindProperty(so, "_maxGrabPoints");
+                if (maxPoints != null) maxPoints.intValue = 1;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                ITransformer transformer;
+                if (corner)
+                {
+                    var scale = handle.AddComponent<PanelCornerScaleTransformer>();
+                    scale.Bar = bar;
+                    transformer = scale;
+                }
+                else
+                {
+                    var move = handle.AddComponent<PanelMoveTransformer>();
+                    move.Center = head;
+                    transformer = move;
+                }
+                grabbable.InjectOptionalOneGrabTransformer(transformer);
+                grabbable.InjectOptionalTwoGrabTransformer(transformer);
+                EditorUtility.SetDirty((Object)transformer);
+                EditorUtility.SetDirty(grabbable);
+            }
+            // Corners: hidden until the panel's handles are in use. Bar: faint until hovered.
+            var reveal = handle.GetComponent<HoverReveal>();
+            if (reveal == null) reveal = handle.AddComponent<HoverReveal>();
+            reveal.Group = new[] { VRRoomLayout.GrabBarName }.Concat(VRRoomLayout.PanelCornerNames)
+                .Select(n => anchor.Find(n)).Where(t => t != null).Select(t => t.gameObject).ToArray();
+            if (!corner)
+            {
+                reveal.IdleAlpha = 0.3f;
+                reveal.GroupAlpha = 0.5f;
+                reveal.Colour = VRRoomLayout.DefaultGrabBarColour;
+            }
+            EditorUtility.SetDirty(reveal);
+        }
+
+        // The move bar: a box collider to grab, drawn as a flat pill (generated at runtime), faded by HoverReveal.
+        static GameObject AddPanelBar(Transform anchor)
+        {
+            var go = Box(VRRoomLayout.GrabBarName, anchor, Vector3.zero, Vector3.one, keepCollider: true);
+            UseHandleMaterial(go);
+            go.AddComponent<RoundedBarMesh>();
+            return go;
+        }
+
+        // Unlit alpha-blended material shared by the panel's handles, so they can fade. Saved as an asset so the
+        // shader is kept in builds.
+        static void UseHandleMaterial(GameObject go)
+        {
+            string matPath = VRMaterialsFolder + "/SettingsPanelHandle.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Sprites/Default"));
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            mat.color = Color.white;
+            EditorUtility.SetDirty(mat);
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        // A corner handle: a box collider to grab, drawn as a rounded L (generated at runtime) with an unlit
+        // alpha-blended material so it can be shown faintly. The material asset keeps its shader in builds.
+        static GameObject AddPanelCorner(Transform anchor, int index)
+        {
+            var go = Box(VRRoomLayout.PanelCornerNames[index], anchor, Vector3.zero, Vector3.one, keepCollider: true);
+            UseHandleMaterial(go);
+            var corner = go.AddComponent<RoundedCornerMesh>();
+            float sx = (index % 2 == 0) ? -1f : 1f;      // matches VRRoomLayout.SizePanelExtras
+            float sy = (index < 2) ? 1f : -1f;
+            corner.ArmDirectionX = -sx;
+            corner.ArmDirectionY = -sy;
+            return go;
+        }
+
+        // Small world-space button beside the panel's move bar that locks the environment (tray and panel).
+        static GameObject AddEnvironmentLockButton(Transform panelAnchor, GameObject[] panelHandles, Collider[] trayColliders)
+        {
+            const float unitsPerMetre = 1000f;
+            var go = new GameObject(VRRoomLayout.EnvironmentLockName, typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
+            go.layer = LayerMask.NameToLayer("UI");
+            var canvas = go.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            go.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 2f;
+            var rect = go.GetComponent<RectTransform>();
+            rect.SetParent(panelAnchor, false);
+            rect.sizeDelta = VRRoomLayout.EnvironmentLockSizeMetres * unitsPerMetre;
+            rect.localScale = Vector3.one / unitsPerMetre;
+            rect.localRotation = Quaternion.identity;
+
+            var buttonGo = new GameObject("Button", typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.Button));
+            buttonGo.layer = go.layer;
+            var buttonRect = buttonGo.GetComponent<RectTransform>();
+            buttonRect.SetParent(rect, false);
+            buttonRect.anchorMin = Vector2.zero;
+            buttonRect.anchorMax = Vector2.one;
+            buttonRect.offsetMin = buttonRect.offsetMax = Vector2.zero;
+            var image = buttonGo.GetComponent<UnityEngine.UI.Image>();
+            image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+            image.type = UnityEngine.UI.Image.Type.Sliced;
+            image.color = EnvironmentLockButton.UnlockedColour;
+            var button = buttonGo.GetComponent<UnityEngine.UI.Button>();
+            button.targetGraphic = image;
+
+            var labelGo = new GameObject("Label", typeof(RectTransform), typeof(UnityEngine.UI.Text));
+            labelGo.layer = go.layer;
+            var labelRect = labelGo.GetComponent<RectTransform>();
+            labelRect.SetParent(buttonRect, false);
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
+            var label = labelGo.GetComponent<UnityEngine.UI.Text>();
+            label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            label.fontSize = 34;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = new Color(0.1f, 0.1f, 0.12f);
+            label.text = "Lock environment";
+            label.raycastTarget = false;
+
+            var lockButton = go.AddComponent<EnvironmentLockButton>();
+            lockButton.Button = button;
+            lockButton.Label = label;
+            lockButton.Background = image;
+            lockButton.HideWhenLocked = panelHandles;
+            lockButton.DisableWhenLocked = trayColliders;
+            return go;
+        }
+
+        // Hand grabs from the Quick Action accept a palm grab as well as a pinch, and snap the drawn hand onto the
+        // grab point. A closed hand near a handle then grabbed by accident, a grab stayed held after the pinch
+        // opened (the hand still counted as a palm grab), and the drawn hand stayed glued to the handle while
+        // resizing. Pinch only, and the drawn hand follows the real one. Set by field name so this doesn't
+        // depend on Interaction SDK enum types; anything not found is logged.
+        static void PinchOnlyNoSnapping(GameObject root)
+        {
+            foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour == null || behaviour.GetType().Name != "HandGrabInteractable") continue;
+                var so = new SerializedObject(behaviour);
+                var grabTypes = FindProperty(so, "_supportedGrabTypes");
+                if (grabTypes != null) grabTypes.intValue = 1;   // GrabTypeFlags.Pinch
+                var align = FindProperty(so, "_handAligment", "_handAlignment");
+                if (align != null)
+                {
+                    int none = System.Array.IndexOf(align.enumNames, "None");
+                    if (none >= 0) align.enumValueIndex = none;
+                    else Debug.LogWarning("[VRSetup] HandAlignType has no None value on " + root.name);
+                }
+                so.ApplyModifiedPropertiesWithoutUndo();
+                Debug.Log("[VRSetup] " + root.name + ": hand grab is pinch-only" + (align != null ? ", no hand snapping" : ""));
+            }
+        }
+
+        static SerializedProperty FindProperty(SerializedObject so, params string[] names)
+        {
+            foreach (string name in names)
+            {
+                var property = so.FindProperty(name);
+                if (property != null) return property;
+            }
+            Debug.LogWarning("[VRSetup] " + so.targetObject.GetType().Name + " has no field " + string.Join(" / ", names));
+            return null;
+        }
+
+        static void SetBool(SerializedObject so, bool value, params string[] names)
+        {
+            var property = FindProperty(so, names);
+            if (property != null) property.boolValue = value;
         }
 
         static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
@@ -304,12 +570,14 @@ namespace ARSandbox.EditorTools
             return hand;
         }
 
-        // Collider-less cube with a Standard material saved as an asset, so the scene keeps the reference.
-        static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale, Color color)
+        // Cube with a Standard material saved as an asset, so the scene keeps the reference. Existing material
+        // assets are updated in place each run. Only boxes meant to be grabbed keep their collider.
+        static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale,
+            bool keepCollider = false, Color? colour = null)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
-            Object.DestroyImmediate(go.GetComponent<Collider>());
+            if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.identity;
@@ -324,9 +592,9 @@ namespace ARSandbox.EditorTools
                 mat = new Material(Shader.Find("Standard"));
                 AssetDatabase.CreateAsset(mat, matPath);
             }
-            mat.color = color;
-            EditorUtility.SetDirty(mat);
             go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            VRRoomLayout.Colour(go, colour ?? VRRoomLayout.DefaultBoxColour, VRRoomLayout.DefaultBoxFill);
+            EditorUtility.SetDirty(mat);
             return go;
         }
     }

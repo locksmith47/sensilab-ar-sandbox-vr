@@ -42,7 +42,13 @@ namespace ARSandbox
         // point away from the user (a world-space canvas faces along -forward).
         public Transform PanelAnchor;
         // Physical width of the panel. Height follows the canvas's 16:9 reference resolution.
-        public float PanelWidthMetres = 0.6f;
+        // Set at startup by VRRoomLayout (its defaults live in code).
+        public float PanelWidthMetres = VRRoomLayout.DefaultPanelWidthMetres;
+        // Resolution text is rasterised at, per canvas unit (one unit = one pixel of the 1920-wide layout).
+        // Dynamic font textures have no mipmaps, so rasterising far finer than the headset shows the panel
+        // (the old value was 4) makes glyphs shimmer and smear. About 1 to 2 suits a panel ~1 m away.
+        [Range(1f, 4f)]
+        public float PanelDynamicPixelsPerUnit = 1.5f;
         public static bool USING_ONLY_PROJECTOR { get; private set; }
         public static bool USING_SECOND_SCREEN { get; private set; }
 
@@ -101,6 +107,11 @@ namespace ARSandbox
             USING_ONLY_PROJECTOR = false;
             USING_SECOND_SCREEN = true;
 
+            // Panel size and placement, box colours and the key light, from VRRoomLayout's defaults.
+            VRRoomLayout layout = FindFirstObjectByType<VRRoomLayout>();
+            if (layout == null) layout = gameObject.AddComponent<VRRoomLayout>();
+            layout.Apply(this);
+
             Vector2 referenceSize = new Vector2(1920, 1080);
             CanvasScaler scaler = UICanvas.GetComponent<CanvasScaler>();
             if (scaler != null)
@@ -108,7 +119,7 @@ namespace ARSandbox
                 referenceSize = scaler.referenceResolution;
                 // CanvasScaler resizes screen-space canvases only; in world space it would fight our sizing.
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-                scaler.dynamicPixelsPerUnit = 4;
+                scaler.dynamicPixelsPerUnit = PanelDynamicPixelsPerUnit;
             }
 
             UICanvas.renderMode = RenderMode.WorldSpace;

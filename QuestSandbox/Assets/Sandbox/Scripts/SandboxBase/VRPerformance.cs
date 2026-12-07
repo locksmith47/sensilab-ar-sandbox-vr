@@ -49,8 +49,15 @@ namespace ARSandbox
         [Range(0.25f, 1f)]
         public float PreviewResolutionScale = 0.5f;
 
-        // 0 = leave as is. Each MSAA step costs a lot more in multi-pass stereo.
+        // 0 = leave as is. Each MSAA step costs a lot more in multi-pass stereo on PC (Link).
+        // Not applied on Quest standalone, where 4x MSAA is close to free on the tiled GPU.
         public int MaxMSAA = 2;
+
+        // Headset eye-buffer resolution multiplier. Above 1 sharpens text and edges everywhere, at a GPU cost
+        // that grows with the square (1.25 is about 1.6x the pixels). 1 = leave the runtime's default.
+        // Over Link, the PC-side render resolution in the Meta Horizon Link app also limits sharpness.
+        [Range(0.5f, 2f)]
+        public float EyeResolutionScale = 1f;
 
         public bool LogFrameTimes = true;
         public float LogInterval = 5f;
@@ -88,7 +95,10 @@ namespace ARSandbox
             ScalePreview();
             // The VR scene has no shadow-casting lights; skip shadow-map setup for every camera.
             QualitySettings.shadows = ShadowQuality.Disable;
+#if !UNITY_ANDROID
             if (MaxMSAA > 0 && QualitySettings.antiAliasing > MaxMSAA) QualitySettings.antiAliasing = MaxMSAA;
+#endif
+            if (!Mathf.Approximately(EyeResolutionScale, 1f)) XRSettings.eyeTextureResolutionScale = EyeResolutionScale;
             logStart = Time.unscaledTime;
 
             // Look markers up by name across all categories.
