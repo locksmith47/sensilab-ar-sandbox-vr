@@ -82,7 +82,7 @@ namespace ARSandbox.TopographyBuilder {
 
                     item.SetSelectFunction(Action_SelectItem);
 
-                    item.gameObject.transform.SetParent(UI_TopographySelectionArea.transform);
+                    item.gameObject.transform.AttachTo(UI_TopographySelectionArea.transform);
                     item.gameObject.transform.localScale = Vector3.one;
 
                     topographyListItems.Add(item.gameObject);

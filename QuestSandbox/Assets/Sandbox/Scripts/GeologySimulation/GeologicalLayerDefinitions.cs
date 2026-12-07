@@ -140,10 +140,40 @@ namespace ARSandbox.GeologySimulation
 
         static GeologicalLayerTextures()
         {
-            LayerPatternTexArray = new Texture2DArray(256, 256, 3, TextureFormat.RGB24, false);
-            Graphics.CopyTexture(DotsTexture, 0, 0, LayerPatternTexArray, 1, 0);
-            Graphics.CopyTexture(PlusTexture, 0, 0, LayerPatternTexArray, 2, 0);
-            LayerPatternTexArray.Apply();
+            // Built on the CPU in RGBA32. The old GPU CopyTexture into an RGB24 array relied on formats matching,
+            // but Vulkan (Quest) has no 24-bit texture format and the imported patterns can differ from it, so the
+            // copies failed there. Slice 0 is "no pattern": plain white, so the layer shows its own colour.
+            const int size = 256;
+            LayerPatternTexArray = new Texture2DArray(size, size, TotalTypes, TextureFormat.RGBA32, false);
+            LayerPatternTexArray.wrapMode = TextureWrapMode.Repeat;
+            LayerPatternTexArray.filterMode = FilterMode.Bilinear;
+            Color32[] white = new Color32[size * size];
+            for (int i = 0; i < white.Length; i++) white[i] = new Color32(255, 255, 255, 255);
+            LayerPatternTexArray.SetPixels32(white, 0);
+            LayerPatternTexArray.SetPixels32(PatternPixels(DotsTexture, size, white), 1);
+            LayerPatternTexArray.SetPixels32(PatternPixels(PlusTexture, size, white), 2);
+            LayerPatternTexArray.Apply(false, true);
+        }
+
+        // The pattern's pixels at size x size (the textures are imported readable), or white if it can't be read.
+        private static Color32[] PatternPixels(Texture2D texture, int size, Color32[] fallback)
+        {
+            if (texture == null) return fallback;
+            if (texture.isReadable && texture.width == size && texture.height == size)
+                return texture.GetPixels32();
+            // Wrong size or not readable: resample through the GPU.
+            RenderTexture rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(texture, rt);
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = rt;
+            Texture2D readback = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            readback.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            readback.Apply();
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+            Color32[] pixels = readback.GetPixels32();
+            UnityEngine.Object.Destroy(readback);
+            return pixels;
         }
 
         public static Texture2D GetTexture(Type type)

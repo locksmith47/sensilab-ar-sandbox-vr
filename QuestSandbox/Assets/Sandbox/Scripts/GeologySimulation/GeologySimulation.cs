@@ -77,6 +77,7 @@ namespace ARSandbox.GeologySimulation
                 DisposeRenderTextures();
             }
             CreateRenderTextures();
+            pendingRedraws = 2;
 
             Vector3 simulationCentre = CalculateSimulationCentre();
             GeologicalTransformHandler.ChangeSimulationCentre(simulationCentre);
@@ -157,14 +158,65 @@ namespace ARSandbox.GeologySimulation
             SetUpGeologySimulation();
             Sandbox.OnNewProcessedData += OnNewProcessedData;
         }
+        // The Kinect sent a new frame 30 times a second, so recomputing on new data also picked up every change
+        // made in the geology menus. The height map only sends a frame when the sand changes, which left the
+        // surface never drawn (blank) until someone sculpted. Check for changes at the Kinect's rate instead, and
+        // only run the compute shaders when the sand or the geology settings have changed.
+        public const float UpdateRateHz = 30f;
+        private float nextUpdate;
+        // Redraws still owed. The height texture comes from the data camera, which renders after this
+        // Update, so new sand is redrawn on two ticks to be sure the second one sees it.
+        private int pendingRedraws = 2;
+        private GeologicalTransform_CSS[] lastTransforms;
+        private GeologicalLayer_CSS[] lastLayers;
+        private Color[] lastFaultColours, lastFoldColours;
+        private float lastStartingDepth;
+
         private void OnNewProcessedData()
         {
+            pendingRedraws = 2;
+        }
+
+        private void Update()
+        {
+            if (!_SimulationReady || geologySurfaceRT == null || Sandbox.CurrentDepthTexture == null) return;
+            if (Time.time < nextUpdate) return;
+            nextUpdate = Time.time + 1f / UpdateRateHz;
+
+            GeologicalTransform_CSS[] transforms = GeologicalTransformHandler.GetGeologicalTransformBuffer();
+            GeologicalLayer_CSS[] layers = GeologicalLayerHandler.GetGeologicalLayerBuffer();
+            Color[] faultColours = GeologicalTransformHandler.GetFaultColours();
+            Color[] foldColours = GeologicalTransformHandler.GetFoldColours();
+            float startingDepth = GeologicalLayerHandler.GetStartingDepth();
+
+            bool changed = pendingRedraws > 0 || startingDepth != lastStartingDepth ||
+                           !SameContents(transforms, lastTransforms) || !SameContents(layers, lastLayers) ||
+                           !SameContents(faultColours, lastFaultColours) || !SameContents(foldColours, lastFoldColours);
+            if (!changed) return;
+
+            if (pendingRedraws > 0) pendingRedraws--;
+            lastTransforms = transforms;
+            lastLayers = layers;
+            lastFaultColours = faultColours;
+            lastFoldColours = foldColours;
+            lastStartingDepth = startingDepth;
+
             ComputeShaderHelper.Run_ComputeGeologySurface(GeologyComputeShader, Sandbox.CurrentDepthTexture,
-                                                            geologySurfaceRT, simulationDimensions, GeologicalTransformHandler.GetGeologicalTransformBuffer(),
-                                                            GeologicalLayerHandler.GetGeologicalLayerBuffer(), GeologicalLayerHandler.GetStartingDepth());
-            ComputeShaderHelper.Run_RasteriseGeologySurface(GeologyComputeShader, geologySurfaceRT, colouredOutputRT, 
-                                                            GeologicalLayerHandler.GetGeologicalLayerBuffer(), GeologicalTransformHandler.GetFaultColours(),
-                                                            GeologicalTransformHandler.GetFoldColours());
+                                                            geologySurfaceRT, simulationDimensions, transforms,
+                                                            layers, startingDepth);
+            ComputeShaderHelper.Run_RasteriseGeologySurface(GeologyComputeShader, geologySurfaceRT, colouredOutputRT,
+                                                            layers, faultColours, foldColours);
+        }
+
+        private static bool SameContents<T>(T[] a, T[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            var comparer = EqualityComparer<T>.Default;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (!comparer.Equals(a[i], b[i])) return false;
+            }
+            return true;
         }
         public void LoadSerialisedGeologyFile(SerialisedGeologyFile geologyFile)
         {

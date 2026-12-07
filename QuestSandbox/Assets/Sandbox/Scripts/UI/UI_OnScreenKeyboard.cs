@@ -149,7 +149,7 @@ namespace ARSandbox
                 UI_KeyboardButton keyboardButton = Instantiate(UI_KeyboardButtonPrefab);
                 keyboardButton.InitialiseItem(character);
 
-                keyboardButton.gameObject.transform.SetParent(UI_BottomRow.transform);
+                keyboardButton.gameObject.transform.AttachTo(UI_BottomRow.transform);
                 keyboardButton.gameObject.transform.SetSiblingIndex(i + 1);
                 keyboardButton.gameObject.transform.localScale = Vector3.one;
                 keyboardButton.gameObject.SetActive(false);
@@ -162,7 +162,7 @@ namespace ARSandbox
             UI_KeyboardButton monashButton = Instantiate(UI_KeyboardButtonPrefab);
             monashButton.InitialiseItem(MONASH_EDU);
             monashButton.SetFontSize(22);
-            monashButton.gameObject.transform.SetParent(UI_BottomRow.transform);
+            monashButton.gameObject.transform.AttachTo(UI_BottomRow.transform);
             monashButton.gameObject.transform.SetSiblingIndex(2);
             monashButton.gameObject.transform.localScale = Vector3.one;
             monashButton.gameObject.SetActive(false);
@@ -173,7 +173,7 @@ namespace ARSandbox
             UI_KeyboardButton gmailButton = Instantiate(UI_KeyboardButtonPrefab);
             gmailButton.InitialiseItem(GMAIL_COM);
             gmailButton.SetFontSize(22);
-            gmailButton.gameObject.transform.SetParent(UI_BottomRow.transform);
+            gmailButton.gameObject.transform.AttachTo(UI_BottomRow.transform);
             gmailButton.gameObject.transform.SetSiblingIndex(3);
             gmailButton.gameObject.transform.localScale = Vector3.one;
             gmailButton.gameObject.SetActive(false);
@@ -189,7 +189,7 @@ namespace ARSandbox
                 UI_KeyboardButton keyboardButton = Instantiate(UI_KeyboardButtonPrefab);
                 keyboardButton.InitialiseItem(character);
 
-                keyboardButton.gameObject.transform.SetParent(keyboardRow.transform);
+                keyboardButton.gameObject.transform.AttachTo(keyboardRow.transform);
                 keyboardButton.gameObject.transform.SetSiblingIndex(i + siblingOffset);
                 keyboardButton.gameObject.transform.localScale = Vector3.one;
                 keyboardButton.SetKeyPressedFunction(Action_Keypressed);

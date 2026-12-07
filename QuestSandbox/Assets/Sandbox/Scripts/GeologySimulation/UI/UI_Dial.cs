@@ -49,6 +49,7 @@ namespace ARSandbox
         private Vector2 originalTouchPt;
         private float originalTouchRotation, originalRotation;
 
+        private Vector2 lastLocalPt;
         private float internalRotation;
         private float currentRotation;
 
@@ -124,7 +125,8 @@ namespace ARSandbox
             Quaternion imageRotation = new Quaternion();
             imageRotation.eulerAngles = eulerAngles;
 
-            UI_DialImage.transform.rotation = imageRotation;
+            // Relative to the dial: on the world-space VR panel a world rotation turned the image away from the user.
+            UI_DialImage.transform.rotation = transform.rotation * imageRotation;
 
             UI_DialText.text = Mathf.Round(currentRotation).ToString() + "°";
         }
@@ -132,8 +134,32 @@ namespace ARSandbox
         // Get touch between 0 - 1 on x and y. Centre of dial is at (0.5, 0.5)
         private Vector2 GetTouchNormalisedPosition(PointerEventData pointerData)
         {
+            if (rectTransform == null) rectTransform = GetComponent<RectTransform>();
             Vector2 localPt;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(rectTransform, pointerData.position, null, out localPt);
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null && canvas.renderMode == RenderMode.WorldSpace)
+            {
+                // VR panel: use where this pointer's ray meets the dial's plane. Screen positions don't apply, and
+                // the Interaction SDK shares one event camera between pointers.
+                Vector3 worldPt;
+                if (pointerData.pointerCurrentRaycast.isValid)
+                {
+                    worldPt = pointerData.pointerCurrentRaycast.worldPosition;
+                }
+                else
+                {
+                    Camera cam = pointerData.pressEventCamera != null ? pointerData.pressEventCamera : pointerData.enterEventCamera;
+                    if (cam == null || !RectTransformUtility.ScreenPointToWorldPointInRectangle(rectTransform, pointerData.position, cam, out worldPt))
+                        return lastLocalPt;
+                }
+                localPt = rectTransform.InverseTransformPoint(worldPt);
+            }
+            else
+            {
+                Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? pointerData.pressEventCamera : null;
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(rectTransform, pointerData.position, cam, out localPt);
+            }
+            lastLocalPt = localPt;
             return localPt;
         }
 

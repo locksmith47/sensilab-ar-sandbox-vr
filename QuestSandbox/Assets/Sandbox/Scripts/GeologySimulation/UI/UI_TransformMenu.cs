@@ -61,7 +61,7 @@ namespace ARSandbox.GeologySimulation
             UI_AddNewTransformItem addTransformBtn = Instantiate(UI_AddNewTransformItemPrefab);
             addTransformBtn.SetAddFunction(Action_AddItem);
 
-            addTransformBtn.gameObject.transform.SetParent(UI_TransformSelectionArea.transform);
+            addTransformBtn.gameObject.transform.AttachTo(UI_TransformSelectionArea.transform);
             addTransformBtn.gameObject.transform.localScale = Vector3.one;
             listItems.Add(addTransformBtn.gameObject);
 
@@ -74,7 +74,7 @@ namespace ARSandbox.GeologySimulation
                 item.SetDeleteFunction(Action_DeleteItem);
                 item.SetEditFunction(Action_EditItem);
 
-                item.gameObject.transform.SetParent(UI_TransformSelectionArea.transform);
+                item.gameObject.transform.AttachTo(UI_TransformSelectionArea.transform);
                 item.gameObject.transform.localScale = Vector3.one;
 
                 listItems.Add(item.gameObject);
