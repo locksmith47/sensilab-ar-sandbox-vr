@@ -171,7 +171,8 @@ namespace ARSandbox.GeologySimulation
         private void Action_AcceptSaveGeology(string outputString)
         {
             SerialisedGeologyFile geologyFile = GeologySimulation.CreateSerialisedGeologyFile();
-            geologyFile.Filename = outputString;
+            // Saving under a name that is taken used to fail silently; add a number instead.
+            geologyFile.Filename = GeologyFileManager.GetUniqueName(outputString);
 
             if (GeologyFileManager.SaveGeologyFile(geologyFile))
             {
