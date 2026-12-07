@@ -167,20 +167,23 @@ float SizeFactor;
 // Temporary smoothing functions
 float BellFunc(float x)
 	{
+		// One return through a variable: early returns inside branches trip the Vulkan compiler's
+		// "potentially uninitialized variable" warning.
 		float f = (x / 2.0) * 1.5; // Converting -2 to +2 to -1.5 to +1.5
+		float result = 0.0;
 		if (f > -1.5 && f < -0.5)
 		{
-			return(0.5 * pow(f + 1.5, 2.0));
+			result = 0.5 * (f + 1.5) * (f + 1.5);
 		}
 		else if (f > -0.5 && f < 0.5)
 		{
-			return 3.0 / 4.0 - (f * f);
+			result = 3.0 / 4.0 - (f * f);
 		}
-		else if ((f > 0.5 && f < 1.5))
+		else if (f > 0.5 && f < 1.5)
 		{
-			return(0.5 * pow(f - 1.5, 2.0));
+			result = 0.5 * (f - 1.5) * (f - 1.5);
 		}
-		return 0.0;
+		return result;
 	}
 
 float BiCubic(float2 uv)
