@@ -58,12 +58,12 @@ namespace ARSandbox
         [Range(0, 2)] public float Friction = 0.7f;
         // Penetration allowed before it is pushed back out.
         public float ContactSlopMetres = 0.002f;
-        // On the sand (three or more points touching): extra spin and slide damping (per second), and it stops
+        // On the sand (two or more points touching): extra spin and slide damping (per second), and it stops
         // dead once slower than these for 0.4 s.
-        public float RestingSpinDamping = 4f;
+        public float RestingSpinDamping = 6f;
         public float RestingSlideDamping = 2f;
         public float RestBelowSpeed = 0.25f;
-        public float RestBelowSpin = 3.5f;
+        public float RestBelowSpin = 6f;
 
         public bool IsHeld { get; private set; }
         // Flying or lying where it landed (not held, not at its resting place).
@@ -462,13 +462,13 @@ namespace ARSandbox
             if (deepest > ContactSlopMetres) body.position += deepestNormal * (deepest - ContactSlopMetres) * 0.3f;
 
             // Lying on the sand: rolling resistance, so it doesn't rock on its corners for ever.
-            if (touching >= 3)
+            if (touching >= 2)
             {
                 body.angularVelocity *= Mathf.Exp(-RestingSpinDamping * dt);
                 body.linearVelocity *= Mathf.Exp(-RestingSlideDamping * dt);
             }
-            // Slow on three or more contacts for a moment: let it lie still.
-            if (touching >= 3 && body.linearVelocity.magnitude < RestBelowSpeed && body.angularVelocity.magnitude < RestBelowSpin)
+            // Slow on two or more contacts for a moment: let it lie still.
+            if (touching >= 2 && body.linearVelocity.magnitude < RestBelowSpeed && body.angularVelocity.magnitude < RestBelowSpin)
             {
                 stillFor += dt;
                 if (stillFor > 0.4f)
