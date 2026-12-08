@@ -121,7 +121,7 @@ Shader "Hidden/Sandbox/SandSurface"
 	fixed4 fragSand(v2f i) : SV_Target
 	{
 		float3 colour = SandAlbedo(i.uv) * SandLighting(i.normal);
-		return fixed4(colour, _SandAlpha);
+		return fixed4(colour, _SandAlpha);   // SandOnly is drawn with _SandAlpha = 1
 	}
 
 	fixed4 fragShade(v2f i) : SV_Target
@@ -155,7 +155,8 @@ Shader "Hidden/Sandbox/SandSurface"
 			ZWrite Off
 			ZTest LEqual
 			Offset -1, -1
-			Blend DstColor Zero
+			// Colour: multiply. Alpha: set to 1, so the map's own alpha can't let passthrough show through.
+			Blend DstColor Zero, One Zero
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment fragShade
@@ -169,7 +170,9 @@ Shader "Hidden/Sandbox/SandSurface"
 			ZWrite Off
 			ZTest LEqual
 			Offset -1, -1
-			Blend SrcAlpha OneMinusSrcAlpha
+			// Blend the colour only. Blending alpha too lowered the eye buffer's alpha (0.9 map over sand left
+			// ~0.91), and on Quest the passthrough layer shows through wherever alpha is below 1.
+			Blend SrcAlpha OneMinusSrcAlpha, Zero One
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment fragSand

@@ -10,13 +10,15 @@ using UnityEngine;
 
 namespace ARSandbox
 {
-    // A trough-shaped spade you pinch to pick up (Interaction SDK grab, set up by VRSetup). Once picked up it
-    // snaps into the hand as if held in a fist: the handle across the palm, the trough out past the thumb, its
-    // open side facing away from the palm (back of the hand up = trough open upwards). While held:
-    //  - trough on its side (face pointing sideways), or upside down, and pushed through the sand: it shoves the
-    //    sand ahead of it, like a bulldozer blade, so you can move large areas,
-    //  - trough open upwards and pushed into the sand: it scoops sand up; lift it out to carry it, tip it to
-    //    pour, or swing it fast to throw.
+    // A small garden shovel. Pick it up by pinching it (Interaction SDK grab, set up by VRSetup) or by closing
+    // your hand round the D-grip. It snaps into the hand as if held by the D-grip: the crossbar across the palm,
+    // the shaft running on past your knuckles, the blade's hollow facing away from the palm (back of the hand
+    // up = hollow up). It stays in your hand until you open your hand flat, so a loosened pinch doesn't drop it.
+    // While held:
+    //  - blade on its side or upside down and pushed through the sand: it shoves the sand ahead of it, like a
+    //    bulldozer blade, so you can move large areas,
+    //  - hollow up and pushed into the sand: it scoops sand up; lift it out to carry it, tip it to pour, or swing
+    //    it fast to throw.
     // Until it is first picked up, and whenever it is let go near there, it stands beside the tray and moves
     // with it.
     [DefaultExecutionOrder(500)]   // after the grab has moved it, so the snap wins
@@ -32,19 +34,29 @@ namespace ARSandbox
         public Collider[] GripColliders;
 
         [Header("Resting place, in the tray's local space")]
-        public Vector3 DockPosition = new Vector3(0.62f, 0.19f, -0.3f);
+        public Vector3 DockPosition = new Vector3(0.62f, 0.38f, -0.3f);
         public Vector3 DockEuler = new Vector3(0f, 90f, 0f);
         // Let go within this distance of the resting place and it goes back there.
         public float RedockDistanceMetres = 0.25f;
 
         [Header("Held in the hand")]
         public bool SnapToHand = true;
-        // The middle of the handle, in the spade's local space (set by VRSetup).
-        public Vector3 GripLocalPosition = new Vector3(0f, 0.12f, 0f);
-        // How far the handle sits off the palm, inside the closed fist.
+        // The middle of the grip, in the spade's local space (set by VRSetup).
+        public Vector3 GripLocalPosition = new Vector3(0f, 0.35f, 0f);
+        // How far the grip sits off the palm, inside the closed fist.
         public float FistDepthMetres = 0.025f;
-        // Untick to have the trough open on the palm side instead.
+        // Untick to have the hollow face the palm side instead.
         public bool TroughFacesAwayFromPalm = true;
+        // Extra turn of the held spade about the grip, to tune how it sits in the hand.
+        public Vector3 HeldEulerOffset = Vector3.zero;
+        // It stays held until the hand opens this wide (mean fingertip-to-palm distance, metres; a fist is
+        // ~0.04, a flat hand ~0.09), or the hand is lost for longer than LostHandSeconds.
+        public float ReleaseWhenOpenerThan = 0.08f;
+        public float LostHandSeconds = 0.5f;
+        // Close a hand (fingertips nearer the palm than this) with the grip in it to pick the spade up.
+        public bool FistGrab = true;
+        public float FistClosedBelow = 0.06f;
+        public float FistGrabDistance = 0.07f;
 
         [Header("Digging")]
         // |blade face · up| below this: the blade is upright and pushes sand. Above: it scoops.
@@ -68,6 +80,9 @@ namespace ARSandbox
         private readonly SandLoad load = new SandLoad();
         private bool docked = true;
         private bool wasHeld;
+        private float handLostAt = -1f;
+        private float releasedAt = -10f;
+        private bool leftWasFist, rightWasFist;
         private float loadSide = 1f;   // which face of the blade the load sits on
 
         private void Start()
@@ -92,13 +107,10 @@ namespace ARSandbox
 
         private void LateUpdate()
         {
-            IsHeld = false;
-            foreach (IInteractableView view in views)
-                if (view.State == InteractableState.Select) { IsHeld = true; break; }
+            UpdateHold();
 
             Transform tray = Sand != null && Sand.SandboxVRCamera != null ? Sand.SandboxVRCamera.Placement : null;
             if (IsHeld) docked = false;
-            if (IsHeld && !wasHeld) HeldByLeft = PickHoldingHand();
             if (IsHeld && SnapToHand) SnapIntoHand();
             if (wasHeld && !IsHeld)
             {
@@ -148,6 +160,76 @@ namespace ARSandbox
             load.Update(Sand, origin, loadUp, PourBelowFaceUp, PourSeconds, ThrowSpeed, Mathf.Min(bladeSize.x, bladeSize.y));
         }
 
+        // Picked up by a pinch grab or a fist round the grip; held until that hand opens flat or is lost.
+        private void UpdateHold()
+        {
+            bool grabbed = false;
+            foreach (IInteractableView view in views)
+                if (view.State == InteractableState.Select) { grabbed = true; break; }
+
+            if (Hands == null)
+            {
+                IsHeld = grabbed;
+                if (IsHeld && !wasHeld) HeldByLeft = PickHoldingHand();
+                return;
+            }
+
+            bool leftFist = IsFist(true), rightFist = IsFist(false);
+            if (!IsHeld)
+            {
+                if (grabbed)
+                {
+                    IsHeld = true;
+                    HeldByLeft = PickHoldingHand();
+                }
+                else if (FistGrab && Time.time - releasedAt > 0.4f)
+                {
+                    // A hand that has just closed with the grip in it.
+                    if (leftFist && !leftWasFist && FistAtGrip(true)) { IsHeld = true; HeldByLeft = true; }
+                    else if (rightFist && !rightWasFist && FistAtGrip(false)) { IsHeld = true; HeldByLeft = false; }
+                }
+                handLostAt = -1f;
+            }
+            else
+            {
+                float openness;
+                bool pinching;
+                if (Hands.TryGetGripState(HeldByLeft, out openness, out pinching))
+                {
+                    handLostAt = -1f;
+                    if (!grabbed && !pinching && openness > ReleaseWhenOpenerThan) Release();
+                }
+                else
+                {
+                    if (handLostAt < 0) handLostAt = Time.time;
+                    else if (Time.time - handLostAt > LostHandSeconds) Release();
+                }
+            }
+            leftWasFist = leftFist;
+            rightWasFist = rightFist;
+        }
+
+        private void Release()
+        {
+            IsHeld = false;
+            releasedAt = Time.time;
+            handLostAt = -1f;
+        }
+
+        private bool IsFist(bool left)
+        {
+            float openness;
+            bool pinching;
+            return Hands.TryGetGripState(left, out openness, out pinching) && openness < FistClosedBelow;
+        }
+
+        private bool FistAtGrip(bool left)
+        {
+            Vector3 pinch, fist, palmNormal, thumbSide;
+            if (!Hands.TryGetHandFrame(left, out pinch, out fist, out palmNormal, out thumbSide)) return false;
+            return IsNearGrip(fist + palmNormal * FistDepthMetres, FistGrabDistance);
+        }
+
         // The hand whose pinch is nearest the handle when it's picked up.
         private bool PickHoldingHand()
         {
@@ -170,17 +252,17 @@ namespace ARSandbox
             return best;
         }
 
-        // Puts the handle in the holding hand's fist: handle across the palm, trough out past the thumb.
+        // Puts the D-grip in the holding hand's fist: crossbar across the palm, shaft on past the knuckles.
         private void SnapIntoHand()
         {
             if (Hands == null) return;
-            Vector3 pinch, fist, palmNormal, thumbSide;
-            if (!Hands.TryGetHandFrame(HeldByLeft, out pinch, out fist, out palmNormal, out thumbSide)) return;
-            // Local -Y runs from the handle to the trough's tip, local +Z out of the trough's open side.
-            Vector3 up = -thumbSide;
+            Vector3 pinch, fist, palmNormal, thumbSide, fingers;
+            if (!Hands.TryGetHandFrame(HeldByLeft, out pinch, out fist, out palmNormal, out thumbSide, out fingers)) return;
+            // Local -Y runs from the grip to the blade's tip, local +Z out of the blade's hollow.
+            Vector3 up = -fingers;
             Vector3 face = Vector3.ProjectOnPlane(TroughFacesAwayFromPalm ? -palmNormal : palmNormal, up);
             if (face.sqrMagnitude < 1e-6f) return;
-            Quaternion rotation = Quaternion.LookRotation(face.normalized, up);
+            Quaternion rotation = Quaternion.LookRotation(face.normalized, up) * Quaternion.Euler(HeldEulerOffset);
             Vector3 grip = fist + palmNormal * FistDepthMetres;
             transform.SetPositionAndRotation(grip - rotation * Vector3.Scale(GripLocalPosition, transform.lossyScale), rotation);
         }

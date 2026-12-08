@@ -304,7 +304,14 @@ namespace ARSandbox
         // to index knuckle. False if the hand isn't tracked.
         public bool TryGetHandFrame(bool left, out Vector3 pinch, out Vector3 fist, out Vector3 palmNormal, out Vector3 thumbSide)
         {
-            pinch = fist = palmNormal = thumbSide = Vector3.zero;
+            Vector3 fingers;
+            return TryGetHandFrame(left, out pinch, out fist, out palmNormal, out thumbSide, out fingers);
+        }
+
+        // fingers: from the wrist towards the knuckles (the way the hand points).
+        public bool TryGetHandFrame(bool left, out Vector3 pinch, out Vector3 fist, out Vector3 palmNormal, out Vector3 thumbSide, out Vector3 fingers)
+        {
+            pinch = fist = palmNormal = thumbSide = fingers = Vector3.zero;
             OVRHand hand = left ? LeftHand : RightHand;
             OVRSkeleton skeleton = left ? LeftSkeleton : RightSkeleton;
             if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid || !FindBones(skeleton)) return false;
@@ -313,6 +320,23 @@ namespace ARSandbox
             pinch = (bones[IndexTip].position + bones[ThumbTip].position) * 0.5f;
             fist = Vector3.Lerp(wrist, bones[MiddleProximal].position, 0.9f);
             thumbSide = (bones[IndexProximal].position - bones[LittleProximal].position).normalized;
+            fingers = (bones[MiddleProximal].position - wrist).normalized;
+            return true;
+        }
+
+        // How open a tracked hand is: the mean distance (metres) from the four fingertips to the palm centre.
+        // About 0.03-0.05 for a fist, 0.09+ for a flat hand. Also whether it's pinching. False if not tracked.
+        public bool TryGetGripState(bool left, out float openness, out bool pinching)
+        {
+            openness = 0;
+            pinching = false;
+            OVRHand hand = left ? LeftHand : RightHand;
+            OVRSkeleton skeleton = left ? LeftSkeleton : RightSkeleton;
+            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid || !FindBones(skeleton)) return false;
+            Vector3 palm = Vector3.Lerp(bones[Wrist].position, bones[MiddleProximal].position, 0.55f);
+            for (int b = IndexTip; b <= LastTip; b++) openness += Vector3.Distance(bones[b].position, palm);
+            openness /= (LastTip - IndexTip + 1);
+            pinching = hand.GetFingerIsPinching(OVRHand.HandFinger.Index);
             return true;
         }
 

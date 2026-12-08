@@ -1,7 +1,7 @@
 // UI_SandLookSettings.cs
-// Sand rows on the General page of Sandbox Settings, under Contour Thickness: a "Show sand" switch (off = the
-// map alone, as before the sand look), how opaque the map is over the sand, and "Push with whole hand" (off =
-// fingertips and palm only). Built at runtime from copies of
+// Rows on the General page of Sandbox Settings, under Contour Thickness: how opaque the map is over the sand,
+// and "Push with whole hand" (off = fingertips and palm only). Sand on/off is the button left of the panel's
+// move bar (SandToggleButton). Built at runtime from copies of
 // the menu's own toggle and slider rows, so the scene doesn't change. Added by SandboxVRCamera.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -15,7 +15,6 @@ namespace ARSandbox
     {
         private SandboxVRCamera vrCamera;
         private UI_SandboxSettings settings;
-        private Toggle sandToggle;
         private Toggle wholeHandToggle;
         private HandSculpt handSculpt;
         private Slider opacitySlider;
@@ -31,7 +30,6 @@ namespace ARSandbox
             {
                 Debug.LogWarning("[UI_SandLookSettings] Couldn't find the settings menu's parts; no sand settings");
                 foreach (var go in built) if (go != null) Destroy(go);
-                sandToggle = null;
                 wholeHandToggle = null;
                 opacitySlider = null;
             }
@@ -50,17 +48,8 @@ namespace ARSandbox
             Transform sliderTitle = generalPanel.GetChild(index - 1);
             int insertAt = index + 1;
 
-            // "Show sand": a copy of the Contour Labels page's "show labels" toggle row.
+            // Toggle rows are copies of the Contour Labels page's "show labels" row.
             Transform toggleRow = RowOf(settings.UI_LabelsEnabledToggle.transform, settings.UI_LabelSettings.transform);
-            GameObject toggleCopy = Instantiate(toggleRow.gameObject, generalPanel, false);
-            toggleCopy.name = "ShowSandToggle";
-            toggleCopy.SetActive(true);
-            toggleCopy.transform.SetSiblingIndex(insertAt++);
-            sandToggle = toggleCopy.GetComponentInChildren<Toggle>(true);
-            if (sandToggle == null) return false;
-            sandToggle.onValueChanged = new Toggle.ToggleEvent();
-            sandToggle.onValueChanged.AddListener(OnSandToggle);
-            SetText(toggleCopy, "Description", "Show sand");
 
             // Map opacity: copies of the Contour Thickness title and slider rows.
             GameObject title = Instantiate(sliderTitle.gameObject, generalPanel, false);
@@ -90,7 +79,7 @@ namespace ARSandbox
                 }
                 SetText(handCopy, "Description", "Push with whole hand");
             }
-            built = new[] { toggleCopy, title, row, handCopy };
+            built = new[] { title, row, handCopy };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -126,7 +115,6 @@ namespace ARSandbox
         public void Refresh()
         {
             if (vrCamera == null) return;
-            if (sandToggle != null) sandToggle.SetIsOnWithoutNotify(vrCamera.ShowSand);
             if (wholeHandToggle != null && handSculpt != null) wholeHandToggle.SetIsOnWithoutNotify(handSculpt.WholeHand);
             if (opacitySlider != null)
             {
@@ -134,12 +122,6 @@ namespace ARSandbox
                 if (opacityText != null) opacityText.UpdateText(opacitySlider.value);
                 opacitySlider.interactable = vrCamera.ShowSand;
             }
-        }
-
-        private void OnSandToggle(bool on)
-        {
-            vrCamera.SetShowSand(on);
-            if (opacitySlider != null) opacitySlider.interactable = on;
         }
 
         private void OnOpacityChanged(float percent)

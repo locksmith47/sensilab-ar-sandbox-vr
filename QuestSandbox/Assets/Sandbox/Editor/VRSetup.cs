@@ -561,31 +561,55 @@ namespace ARSandbox.EditorTools
             if (property != null) property.boolValue = value;
         }
 
-        // A trough-shaped spade (handle, neck, trough open at the tip) that a pinch picks up; SpadeTool snaps it
-        // into the hand and digs with the trough while it's held. Its local +Y is up the handle; the trough's
-        // floor is "SpadeBlade" and its open side faces local +Z.
+        // A small garden shovel that a pinch (or a fist round the grip) picks up; SpadeTool snaps it into the hand
+        // and digs with the blade while it's held. Its local +Y is up the handle; "SpadeBlade" is an invisible box
+        // the size of the blade, whose hollow side faces local +Z.
         static SpadeTool AddSpade(SandPhysics sand)
         {
             var spade = new GameObject("Spade");
             var wood = new Color(0.55f, 0.38f, 0.22f);
             var metal = new Color(0.62f, 0.64f, 0.68f);
             // Cylinders are 2 units tall: a y scale of h/2 makes them h long.
-            // Handle (held in the fist, 12 cm) and a short neck down to the trough.
-            var grip = Box("SpadeGrip", spade.transform, new Vector3(0f, 0.12f, 0f), new Vector3(0.032f, 0.06f, 0.032f),
+            // A small garden shovel, about 70 cm: D-grip, wooden shaft, metal collar and a dished blade with a
+            // pointed tip. Local +Y runs up to the grip; the blade's hollow side faces local +Z.
+            // D-grip: the crossbar is held in the fist; two arms drop to the top of the shaft.
+            var grip = Box("SpadeGrip", spade.transform, new Vector3(0f, 0.35f, 0f), new Vector3(0.03f, 0.06f, 0.03f),
                 keepCollider: true, colour: wood, shape: PrimitiveType.Cylinder);
-            var shaft = Box("SpadeShaft", spade.transform, new Vector3(0f, 0.035f, 0f), new Vector3(0.02f, 0.025f, 0.02f),
+            grip.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var arm = Box(side < 0 ? "SpadeGripArmL" : "SpadeGripArmR", spade.transform,
+                    new Vector3(0.045f * side, 0.31f, 0f), new Vector3(0.016f, 0.045f, 0.016f), colour: wood, shape: PrimitiveType.Cylinder);
+                arm.transform.localRotation = Quaternion.Euler(0f, 0f, -22f * side);   // tops lean out to the crossbar ends
+            }
+            Box("SpadeGripBase", spade.transform, new Vector3(0f, 0.272f, 0f), new Vector3(0.075f, 0.016f, 0.02f), colour: wood);
+            var shaft = Box("SpadeShaft", spade.transform, new Vector3(0f, 0.11f, 0f), new Vector3(0.028f, 0.16f, 0.028f),
                 keepCollider: true, colour: wood, shape: PrimitiveType.Cylinder);
-            // Trough: a 13 x 17 cm floor with 5 cm walls on both sides and the back, open at the tip.
-            const float troughWidth = 0.13f, troughLength = 0.17f, wallHeight = 0.05f, wall = 0.006f;
-            const float troughY = 0.01f - troughLength * 0.5f;
-            var blade = Box("SpadeBlade", spade.transform, new Vector3(0f, troughY, 0f), new Vector3(troughWidth, troughLength, wall),
-                colour: metal);
-            Box("SpadeTroughSideL", spade.transform, new Vector3(-troughWidth * 0.5f, troughY, wallHeight * 0.5f),
-                new Vector3(wall, troughLength, wallHeight), colour: metal);
-            Box("SpadeTroughSideR", spade.transform, new Vector3(troughWidth * 0.5f, troughY, wallHeight * 0.5f),
-                new Vector3(wall, troughLength, wallHeight), colour: metal);
-            Box("SpadeTroughBack", spade.transform, new Vector3(0f, troughY + troughLength * 0.5f, wallHeight * 0.5f),
-                new Vector3(troughWidth + wall, wall, wallHeight), colour: metal);
+            // Collar where the shaft meets the blade, and the shoulders (treads) across the top of the blade.
+            Box("SpadeCollar", spade.transform, new Vector3(0f, -0.075f, 0.004f), new Vector3(0.034f, 0.03f, 0.034f),
+                colour: metal, shape: PrimitiveType.Cylinder);
+            Box("SpadeShoulders", spade.transform, new Vector3(0f, -0.106f, 0.006f), new Vector3(0.17f, 0.012f, 0.018f), colour: metal);
+            // Dished blade: a flat middle strip and two side strips tilted up 25 degrees, 20 cm long.
+            const float bladeLength = 0.2f, bladeY = -0.11f - bladeLength * 0.5f, plate = 0.005f;
+            const float middle = 0.09f, wing = 0.045f, tilt = 25f;
+            Box("SpadeBladeFloor", spade.transform, new Vector3(0f, bladeY, 0f), new Vector3(middle, bladeLength, plate), colour: metal);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                float rad = tilt * Mathf.Deg2Rad;
+                var w = Box(side < 0 ? "SpadeBladeWingL" : "SpadeBladeWingR", spade.transform,
+                    new Vector3(side * (middle * 0.5f + wing * 0.5f * Mathf.Cos(rad)), bladeY, wing * 0.5f * Mathf.Sin(rad)),
+                    new Vector3(wing, bladeLength, plate), colour: metal);
+                w.transform.localRotation = Quaternion.Euler(0f, -tilt * side, 0f);
+            }
+            // Pointed tip: a square turned 45 degrees, half under the blade's end.
+            var tip = Box("SpadeBladeTip", spade.transform, new Vector3(0f, bladeY - bladeLength * 0.5f, 0f),
+                new Vector3(0.08f, 0.08f, plate), colour: metal);
+            tip.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            // What SpadeTool digs with: an invisible box the size of the blade (X across, Y along, Z out of the hollow).
+            var blade = new GameObject("SpadeBlade");
+            blade.transform.SetParent(spade.transform, false);
+            blade.transform.localPosition = new Vector3(0f, bladeY - 0.02f, 0.01f);
+            blade.transform.localScale = new Vector3(0.17f, bladeLength + 0.04f, 0.02f);
 
             QuickActionsAPI.AddGrabInteraction(spade);
             PinchOnlyNoSnapping(spade);

@@ -153,8 +153,9 @@ namespace ARSandbox
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandOnlyPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
                 return;
             }
-            if (MapOverlayShading > 0f)
-                drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, OverlayShadePass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
+            // Always drawn (even with no shading): it also sets the eye buffer's alpha to 1 over the terrain, so
+            // the passthrough can't show through a map shader that writes alpha below 1.
+            drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, OverlayShadePass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
             if (mapOpacity < 1f)
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandBlendPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
         }

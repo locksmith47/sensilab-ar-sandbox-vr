@@ -40,11 +40,15 @@ namespace ARSandbox
         // Clumps that miss the tray are removed once they fall this far below the sand bed, or after this long.
         public float LostBelowBedMetres = 1.5f;
         public float MaxLifetimeSeconds = 6f;
+        // Thrown sand lands as this many times its volume, so a throw makes a bigger splash (and makes up for
+        // sand lost while digging). Poured sand lands as it is.
+        public float ThrownLandingScale = 1.5f;
 
         private class Clump
         {
             public Vector3 Position, Velocity;
             public float Units, Age;
+            public float LandingScale = 1f;
             public Transform Visual;
         }
         private readonly List<Clump> clumps = new List<Clump>();
@@ -146,7 +150,7 @@ namespace ARSandbox
 
         // ------ Flying sand ------
         // Break `units` of sand into clumps leaving `origin` at about `velocity`.
-        public void Release(Vector3 origin, Vector3 velocity, float units, float clumpLitres = 0)
+        public void Release(Vector3 origin, Vector3 velocity, float units, float clumpLitres = 0, float landingScale = 1f)
         {
             if (units <= 0 || !Ready) return;
             float clumpUnits = Mathf.Max(1f, (clumpLitres > 0 ? clumpLitres : ClumpLitres) * UnitsPerLitre);
@@ -156,11 +160,11 @@ namespace ARSandbox
             for (int i = 0; i < count; i++)
             {
                 Vector3 v = velocity * Random.Range(0.85f, 1.05f) + Random.insideUnitSphere * spread;
-                Launch(origin + Random.insideUnitSphere * 0.015f, v, each);
+                Launch(origin + Random.insideUnitSphere * 0.015f, v, each, landingScale);
             }
         }
 
-        public void Launch(Vector3 position, Vector3 velocity, float units)
+        public void Launch(Vector3 position, Vector3 velocity, float units, float landingScale = 1f)
         {
             if (units <= 0) return;
             if (clumps.Count >= MaxClumps)
@@ -169,7 +173,7 @@ namespace ARSandbox
                 DepositAt(position, Mathf.Max(0.015f, RadiusForUnits(units) * 2f), units, 0);
                 return;
             }
-            var clump = new Clump { Position = position, Velocity = velocity, Units = units, Visual = TakeVisual() };
+            var clump = new Clump { Position = position, Velocity = velocity, Units = units, LandingScale = landingScale, Visual = TakeVisual() };
             float r = RadiusForUnits(units);
             clump.Visual.localScale = Vector3.one * (2f * r);
             clump.Visual.position = position;
@@ -219,7 +223,7 @@ namespace ARSandbox
                     {
                         float r = RadiusForUnits(c.Units);
                         Vector3 landing = next + Up * (surface - above);
-                        DepositAt(landing, Mathf.Max(0.015f, r * 2f), c.Units, 0);
+                        DepositAt(landing, Mathf.Max(0.015f, r * 2f), c.Units * c.LandingScale, 0);
                         RemoveClump(i);
                         continue;
                     }
@@ -371,7 +375,7 @@ namespace ARSandbox
                 if (speed > peakVelocity.magnitude) peakVelocity = Velocity;
                 if (speed < peakVelocity.magnitude * 0.8f || Time.time - throwArmedAt > 0.25f)
                 {
-                    sand.Release(origin + loadUp * 0.02f, peakVelocity, Units);
+                    sand.Release(origin + loadUp * 0.02f, peakVelocity, Units, 0, sand.ThrownLandingScale);
                     Units = 0;
                     throwArmed = false;
                     HideVisual(sand);
