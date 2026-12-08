@@ -29,3 +29,7 @@ If anything fails to compile, copy the Console errors back to the thread.
 2. Install OpenXR and the Meta XR SDK (Core and Interaction), then run Meta's Project Setup Tool for Android/Quest.
 3. Replace the top-down projector cameras with a 3D sandpit mesh inside the Blender frame.
 4. Add hand sculpting through `DepthSource.ApplyBrush`, a world-space settings panel, and passthrough.
+
+## Checking changes without the headset
+
+`Tools/AutoCheck/autocheck.ps1` compiles the project and plays the VR scene in a shadow copy, so it works while the editor is open, and saves screenshots of the sandpit. See [Tools/AutoCheck/README.md](Tools/AutoCheck/README.md).
