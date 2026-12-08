@@ -284,11 +284,14 @@ namespace ARSandbox
                 shader.SetTexture(kApply, "FluxesDiag", fluxDiagRT);
                 shader.SetBuffer(kClearUnsettled, "Unsettled", unsettledBuffer);
                 // Measure how unsettled it is on the last pass of the frame (if the last measurement is back).
+                // Sand spilling over the rectangle's edge is noted on every pass of a measured frame (it can pile up
+                // there a little each pass); the steepness check only on the last.
                 bool measure = !unsettledPending;
+                if (measure) shader.Dispatch(kClearUnsettled, 1, 1, 1);
+                shader.SetInt("TrackSpill", measure ? 1 : 0);
                 for (int it = 0; it < iterations; it++)
                 {
                     bool last = it == iterations - 1;
-                    if (last && measure) shader.Dispatch(kClearUnsettled, 1, 1, 1);
                     shader.SetInt("TrackExcess", last && measure ? 1 : 0);
                     shader.Dispatch(kFlux, fluxX, fluxY, 1);
                     shader.Dispatch(kApply, applyX, applyY, 1);

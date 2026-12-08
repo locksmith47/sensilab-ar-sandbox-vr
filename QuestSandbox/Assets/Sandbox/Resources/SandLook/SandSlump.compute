@@ -32,6 +32,7 @@ int RowCount;
 float MaxStep;   // largest height difference between neighbours that sand holds (angle of repose)
 float Rate;      // share of the excess moved to each neighbour per iteration (stable up to 1/8 with 8 neighbours)
 int TrackExcess;
+int TrackSpill;
 // Flux, Apply and ToDepth only run over this rectangle (cells RectMin .. RectMin + RectSize - 1): the part of
 // the field where sand can be moving. Sand outside it is still.
 int2 RectMin;
@@ -170,7 +171,8 @@ void Apply(uint3 id : SV_DispatchThreadID)
 	if (gained > Tolerance * 0.1) Moving[p] = 1;
 	// Sand pushed out over the rectangle's edge: tell the check, so the rectangle takes these cells in (they
 	// may now be too steep themselves) and it isn't counted as settled yet.
-	if (TrackExcess != 0 && !InRect(p) && gained > Tolerance * 0.1)
+	// Checked on every pass of a measured frame: sand can pile up at the edge over many passes, a little each.
+	if (TrackSpill != 0 && !InRect(p) && gained > Tolerance * 0.05)
 	{
 		uint unused;
 		InterlockedMax(Unsettled[0], asuint(Tolerance * 1.01), unused);
