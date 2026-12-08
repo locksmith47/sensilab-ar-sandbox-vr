@@ -291,6 +291,20 @@ namespace ARSandbox
 
             material = sandboxMaterial;
         }
+        // The next coarser mesh (half the points each way), kept up to date while the main mesh is
+        // Downsampled_1x. False otherwise.
+        private bool coarseMeshReady;
+        public bool TryGetCoarseMesh(out ComputeBuffer vertices, out ComputeBuffer uvs, out int meshWidth, out int totalVerts)
+        {
+            vertices = uvs = null;
+            meshWidth = totalVerts = 0;
+            if (!coarseMeshReady || SandboxResolution != SandboxResolution.Downsampled_1x || proceduralVertices_DS2_Buffer == null) return false;
+            vertices = proceduralVertices_DS2_Buffer;
+            uvs = proceduralUV_DS2_Buffer;
+            meshWidth = calibrationDescriptor.DataSize_DS2.x;
+            totalVerts = (calibrationDescriptor.DataSize_DS2.x - 1) * (calibrationDescriptor.DataSize_DS2.y - 1) * 6;
+            return true;
+        }
         public int[] GetProcessedDepthsArray()
         {
             return SandboxCSHelper.Run_ExtractDepthData(SandboxProcessingShader, processedDepthsRT);
@@ -852,6 +866,10 @@ namespace ARSandbox
                     case SandboxResolution.Downsampled_1x:
                         SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, processedDepthsRT_DS, proceduralVertices_DS_Buffer, proceduralUV_DS_Buffer,
                                                             meshStart, MESH_XY_STRIDE_DS1, MESH_Z_SCALE);
+                        // A quarter-size copy for the headset view from further away (SandboxVRCamera's LOD).
+                        SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, processedDepthsRT_DS2, proceduralVertices_DS2_Buffer, proceduralUV_DS2_Buffer,
+                                                            meshStart, MESH_XY_STRIDE_DS2, MESH_Z_SCALE);
+                        coarseMeshReady = true;
                         break;
                     case SandboxResolution.Downsampled_2x:
                         SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, processedDepthsRT_DS2, proceduralVertices_DS2_Buffer, proceduralUV_DS2_Buffer,
