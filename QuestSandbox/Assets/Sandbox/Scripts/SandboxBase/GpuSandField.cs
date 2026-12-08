@@ -240,10 +240,10 @@ namespace ARSandbox
                 System.Array.Clear(delta, start, count);
                 dirtyY0 = int.MaxValue;
                 dirtyY1 = -1;
-                RectInt edited = Grow(editRect, EditMargin);
-                editsSinceMeasure = Union(editsSinceMeasure, edited);
-                slumpRect = Union(slumpRect, edited);
-                depthRect = Union(depthRect, edited);
+                RectInt editedRect = Grow(editRect, EditMargin);
+                editsSinceMeasure = Union(editsSinceMeasure, editedRect);
+                slumpRect = Union(slumpRect, editedRect);
+                depthRect = Union(depthRect, editedRect);
                 editRect = new RectInt();
                 changed = true;
             }
