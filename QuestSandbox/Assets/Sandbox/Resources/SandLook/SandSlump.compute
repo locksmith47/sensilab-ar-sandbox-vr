@@ -118,6 +118,27 @@ void Flux(uint3 id : SV_DispatchThreadID)
 		InterlockedMax(Unsettled[3], (uint)p.x, unused);
 		InterlockedMax(Unsettled[4], (uint)p.y, unused);
 	}
+	// A neighbour just outside the rectangle computes no flux, so if it stands too steep above this cell it would
+	// stay frozen there. Report it, so the rectangle grows to take it in.
+	if (TrackExcess != 0)
+	{
+		[unroll] for (int n = 0; n < 8; n++)
+		{
+			int2 q = p + Dirs[n];
+			if (!Inside(q) || InRect(q)) continue;
+			float diag = n < 4 ? 1 : 1.41421356;
+			float qLimit = MaxStep * (1 + Variability * (CellNoise(q) * 2 - 1));
+			float back = Heights[q] - h - qLimit * diag;
+			if (back <= Tolerance) continue;
+			if (Moving[q] < 0.5 && back / diag <= Inertia * qLimit) continue;
+			uint unused;
+			InterlockedMax(Unsettled[0], asuint(back), unused);
+			InterlockedMin(Unsettled[1], (uint)q.x, unused);
+			InterlockedMin(Unsettled[2], (uint)q.y, unused);
+			InterlockedMax(Unsettled[3], (uint)q.x, unused);
+			InterlockedMax(Unsettled[4], (uint)q.y, unused);
+		}
+	}
 }
 
 // Dispatched over the rectangle grown by one cell each side: cells just outside it take in sand that slid
