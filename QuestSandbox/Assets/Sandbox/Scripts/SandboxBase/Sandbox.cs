@@ -24,6 +24,7 @@ using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.Rendering;
 using Unity.Collections;
+using Unity.Jobs;
 
 namespace ARSandbox
 {
@@ -62,6 +63,13 @@ namespace ARSandbox
         public Vector2 MESH_XY_STRIDE_DS1 { get; private set; }
         public Vector2 MESH_XY_STRIDE_DS2 { get; private set; }
         public Vector2 MESH_XY_STRIDE_DS3 { get; private set; }
+
+        // The colour for normalised height h comes from h^ColourScaleGamma on the colour scale. VR: sand can pile
+        // 4x higher than the starting terrain, so 0.5 keeps the usual ground colourful and saves the top colours
+        // for tall piles. 1 = linear, as the original.
+        [Range(0.2f, 1f)] public float ColourScaleGamma = 0.5f;
+        // Contour lines a constant width on screen (VR, seen from any angle) rather than a band of the height map.
+        public bool ScreenSpaceContours = true;
 
         [Range(0, 50)]
         // The Kinect noise filter (slow low-pass + hold time) delays every change by about a second.
@@ -122,7 +130,44 @@ namespace ARSandbox
 
         private Vector3[] collMeshVertices;
         private int[] collMeshTris;
-        private int colliderDelay = 0;
+        // The collider mesh (used by water droplets and touch raycasts) is read back from the GPU at most every
+        // ColliderMeshInterval seconds while the sand changes. This used to count COLL_MESH_DELAY Kinect frames,
+        // but the height map only sends a frame when the sand changes, so the collider was never built.
+        private const float ColliderMeshInterval = COLL_MESH_DELAY / 30f;
+        private bool colliderMeshDirty = false;
+        private float lastColliderRequestTime = float.NegativeInfinity;
+        // PhysX cooks the collider mesh on a worker thread (Physics.BakeMesh), so the main thread doesn't hitch
+        // each time the collider is rebuilt while the sand is being dug.
+        private struct BakeColliderJob : IJob
+        {
+            public int MeshId;
+            public MeshColliderCookingOptions Options;
+            public void Execute() { Physics.BakeMesh(MeshId, false, Options); }
+        }
+        // The physics collider is only cooked while something raycasts or collides with the sand (water and fire,
+        // for droplets and panel touches). The vertex readback still runs, since contour and wind labels read
+        // heights from it.
+        private readonly System.Collections.Generic.HashSet<UnityEngine.Object> colliderUsers =
+            new System.Collections.Generic.HashSet<UnityEngine.Object>();
+        public bool ColliderNeeded { get { return colliderUsers.Count > 0; } }
+        public void SetColliderNeeded(UnityEngine.Object user, bool needed)
+        {
+            if (needed)
+            {
+                // Skipped while nobody needed it, so rebuild straight away.
+                if (colliderUsers.Add(user))
+                {
+                    colliderMeshDirty = true;
+                    lastColliderRequestTime = float.NegativeInfinity;
+                }
+            }
+            else
+            {
+                colliderUsers.Remove(user);
+            }
+        }
+        private JobHandle colliderBakeHandle;
+        private bool colliderBakePending = false;
         // Async readback of the collider mesh, so the CPU never waits on the GPU.
         private bool collMeshReadbackPending = false;
         private int collMeshBufferGeneration = 0;
@@ -137,7 +182,10 @@ namespace ARSandbox
 
             initialCalibrationComplete = false;
             UsingCustomShader = false;
-            MajorContourSpacing = 15f;
+            // VR: 1 mm of depth is 0.5 mm of real height (VerticalExaggeration 0.5), so 15 mm put a line every
+            // ~4 mm of real height. 40 mm with one minor line is one every ~1 cm. (The depth range is 1200 mm,
+            // up to ~60 cm of sand.)
+            MajorContourSpacing = 40f;
             MinorContours = 1;
             ContourThickness = 15f;
             DynamicLabelColouring = true;
@@ -158,6 +206,8 @@ namespace ARSandbox
             if (initialCalibrationComplete)
             {
                 LoadData();
+                FinishColliderBake();
+                RequestColliderMeshIfDue();
 
                 if (SandboxInput.GetKeyDown("="))
                 {
@@ -169,6 +219,11 @@ namespace ARSandbox
         {
             ReleaseBuffers();
         }
+        // The mesh buffers the last GetSandboxProceduralMaterials call bound, for extra passes over the same
+        // terrain (SandboxVRCamera's sand surface).
+        public ComputeBuffer ProceduralVertexBuffer { get; private set; }
+        public ComputeBuffer ProceduralUVBuffer { get; private set; }
+        public int ProceduralMeshWidth { get; private set; }
         public void GetSandboxProceduralMaterials(out Material material, out int totalVerts)
         {
             Material sandboxMaterial;
@@ -230,6 +285,9 @@ namespace ARSandbox
             sandboxMaterial.SetBuffer("VertexBuffer", verticesBuffer);
             sandboxMaterial.SetBuffer("UVBuffer", uvBuffer);
             sandboxMaterial.SetInt("MeshWidth", meshWidth);
+            ProceduralVertexBuffer = verticesBuffer;
+            ProceduralUVBuffer = uvBuffer;
+            ProceduralMeshWidth = meshWidth;
 
             material = sandboxMaterial;
         }
@@ -308,6 +366,9 @@ namespace ARSandbox
             material.SetFloat("_ContourWidth", ContourThickness);
             material.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             material.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
+            material.SetFloat("_ColourScaleGamma", ColourScaleGamma);
+            material.SetFloat("_ScreenSpaceContours", ScreenSpaceContours ? 1f : 0f);
+            material.SetFloat("_MeshZScale", MESH_Z_SCALE);
             material.SetTexture("_HeightTex", CurrentDepthTexture);
             material.SetTexture("_ColorScaleTex", ColourScaleTexture);
             material.SetTexture("_LabelMaskTex", TopographyLabelMaskTex);
@@ -316,13 +377,6 @@ namespace ARSandbox
         public void UI_ChangeDynamicLabelColouring(bool dynamicLabelColouring)
         {
             this.DynamicLabelColouring = dynamicLabelColouring;
-        }
-        public void UI_ChangeResolution(float resolution)
-        {
-            int resolution_int = (int)resolution;
-
-            SandboxResolution = (SandboxResolution)resolution_int;
-            SandboxDataCamera.UpdateSandboxResolution(SandboxResolution);
         }
         public void UI_ChangeMajorContourSpacing(float spacing)
         {
@@ -349,6 +403,7 @@ namespace ARSandbox
 
             NormalMaterial.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             NormalMaterial.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
+            NormalMaterial.SetFloat("_ColourScaleGamma", ColourScaleGamma);
 
             SandboxDataCamera.UpdateCalibrationDescriptor(calibrationDescriptor);
             if (!depthsOnly)
@@ -437,7 +492,7 @@ namespace ARSandbox
         public float GetDepthFromDataPos_DS3(Point dataPosition_DS3)
         {
             int index = dataPosition_DS3.y * sandboxDescriptor.DataSize_DS3.x + dataPosition_DS3.x;
-            if (index < 0 || index > collMeshVertices.Length)
+            if (index < 0 || index >= collMeshVertices.Length)
             {
                 return -1;
             }
@@ -466,6 +521,7 @@ namespace ARSandbox
             calibrationDescriptor = CalibrationManager.GetCalibrationDescriptor();
             NormalMaterial.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             NormalMaterial.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
+            NormalMaterial.SetFloat("_ColourScaleGamma", ColourScaleGamma);
 
             setInitialLowPassData = true;
             SandboxResolution = SandboxResolution.Downsampled_1x;
@@ -582,20 +638,47 @@ namespace ARSandbox
                 if (isVertices) vertsDone = true; else trisDone = true;
                 if (!trisDone || !vertsDone) return;
 
-                collMeshReadbackPending = false;
-                if (failed) return;
+                if (failed || !ColliderNeeded)
+                {
+                    collMeshReadbackPending = false;
+                    return;
+                }
 
                 colliderMesh.vertices = collMeshVertices;
                 colliderMesh.triangles = collMeshTris;
-                meshCollider.sharedMesh = colliderMesh;
+                // Cook it off the main thread; FinishColliderBake hands it to the collider. Stays "pending" until
+                // then, so the mesh isn't changed while it cooks.
+                colliderBakeHandle = new BakeColliderJob
+                {
+                    MeshId = colliderMesh.GetInstanceID(),
+                    Options = meshCollider.cookingOptions,
+                }.Schedule();
+                colliderBakePending = true;
             };
             AsyncGPUReadback.Request(collMeshVertices_Buffer, request => onDone(request, true));
             AsyncGPUReadback.Request(collMeshTris_Buffer, request => onDone(request, false));
         }
+        private void FinishColliderBake()
+        {
+            if (!colliderBakePending || !colliderBakeHandle.IsCompleted) return;
+            colliderBakeHandle.Complete();
+            colliderBakePending = false;
+            collMeshReadbackPending = false;
+            // Re-assign through null so the collider picks up the changed mesh; the cooked data from the
+            // job is reused because the cooking options match.
+            meshCollider.sharedMesh = null;
+            meshCollider.sharedMesh = colliderMesh;
+        }
         private void ReleaseBuffers()
         {
+            if (colliderBakePending)
+            {
+                colliderBakeHandle.Complete();
+                colliderBakePending = false;
+            }
             collMeshBufferGeneration++;
             collMeshReadbackPending = false;
+            colliderMeshDirty = false;
             if (initialCalibrationComplete)
             {
                 internalLowPassDataRT.Release();
@@ -666,6 +749,14 @@ namespace ARSandbox
             int totalDataPoints = calibrationDescriptor.TotalDataPoints;
 
             int width = depthFrameSize.x;
+            // The VR height map always fills the whole frame, so the frame is the texture: upload it as is
+            // instead of repacking 262k samples into bytes on the CPU every time the sand changes.
+            if (dataStartX == 0 && y == 0 && dataEndX == width && totalDataPoints == depthDataBuffer.Length)
+            {
+                rawDepthsTex.SetPixelData(depthDataBuffer, 0);
+                rawDepthsTex.Apply(false);
+                return;
+            }
             for (int i = 0; i < totalDataPoints; i++)
             {
                 int index = y * width + x;
@@ -699,8 +790,16 @@ namespace ARSandbox
         {
             if (DepthSource.NewDataReady())
             {
-                depthDataBuffer = DepthSource.GetCurrentData();
-                UpdateRawTexture();
+                if (DepthSource.GpuDepthTexture != null)
+                {
+                    // The depth frame is already on the GPU (sand slumps there); no CPU copy or upload.
+                    DepthSource.ConsumeNewData();
+                }
+                else
+                {
+                    depthDataBuffer = DepthSource.GetCurrentData();
+                    UpdateRawTexture();
+                }
                 ProcessSandboxData();
 
                 if (OnNewProcessedData != null) OnNewProcessedData();
@@ -708,21 +807,22 @@ namespace ARSandbox
         }
         private void ProcessSandboxData()
         {
+            Texture rawDepths = DepthSource.GpuDepthTexture != null ? DepthSource.GpuDepthTexture : rawDepthsTex;
             if (SandboxResolution == SandboxResolution.RawData)
             {
                 // Create downsampled raw data
-                SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepthsTex, rawDepthsRT_DS);
+                SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepths, rawDepthsRT_DS);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepthsRT_DS, rawDepthsRT_DS2);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepthsRT_DS2, rawDepthsRT_DS3);
 
-                SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, rawDepthsTex, proceduralVertices_Buffer, proceduralUV_Buffer,
+                SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, rawDepths, proceduralVertices_Buffer, proceduralUV_Buffer,
                                                             meshStart, MESH_XY_STRIDE, MESH_Z_SCALE);
                 SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, rawDepthsRT_DS3, collMeshVertices_Buffer, collMeshUV_Buffer, collMeshTris_Buffer,
                                                         meshStart, MESH_XY_STRIDE_DS3, MESH_Z_SCALE);
             }
             else {
                 // Create processed and downsampled depth data
-                Texture initialData = forcedTextureEnabled ? forcedTexture : rawDepthsTex;
+                Texture initialData = forcedTextureEnabled ? forcedTexture : rawDepths;
                 if (setInitialLowPassData)
                 {
                     setInitialLowPassData = false;
@@ -771,15 +871,16 @@ namespace ARSandbox
                                                         meshStart, MESH_XY_STRIDE_DS3, MESH_Z_SCALE);
             }
 
-            if (colliderDelay >= COLL_MESH_DELAY && !collMeshReadbackPending)
-            {
-                RequestColliderMeshReadback();
-                colliderDelay = 0;
-            }
-            else
-            {
-                colliderDelay++;
-            }
+            colliderMeshDirty = true;
+        }
+        private void RequestColliderMeshIfDue()
+        {
+            if (!colliderMeshDirty || collMeshReadbackPending) return;
+            if (Time.unscaledTime - lastColliderRequestTime < ColliderMeshInterval) return;
+
+            colliderMeshDirty = false;
+            lastColliderRequestTime = Time.unscaledTime;
+            RequestColliderMeshReadback();
         }
     }
 }

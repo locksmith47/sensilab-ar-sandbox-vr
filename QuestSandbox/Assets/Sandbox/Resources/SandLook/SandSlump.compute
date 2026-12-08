@@ -1,0 +1,114 @@
+// SandSlump.compute
+// The sand height field on the GPU (GpuSandField): CPU edits are added as deltas, steep sand slides downhill to
+// the angle of repose (mass-conserving flux between neighbours), and the result is written out as a depth frame
+// for the sandbox's processing.
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+
+#pragma kernel AddDelta
+#pragma kernel SetHeights
+#pragma kernel Flux
+#pragma kernel Apply
+#pragma kernel ToDepth
+#pragma kernel ClearUnsettled
+
+RWTexture2D<float> Heights;   // normalised 0..1
+RWTexture2D<float4> Fluxes;   // sand leaving each cell towards +x, -x, +y, -y
+RWTexture2D<float4> FluxesDiag;
+RWStructuredBuffer<uint> Unsettled;   // asuint of the largest excess seen (positive floats order like uints)
+RWTexture2D<float> Depths;    // depth (mm) / 65535, like an R16 Kinect frame (RHalf, so it filters on mobile)
+StructuredBuffer<float> Delta;
+
+int Width;
+int Height;
+int RowStart;
+int RowCount;
+float MaxStep;   // largest height difference between neighbours that sand holds (angle of repose)
+float Rate;      // share of the excess moved to each neighbour per iteration (stable up to 1/8 with 8 neighbours)
+int TrackExcess;
+float Tolerance;
+float NearDepth;
+float FarDepth;
+
+[numthreads(8, 8, 1)]
+void AddDelta(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x >= Width || (int)id.y >= RowCount) return;
+	int y = (int)id.y + RowStart;
+	int2 p = int2(id.x, y);
+	Heights[p] = saturate(Heights[p] + Delta[y * Width + (int)id.x]);
+}
+
+[numthreads(8, 8, 1)]
+void SetHeights(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x >= Width || (int)id.y >= Height) return;
+	Heights[int2(id.xy)] = saturate(Delta[(int)id.y * Width + (int)id.x]);
+}
+
+// Eight neighbours (diagonals hold sqrt(2) x the step, being further away), so piles settle into round cones,
+// not diamonds. Fluxes holds what leaves towards +x, -x, +y, -y; FluxesDiag towards (+1,+1), (-1,-1), (+1,-1),
+// (-1,+1).
+static const int2 Dirs[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1),
+                              int2(1, 1), int2(-1, -1), int2(1, -1), int2(-1, 1) };
+
+bool Inside(int2 p) { return p.x >= 0 && p.y >= 0 && p.x < Width && p.y < Height; }
+
+[numthreads(8, 8, 1)]
+void Flux(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= Width || p.y >= Height) return;
+	float h = Heights[p];
+	float out8[8];
+	float sent = 0;
+	float worst = 0;
+	[unroll] for (int k = 0; k < 8; k++)
+	{
+		int2 q = p + Dirs[k];
+		float step = k < 4 ? MaxStep : MaxStep * 1.41421356;
+		float excess = Inside(q) ? max(0, h - Heights[q] - step) : 0;
+		worst = max(worst, excess);
+		out8[k] = excess * Rate;
+		sent += out8[k];
+	}
+	float scale = sent > h ? h / sent : 1;
+	Fluxes[p] = float4(out8[0], out8[1], out8[2], out8[3]) * scale;
+	FluxesDiag[p] = float4(out8[4], out8[5], out8[6], out8[7]) * scale;
+	// How unsettled the sand still is (largest excess anywhere), read back to know when to stop.
+	if (TrackExcess != 0 && worst > Tolerance) InterlockedMax(Unsettled[0], asuint(worst));
+}
+
+[numthreads(8, 8, 1)]
+void Apply(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= Width || p.y >= Height) return;
+	float4 f = Fluxes[p];
+	float4 g = FluxesDiag[p];
+	float h = Heights[p] - (f.x + f.y + f.z + f.w) - (g.x + g.y + g.z + g.w);
+	// In from each neighbour: its flux in the opposite direction.
+	if (Inside(p + int2(1, 0)))   h += Fluxes[p + int2(1, 0)].y;
+	if (Inside(p + int2(-1, 0)))  h += Fluxes[p + int2(-1, 0)].x;
+	if (Inside(p + int2(0, 1)))   h += Fluxes[p + int2(0, 1)].w;
+	if (Inside(p + int2(0, -1)))  h += Fluxes[p + int2(0, -1)].z;
+	if (Inside(p + int2(1, 1)))   h += FluxesDiag[p + int2(1, 1)].y;
+	if (Inside(p + int2(-1, -1))) h += FluxesDiag[p + int2(-1, -1)].x;
+	if (Inside(p + int2(1, -1)))  h += FluxesDiag[p + int2(1, -1)].w;
+	if (Inside(p + int2(-1, 1)))  h += FluxesDiag[p + int2(-1, 1)].z;
+	Heights[p] = saturate(h);
+}
+
+[numthreads(1, 1, 1)]
+void ClearUnsettled(uint3 id : SV_DispatchThreadID)
+{
+	Unsettled[0] = 0;
+}
+
+[numthreads(8, 8, 1)]
+void ToDepth(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= Width || p.y >= Height) return;
+	Depths[p] = lerp(FarDepth, NearDepth, Heights[p]) / 65535.0;   // the sandbox shaders multiply by 65535 (POW_2_16)
+}

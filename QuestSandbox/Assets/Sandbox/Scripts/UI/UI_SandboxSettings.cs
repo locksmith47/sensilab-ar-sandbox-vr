@@ -39,7 +39,6 @@ namespace ARSandbox
         public Image UI_LabelSettingsBtn;
 
         // General Settings 
-        public Slider UI_ResolutionSlider;
         public Slider UI_ContourSlider;
         public Slider UI_MinorContourSlider;
         public Slider UI_ContourWidthSlider;
@@ -150,7 +149,6 @@ namespace ARSandbox
             if (currentMenuOpen == MenuOpen.General) UI_OpenGeneralSettings();
             else if (currentMenuOpen == MenuOpen.ContourLabels) UI_OpenLabelSettings();
 
-            UI_ResolutionSlider.value = (int)Sandbox.SandboxResolution;
             UI_ContourSlider.value = Sandbox.MajorContourSpacing * 2;
             UI_MinorContourSlider.value = Sandbox.MinorContours;
             UI_ContourWidthSlider.value = Sandbox.ContourThickness / 30.0f;

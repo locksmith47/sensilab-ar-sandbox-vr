@@ -46,6 +46,31 @@ namespace ARSandbox
         // If empty, the first SandboxCamera in the scene is used.
         public SandboxCamera MirrorCamera;
 
+        // ------ Sand look ------
+        // The terrain is drawn as lit sand, with the map (contours and colours, or a simulation's view) over it.
+        // Off: the map alone, as before the sand look. Set from the "Show sand" switch in Sandbox Settings.
+        public bool ShowSand = true;
+        // How opaque the map is over the sand (1 = the map alone, as before).
+        [Range(0f, 1f)] public float MapOverlayOpacity = DefaultMapOverlayOpacity;
+        // How much the terrain's lighting darkens the map, so its slopes read in 3D (0 = flat, as before).
+        [Range(0f, 1f)] public float MapOverlayShading = 0.55f;
+        // Size of one repeat of the sand texture, in metres.
+        public float SandTileMetres = 0.25f;
+        public Color SandTint = Color.white;
+        [Range(0f, 1f)] public float SandAmbient = 0.42f;
+
+        public const float DefaultMapOverlayOpacity = 0.9f;
+        private const string SandShaderPath = "SandLook/SandSurface";
+        private const string SandTexturePath = "SandLook/SandAlbedo";
+        private const string ShowSandKey = "SandLook/ShowSand";
+        private const string OpacityKey = "SandLook/MapOverlayOpacity";
+        private const int SandOnlyPass = 0, OverlayShadePass = 1, SandBlendPass = 2;
+
+        private Material sandMaterial;
+        private bool sandMaterialFailed;
+        private MaterialPropertyBlock sandBlock;
+        private Light keyLight;
+
         private Camera vrCamera;
         private CommandBuffer drawSandboxBuffer;
         private MaterialPropertyBlock propertyBlock;
@@ -58,11 +83,39 @@ namespace ARSandbox
             drawSandboxBuffer.name = "Draw Sandbox (VR)";
             vrCamera.AddCommandBuffer(CameraEvent.AfterForwardOpaque, drawSandboxBuffer);
             propertyBlock = new MaterialPropertyBlock();
+            sandBlock = new MaterialPropertyBlock();
+            ShowSand = PlayerPrefs.GetInt(ShowSandKey, ShowSand ? 1 : 0) == 1;
+            MapOverlayOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat(OpacityKey, MapOverlayOpacity));
+            AddSandLookSettingsTab();
+        }
+
+        public void SetShowSand(bool show)
+        {
+            ShowSand = show;
+            PlayerPrefs.SetInt(ShowSandKey, show ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        public void SetMapOverlayOpacity(float opacity)
+        {
+            MapOverlayOpacity = Mathf.Clamp01(opacity);
+            PlayerPrefs.SetFloat(OpacityKey, MapOverlayOpacity);
+            PlayerPrefs.Save();
+        }
+
+        // The sand rows on Sandbox Settings' General page (built at runtime, so the scene needn't change).
+        private void AddSandLookSettingsTab()
+        {
+            var settings = FindFirstObjectByType<UI_SandboxSettings>(FindObjectsInactive.Include);
+            if (settings == null || settings.GetComponent<UI_SandLookSettings>() != null) return;
+            var tab = settings.gameObject.AddComponent<UI_SandLookSettings>();
+            tab.Init(this, settings);
         }
         private void OnDestroy()
         {
             if (vrCamera != null && drawSandboxBuffer != null)
                 vrCamera.RemoveCommandBuffer(CameraEvent.AfterForwardOpaque, drawSandboxBuffer);
+            if (sandMaterial != null) Destroy(sandMaterial);
         }
 
         private void OnPreRender()
@@ -80,8 +133,82 @@ namespace ARSandbox
             int totalVerts;
             Sandbox.GetSandboxProceduralMaterials(out material, out totalVerts);
 
-            propertyBlock.SetMatrix("Mat_Object2World", Placement.localToWorldMatrix * SandboxToPlacement());
-            drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, totalVerts, 1, propertyBlock);
+            Matrix4x4 object2World = Placement.localToWorldMatrix * SandboxToPlacement();
+            bool sand = ShowSand && EnsureSandMaterial() && Sandbox.ProceduralVertexBuffer != null;
+            // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
+            // half visible, since hiding them isn't what the slider is for.
+            float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(MapOverlayOpacity, 0.5f) : MapOverlayOpacity;
+            bool drawMap = !sand || mapOpacity > 0f;
+
+            if (drawMap)
+            {
+                propertyBlock.SetMatrix("Mat_Object2World", object2World);
+                drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, totalVerts, 1, propertyBlock);
+            }
+            if (!sand) return;
+
+            SetSandProperties(object2World, drawMap ? 1f - mapOpacity : 1f);
+            if (!drawMap)
+            {
+                drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandOnlyPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
+                return;
+            }
+            // Always drawn (even with no shading): it also sets the eye buffer's alpha to 1 over the terrain, so
+            // the passthrough can't show through a map shader that writes alpha below 1.
+            drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, OverlayShadePass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
+            if (mapOpacity < 1f)
+                drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandBlendPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
+        }
+
+        private bool EnsureSandMaterial()
+        {
+            if (sandMaterial != null) return true;
+            if (sandMaterialFailed) return false;
+            var shader = Resources.Load<Shader>(SandShaderPath);
+            var texture = Resources.Load<Texture2D>(SandTexturePath);
+            if (shader == null || !shader.isSupported || texture == null)
+            {
+                Debug.LogWarning("[SandboxVRCamera] Sand shader or texture missing or unsupported; drawing the map only");
+                sandMaterialFailed = true;
+                return false;
+            }
+            sandMaterial = new Material(shader) { name = "Sand Surface (VR)" };
+            // Seen at grazing angles across the tray, so filter it well (also set in the import settings).
+            texture.wrapMode = TextureWrapMode.Repeat;
+            texture.filterMode = FilterMode.Trilinear;
+            texture.anisoLevel = Mathf.Max(texture.anisoLevel, 8);
+            sandMaterial.SetTexture("_SandTex", texture);
+            return true;
+        }
+
+        private void SetSandProperties(Matrix4x4 object2World, float sandAlpha)
+        {
+            Vector2 size = SandpitSizeMetres();
+            float fine = Mathf.Max(0.01f, SandTileMetres);
+            float coarse = fine * 3.7f;
+            sandBlock.SetMatrix("Mat_Object2World", object2World);
+            sandBlock.SetBuffer("VertexBuffer", Sandbox.ProceduralVertexBuffer);
+            sandBlock.SetBuffer("UVBuffer", Sandbox.ProceduralUVBuffer);
+            sandBlock.SetInt("MeshWidth", Sandbox.ProceduralMeshWidth);
+            sandBlock.SetVector("_SandTiling", new Vector4(size.x / fine, size.y / fine, size.x / coarse, size.y / coarse));
+            sandBlock.SetVector("_SandLightDir", LightDirection());
+            sandBlock.SetColor("_SandTint", SandTint);
+            sandBlock.SetFloat("_SandAmbient", SandAmbient);
+            sandBlock.SetFloat("_SandAlpha", sandAlpha);
+            sandBlock.SetFloat("_OverlayShading", MapOverlayShading);
+        }
+
+        // Towards the room's key light (the one that lights the tray), so the sand matches the tray.
+        private Vector4 LightDirection()
+        {
+            if (keyLight == null)
+            {
+                var go = GameObject.Find(VRRoomLayout.KeyLightName);
+                keyLight = go != null ? go.GetComponent<Light>() : RenderSettings.sun;
+            }
+            Vector3 toLight = keyLight != null ? -keyLight.transform.forward
+                                               : (Quaternion.Euler(VRRoomLayout.DefaultKeyLightEuler) * Vector3.back);
+            return toLight.normalized;
         }
 
         // ------ Geometry helpers for hand interaction (Placement-local metres) ------
@@ -106,6 +233,19 @@ namespace ARSandbox
             Vector2 size = SandpitSizeMetres();
             metresAboveBed = local.y;
             return new Vector2(local.x / size.x + 0.5f, local.z / size.y + 0.5f);
+        }
+
+        // Sandbox space -> room (world) space, for drawing sandbox-space objects (water droplets) on the tray.
+        public bool TryGetSandboxToWorld(out Matrix4x4 sandboxToWorld)
+        {
+            sandboxToWorld = Matrix4x4.identity;
+            if (Sandbox == null || !Sandbox.SandboxReady || Placement == null) return false;
+            sandboxToWorld = Placement.localToWorldMatrix * SandboxToPlacement();
+            return true;
+        }
+        public Camera Camera
+        {
+            get { return vrCamera != null ? vrCamera : GetComponent<Camera>(); }
         }
 
         // Maps sandbox space (X/Y = data pixels * MESH_XY_STRIDE, Z = depth * MESH_Z_SCALE, larger Z = lower)

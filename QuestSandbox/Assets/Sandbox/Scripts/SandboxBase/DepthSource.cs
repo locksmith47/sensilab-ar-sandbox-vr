@@ -29,6 +29,7 @@ namespace ARSandbox
     // Replaces the Kinect. Produces a depth frame (in Kinect-style millimetres, larger = further away = lower sand)
     // from a mock recording, a height map texture or a flat bed, and lets the heights be edited at runtime.
     // This file keeps the GUID of the old KinectManager.cs so existing scene references survive.
+    [DefaultExecutionOrder(1000)]   // LateUpdate after the hands and tools have edited the sand this frame
     public class DepthSource : MonoBehaviour
     {
         public enum SourceMode
@@ -53,7 +54,7 @@ namespace ARSandbox
         public TextAsset MockDepthData;
         public Texture2D HeightMap;
         [Range(0, 1)]
-        public float FlatHeight = 0.5f;
+        public float FlatHeight = 0.125f;
 
         // Depth (mm) given to the highest and lowest heights. These also become the sandbox's min/max depth.
         [Header("Perlin test terrain")]
@@ -63,13 +64,33 @@ namespace ARSandbox
         [Range(1, 6)]
         public int PerlinOctaves = 4;
         // Output height range (0..1) the noise is mapped into.
-        [Range(0, 1)] public float PerlinMinHeight = 0.15f;
-        [Range(0, 1)] public float PerlinMaxHeight = 0.85f;
+        // VR: the height range is 4x the original (1200 mm of depth, up to ~60 cm of sand in the tray), so the
+        // starting terrain uses the bottom of it and there's room to pile sand high.
+        [Range(0, 1)] public float PerlinMinHeight = 0.0375f;
+        [Range(0, 1)] public float PerlinMaxHeight = 0.2125f;
 
         // 0 = only send a frame when the heights change.
         public float ResendRateHz = 0;
 
-        public float NearDepth = 1100;
+        public float NearDepth = 200;
+
+        [Header("Sand on the GPU")]
+        // Keep the height field on the GPU (GpuSandField): steep sand slumps there, several passes a frame, and
+        // the depth frame goes straight to the sandbox. Off (or no compute support): all on the CPU, as before.
+        public bool UseGpu = true;
+        // Each pass moves sand one pixel, so a tall spike needs many passes to spread into a wide cone.
+        public int SlumpPassesPerFrame = 24;
+        // Share of the excess moved to each of the 8 neighbours per pass (stable up to 0.125).
+        [Range(0.02f, 0.125f)] public float SlumpFlowRate = 0.12f;
+        // Slumping runs after an edit until the GPU finds no step steeper than the angle of repose by more than
+        // this share of it, or for at least SlumpMinSeconds.
+        [Range(0.01f, 0.5f)] public float SlumpTolerance = 0.05f;
+        public float SlumpMinSeconds = 0.5f;
+        // Largest step between neighbouring pixels (normalised height) that sand holds. Set by SandPhysics from
+        // its angle of repose; 0 = no slumping.
+        [System.NonSerialized] public float SlumpMaxStep01 = 0;
+        private GpuSandField gpu;
+        private float slumpUntil;
         public float FarDepth = 1400;
 
         public delegate void OnDataStarted_Delegate();
@@ -115,7 +136,50 @@ namespace ARSandbox
                 SetFlat(FlatHeight);
             }
 
+            if (UseGpu && GpuSandField.Supported)
+            {
+                var cs = Resources.Load<ComputeShader>("SandLook/SandSlump");
+                if (cs != null)
+                {
+                    gpu = new GpuSandField(cs, FRAME_WIDTH, FRAME_HEIGHT);
+                    gpu.ReplaceAll();
+                    slumpUntil = Time.time + SlumpMinSeconds;
+                    gpu.Step(heights, false, 0, 0, SlumpFlowRate, 0, NearDepth, FarDepth);
+                }
+                else Debug.LogWarning("DepthSource: SandLook/SandSlump compute shader missing; sand stays on the CPU.");
+            }
+
             StartCoroutine(StartStream());
+        }
+
+        private void LateUpdate()
+        {
+            if (gpu == null) return;
+            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0;
+            if (gpu.Step(heights, slump, SlumpPassesPerFrame, SlumpMaxStep01, SlumpFlowRate,
+                         SlumpMaxStep01 * SlumpTolerance, NearDepth, FarDepth))
+                newData = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (gpu != null) gpu.Release();
+            gpu = null;
+        }
+
+        // The depth frame as a GPU texture (depth mm / 65535, like an R16 frame), when the sand is on the GPU.
+        // Null: use GetCurrentData.
+        public Texture GpuDepthTexture { get { return gpu != null ? gpu.DepthTexture : null; } }
+        // Steep sand is slumped everywhere on the GPU, so local CPU relaxing isn't needed.
+        public bool GpuSlump { get { return gpu != null; } }
+        public void ConsumeNewData() { newData = false; }
+
+        // A CPU edit of one cell, passed on to the GPU copy.
+        private void Add(int i, float d)
+        {
+            if (d == 0) return;
+            heights[i] += d;
+            if (gpu != null) gpu.Record(i, d);
         }
 
         private IEnumerator StartStream()
@@ -236,14 +300,172 @@ namespace ARSandbox
                     if (d2 >= 1) continue;
                     float falloff = (1 - d2) * (1 - d2);
                     int i = y * FRAME_WIDTH + x;
-                    heights[i] = Mathf.Clamp01(heights[i] + amount * falloff);
+                    Add(i, Mathf.Clamp01(heights[i] + amount * falloff) - heights[i]);
                 }
             }
             DepthFromHeights(x0, y0, x1, y1);
         }
 
+        // ------ Volume-keeping sand edits (hand scooping, the spade, thrown sand) ------
+        // Volumes are in "height units": the sum of normalised height over the pixels changed.
+        // radius is in uv units along the frame's width, like ApplyBrush.
+
+        // Cut a spherical dent: lower the sand to floor01 at uv, rising to floor01 + radius01 at the edge of the
+        // radius (a bowl the shape of a ball of radius radius01). Each pixel drops at most maxStep01. Returns the
+        // volume removed, so the caller can carry it or put it down elsewhere.
+        public float Carve(Vector2 uv, float radius, float floor01, float radius01, float maxStep01)
+        {
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (!BrushBounds(uv, radius, 0, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return 0;
+            float removed = 0;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    float dx = (x + 0.5f - cx) / radiusPx;
+                    float dy = (y + 0.5f - cy) / radiusPx;
+                    float d2 = dx * dx + dy * dy;
+                    if (d2 >= 1) continue;
+                    float allowed = floor01 + (1 - Mathf.Sqrt(1 - d2)) * radius01;
+                    int i = y * FRAME_WIDTH + x;
+                    float cut = Mathf.Min(heights[i] - Mathf.Max(0, allowed), maxStep01);
+                    if (cut <= 0) continue;
+                    Add(i, -cut);
+                    removed += cut;
+                }
+            }
+            if (removed > 0) DepthFromHeights(x0, y0, x1, y1);
+            return removed;
+        }
+
+        // Add `volume` of sand around uv in a smooth mound (or, with innerRadius > 0, a ring from innerRadius to
+        // radius, like the rim pushed up around a hand pressed into sand). Returns the volume that didn't fit
+        // (where the sand reached the top of the range).
+        public float Deposit(Vector2 uv, float radius, float volume, float innerRadius = 0)
+        {
+            if (volume <= 0) return 0;
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (!BrushBounds(uv, radius, 0, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return volume;
+            float inner = Mathf.Clamp01(innerRadius / Mathf.Max(1e-6f, radius));
+
+            float total = 0;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float scale = pass == 0 ? 0 : volume / total;
+                for (int y = y0; y < y1; y++)
+                {
+                    for (int x = x0; x < x1; x++)
+                    {
+                        float w = DepositWeight(x, y, cx, cy, radiusPx, inner);
+                        if (w <= 0) continue;
+                        if (pass == 0) { total += w; continue; }
+                        int i = y * FRAME_WIDTH + x;
+                        float before = heights[i];
+                        Add(i, Mathf.Min(1, before + w * scale) - before);
+                        volume -= heights[i] - before;
+                    }
+                }
+                if (pass == 0 && total <= 0) return volume;
+            }
+            DepthFromHeights(x0, y0, x1, y1);
+            return Mathf.Max(0, volume);
+        }
+
+        private static float DepositWeight(int x, int y, float cx, float cy, float radiusPx, float inner)
+        {
+            float dx = (x + 0.5f - cx) / radiusPx;
+            float dy = (y + 0.5f - cy) / radiusPx;
+            float d = Mathf.Sqrt(dx * dx + dy * dy);
+            if (d >= 1) return 0;
+            if (inner <= 0) { float d2 = d * d; return (1 - d2) * (1 - d2); }
+            // Ring: a bump peaking halfway between inner and outer.
+            if (d <= inner) return 0;
+            float t = (d - inner) / (1 - inner);
+            return Mathf.Sin(t * Mathf.PI);
+        }
+
+        // Let sand slide downhill around uv until no step between neighbouring pixels is more than maxStep01
+        // (the angle of repose). Moves sand, never adds or removes it. Runs over the radius plus a margin.
+        public void Relax(Vector2 uv, float radius, float maxStep01, int iterations)
+        {
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (iterations <= 0 || maxStep01 <= 0 || gpu != null) return;
+            if (!BrushBounds(uv, radius, 4, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return;
+            bool changed = false;
+            for (int it = 0; it < iterations; it++)
+            {
+                for (int y = y0; y < y1; y++)
+                {
+                    for (int x = x0; x < x1; x++)
+                    {
+                        int i = y * FRAME_WIDTH + x;
+                        if (x + 1 < x1) changed |= Slide(i, i + 1, maxStep01);
+                        if (y + 1 < y1) changed |= Slide(i, i + FRAME_WIDTH, maxStep01);
+                    }
+                }
+            }
+            if (changed) DepthFromHeights(x0, y0, x1, y1);
+        }
+
+        // One slide-downhill pass over rows y0..y1-1 across the whole width (and into row y1), for the slow
+        // slump that runs over the whole height map a band at a time. True if any sand moved.
+        public bool RelaxRows(int y0, int y1, float maxStep01)
+        {
+            if (maxStep01 <= 0 || gpu != null) return false;
+            y0 = Mathf.Clamp(y0, 0, FRAME_HEIGHT);
+            y1 = Mathf.Clamp(y1, y0, FRAME_HEIGHT);
+            bool changed = false;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = 0; x < FRAME_WIDTH; x++)
+                {
+                    int i = y * FRAME_WIDTH + x;
+                    if (x + 1 < FRAME_WIDTH) changed |= Slide(i, i + 1, maxStep01);
+                    if (y + 1 < FRAME_HEIGHT) changed |= Slide(i, i + FRAME_WIDTH, maxStep01);
+                }
+            }
+            if (changed) DepthFromHeights(0, y0, FRAME_WIDTH, Mathf.Min(FRAME_HEIGHT, y1 + 1));
+            return changed;
+        }
+
+        private bool Slide(int a, int b, float maxStep01)
+        {
+            float diff = heights[a] - heights[b];
+            float excess = Mathf.Abs(diff) - maxStep01;
+            if (excess <= 0) return false;
+            // Move a quarter of the excess: stable with four neighbours each pulling at once.
+            float move = excess * 0.25f * Mathf.Sign(diff);
+            Add(a, -move);
+            Add(b, move);
+            return true;
+        }
+
+        private bool BrushBounds(Vector2 uv, float radius, int marginPx, out float cx, out float cy, out float radiusPx,
+                                 out int x0, out int y0, out int x1, out int y1)
+        {
+            radiusPx = Mathf.Max(1, radius * FRAME_WIDTH);
+            cx = uv.x * FRAME_WIDTH;
+            cy = uv.y * FRAME_HEIGHT;
+            x0 = Mathf.Max(0, Mathf.FloorToInt(cx - radiusPx) - marginPx);
+            x1 = Mathf.Min(FRAME_WIDTH, Mathf.CeilToInt(cx + radiusPx) + 1 + marginPx);
+            y0 = Mathf.Max(0, Mathf.FloorToInt(cy - radiusPx) - marginPx);
+            y1 = Mathf.Min(FRAME_HEIGHT, Mathf.CeilToInt(cy + radiusPx) + 1 + marginPx);
+            return x0 < x1 && y0 < y1;
+        }
+
         private void DepthFromHeights(int x0, int y0, int x1, int y1)
         {
+            if (gpu != null)
+            {
+                // Edits reach the GPU through Add; a whole new terrain is uploaded as it is. Either way the
+                // sand settles from here.
+                if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll();
+                slumpUntil = Time.time + SlumpMinSeconds;
+                return;
+            }
             for (int y = y0; y < y1; y++)
             {
                 for (int x = x0; x < x1; x++)

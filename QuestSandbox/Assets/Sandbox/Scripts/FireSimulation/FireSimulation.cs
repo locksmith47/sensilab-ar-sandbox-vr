@@ -89,6 +89,7 @@ namespace ARSandbox.FireSimulation
         }
         private void OnEnable()
         {
+            Sandbox.SetColliderNeeded(this, true);   // panel touches raycast against the sand collider
             HandInput.OnGesturesReady += OnGesturesReady;
             CalibrationManager.OnCalibration += OnCalibration;
 
@@ -96,6 +97,7 @@ namespace ARSandbox.FireSimulation
         }
         private void OnDisable()
         {
+            Sandbox.SetColliderNeeded(this, false);
             HandInput.OnGesturesReady -= OnGesturesReady;
             CalibrationManager.OnCalibration -= OnCalibration;
             Sandbox.OnSandboxReady -= OnSandboxReady;

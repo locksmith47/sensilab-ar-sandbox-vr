@@ -30,13 +30,25 @@ namespace ARSandbox.WaterSimulation
         public GameObject WaterDropletPhysicsPrefab;
         public const float DROPLET_RADIUS = 2.5f;
 
+        // Gravity in sandbox space, where "down" is +Z (deeper). The original project set this as the global
+        // physics gravity; the VR project keeps Unity's default (-Y) for the room, so droplets apply their own.
+        public static readonly Vector3 SandboxGravity = new Vector3(0, 0, 100);
+
         private GameObject waterDropletPhysics;
+        private Rigidbody physicsBody;
         private bool showMesh = false;
 
         void Start()
         {
             waterDropletPhysics = Instantiate(WaterDropletPhysicsPrefab, transform.position, Quaternion.identity);
             waterDropletPhysics.GetComponent<MeshRenderer>().enabled = showMesh;
+            physicsBody = waterDropletPhysics.GetComponent<Rigidbody>();
+            if (physicsBody != null) physicsBody.useGravity = false;
+        }
+
+        void FixedUpdate()
+        {
+            if (physicsBody != null) physicsBody.AddForce(SandboxGravity, ForceMode.Acceleration);
         }
 
         void Update()

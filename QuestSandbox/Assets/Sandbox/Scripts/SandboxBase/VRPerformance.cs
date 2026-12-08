@@ -40,9 +40,8 @@ namespace ARSandbox
     {
         // Cameras not needed in VR, found by name if the list is empty.
         public Camera[] DisableInVR;
-        // ScreenshotCamera is rendered on demand by SharingManager (Camera.Render works while disabled).
         // "2nd Display UI" drew the screen-space menu for monitor 2; the VR panel is world space.
-        public string[] DisableCameraNames = { "SandboxProjectorCamera", "SandboxProjectorCameraRT", "ScreenshotCamera", "2nd Display UI" };
+        public string[] DisableCameraNames = { "SandboxProjectorCamera", "SandboxProjectorCameraRT", "2nd Display UI" };
 
         // The panel preview's render texture is 1920 x 1080; the panel shows it a few hundred pixels wide.
         public string PreviewCameraName = "SandboxUICamera";

@@ -263,6 +263,13 @@ namespace ARSandbox.EditorTools
             if (sculpt.DepthSource == null) Debug.LogWarning("[VRSetup] No DepthSource in scene for HandSculpt");
             Debug.Log("[VRSetup] Added HandSculpt");
 
+            // Sand you can scoop, carry, pour and throw (hands and spade share it).
+            var sandPhysics = rig.AddComponent<SandPhysics>();
+            sandPhysics.SandboxVRCamera = vrCamera;
+            sandPhysics.DepthSource = sculpt.DepthSource;
+            sandPhysics.ClumpMaterial = SandMaterial(sandPhysics.SandColour);
+            sculpt.Sand = sandPhysics;
+
             // ------ Hand-usable settings panel ------
             // Convert the canvas to world space here (same values SecondDisplayHandler applies at runtime),
             // so the Interaction SDK's canvas surfaces can be built against it.
@@ -308,6 +315,11 @@ namespace ARSandbox.EditorTools
             ConfigureGrabbables(sandpitAnchor, sandpitAnchor.transform, keepLevel: true);
             PinchOnlyNoSnapping(sandpitAnchor);
             Debug.Log("[VRSetup] Added panel move bar + resize corners, tray grab and the environment lock button");
+
+            // Trowel and bucket: pinch (or close a fist round) them to pick them up. Not children of the tray, so it isn't part of the tray's grab;
+            // it docks beside the tray at runtime.
+            sculpt.Spade = AddSpade(sandPhysics);
+            AddBucket(sandPhysics);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -550,6 +562,183 @@ namespace ARSandbox.EditorTools
             if (property != null) property.boolValue = value;
         }
 
+        // A pot-plant hand trowel (about 30 cm): padded handle, collar, thin cranked neck and a slightly dished,
+        // shield-shaped blade with a pointed tip. SpadeTool holds it in the fist and digs with the blade. Local +Y
+        // runs up the handle; "SpadeBlade" is an invisible box the size of the blade, its hollow facing local +Z.
+        static SpadeTool AddSpade(SandPhysics sand)
+        {
+            var spade = new GameObject("Spade");
+            var grip = new Color(0.12f, 0.12f, 0.13f);
+            var accent = new Color(0.98f, 0.78f, 0.1f);
+            var steel = new Color(0.2f, 0.2f, 0.22f);
+            // Cylinders are 2 units tall: a y scale of h/2 makes them h long. The handle sits 2 cm above the
+            // blade's plane (the neck is cranked), so knuckles clear the sand.
+            var handle = Box("SpadeGrip", spade.transform, new Vector3(0f, 0.1f, 0.02f), new Vector3(0.03f, 0.06f, 0.03f),
+                keepCollider: true, colour: grip, shape: PrimitiveType.Cylinder);
+            Box("SpadeCollar", spade.transform, new Vector3(0f, 0.034f, 0.02f), new Vector3(0.026f, 0.006f, 0.026f),
+                colour: accent, shape: PrimitiveType.Cylinder);
+            var neck = Box("SpadeShaft", spade.transform, new Vector3(0f, 0.012f, 0.01f), new Vector3(0.01f, 0.022f, 0.01f),
+                keepCollider: true, colour: steel, shape: PrimitiveType.Cylinder);
+            neck.transform.localRotation = Quaternion.Euler(26f, 0f, 0f);   // from the collar (2 cm up in Z) down to the blade
+            // Blade: 9.5 cm wide, a flat middle and two wings tilted up 15 degrees, then a pointed tip.
+            const float bladeTop = -0.01f, bladeLength = 0.1f, plate = 0.003f, middle = 0.06f, wing = 0.018f, tilt = 15f;
+            const float bladeY = bladeTop - bladeLength * 0.5f;
+            Box("SpadeBladeFloor", spade.transform, new Vector3(0f, bladeY, 0f), new Vector3(middle, bladeLength, plate), colour: steel);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                float rad = tilt * Mathf.Deg2Rad;
+                var w = Box(side < 0 ? "SpadeBladeWingL" : "SpadeBladeWingR", spade.transform,
+                    new Vector3(side * (middle * 0.5f + wing * 0.5f * Mathf.Cos(rad)), bladeY, wing * 0.5f * Mathf.Sin(rad)),
+                    new Vector3(wing, bladeLength, plate), colour: steel);
+                w.transform.localRotation = Quaternion.Euler(0f, -tilt * side, 0f);
+            }
+            // Pointed tip: a square turned 45 degrees under the blade's end (reaches ~4.6 cm past it).
+            var tip = Box("SpadeBladeTip", spade.transform, new Vector3(0f, bladeTop - bladeLength, 0f),
+                new Vector3(0.065f, 0.065f, plate), colour: steel);
+            tip.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            // What SpadeTool digs with: an invisible box the size of the blade.
+            var blade = new GameObject("SpadeBlade");
+            blade.transform.SetParent(spade.transform, false);
+            blade.transform.localPosition = new Vector3(0f, bladeY - 0.02f, 0.006f);
+            blade.transform.localScale = new Vector3(0.095f, bladeLength + 0.04f, 0.012f);
+
+            MakeHoldable(spade);
+            var tool = spade.AddComponent<SpadeTool>();
+            tool.Sand = sand;
+            tool.Blade = blade.transform;
+            tool.GripColliders = new[] { handle.GetComponent<Collider>(), neck.GetComponent<Collider>() };
+            tool.GripLocalPosition = handle.transform.localPosition;
+            tool.Hands = Object.FindFirstObjectByType<HandSculpt>();
+            // Upright beside the tray's right wall, tip just above the sand bed.
+            tool.DockPosition = new Vector3(0.62f, 0.17f, -0.3f);
+            tool.DockEuler = new Vector3(0f, 90f, 0f);
+            PlaceAtDock(tool, sand);
+            Debug.Log("[VRSetup] Added the trowel");
+            return tool;
+        }
+
+        // A bucket of sand that never runs out (BucketTool): tip it to pour. Pick it up by the body.
+        static BucketTool AddBucket(SandPhysics sand)
+        {
+            var bucket = new GameObject("Bucket");
+            var plastic = new Color(0.2f, 0.55f, 0.85f);
+            const float height = 0.14f, bottomRadius = 0.06f, topRadius = 0.075f, wall = 0.004f;
+            const int sides = 14;
+            Box("BucketBase", bucket.transform, new Vector3(0f, 0.003f, 0f), new Vector3(bottomRadius * 2f, 0.003f, bottomRadius * 2f),
+                colour: plastic, shape: PrimitiveType.Cylinder);
+            // Tapered wall: a ring of thin panels leaning out.
+            float lean = Mathf.Atan2(topRadius - bottomRadius, height) * Mathf.Rad2Deg;
+            float midRadius = (topRadius + bottomRadius) * 0.5f;
+            float panelWidth = 2f * Mathf.PI * topRadius / sides * 1.08f;
+            float slant = Mathf.Sqrt(height * height + (topRadius - bottomRadius) * (topRadius - bottomRadius));
+            for (int i = 0; i < sides; i++)
+            {
+                float angle = i * 360f / sides;
+                var panel = Box("BucketWall" + i, bucket.transform, Vector3.zero, new Vector3(panelWidth, slant, wall), colour: plastic);
+                Quaternion around = Quaternion.Euler(0f, angle, 0f);
+                panel.transform.localRotation = around * Quaternion.Euler(-lean, 0f, 0f);
+                panel.transform.localPosition = around * new Vector3(0f, height * 0.5f, -midRadius);
+            }
+            // Sand inside, 1.5 cm under the rim, with the sand texture.
+            var fill = Box("BucketSand", bucket.transform, new Vector3(0f, height - 0.015f, 0f),
+                new Vector3(topRadius * 1.9f, 0.004f, topRadius * 1.9f), shape: PrimitiveType.Cylinder);
+            fill.GetComponent<MeshRenderer>().sharedMaterial = sand.ClumpMaterial;
+            // Handle (bail): an arch of short bars over the top.
+            const int bailBars = 7;
+            for (int i = 0; i < bailBars; i++)
+            {
+                float a = Mathf.PI * (i + 0.5f) / bailBars;
+                var bar = Box("BucketBail" + i, bucket.transform,
+                    new Vector3(Mathf.Cos(a) * topRadius, height + Mathf.Sin(a) * topRadius * 0.8f, 0f),
+                    new Vector3(0.006f, Mathf.PI * topRadius / bailBars * 1.1f, 0.006f), colour: new Color(0.75f, 0.75f, 0.78f));
+                bar.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(Mathf.Sin(a) * 0.8f, Mathf.Cos(a)) * Mathf.Rad2Deg);
+            }
+            // Where you grab it: the whole body.
+            var gripGo = new GameObject("BucketGrip");
+            gripGo.transform.SetParent(bucket.transform, false);
+            var grip = gripGo.AddComponent<BoxCollider>();
+            grip.center = new Vector3(0f, height * 0.5f, 0f);
+            grip.size = new Vector3(topRadius * 2f, height, topRadius * 2f);
+            var mouth = new GameObject("BucketMouth");
+            mouth.transform.SetParent(bucket.transform, false);
+            mouth.transform.localPosition = new Vector3(0f, height, 0f);
+
+            MakeHoldable(bucket);
+            var tool = bucket.AddComponent<BucketTool>();
+            tool.Sand = sand;
+            tool.Mouth = mouth.transform;
+            tool.RimRadiusMetres = topRadius;
+            tool.GripColliders = new Collider[] { grip };
+            tool.Hands = Object.FindFirstObjectByType<HandSculpt>();
+            // Beside the tray's left wall, standing level with the sand bed.
+            tool.DockPosition = new Vector3(-0.64f, 0f, -0.3f);
+            tool.DockEuler = Vector3.zero;
+            PlaceAtDock(tool, sand);
+            Debug.Log("[VRSetup] Added the sand bucket");
+            return tool;
+        }
+
+        // Pinch grab (Interaction SDK), moved freely, never thrown or scaled. HeldTool keeps it in the hand.
+        static void MakeHoldable(GameObject go)
+        {
+            QuickActionsAPI.AddGrabInteraction(go);
+            PinchOnlyNoSnapping(go);
+            var body = go.GetComponent<Rigidbody>();
+            if (body == null) body = go.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            var locked = new TransformerUtils.ConstrainedAxis
+            {
+                ConstrainAxis = true,
+                AxisRange = new TransformerUtils.FloatRange { Min = 1f, Max = 1f },
+            };
+            foreach (var grabbable in go.GetComponents<Grabbable>())
+            {
+                grabbable.InjectOptionalTargetTransform(go.transform);
+                grabbable.InjectOptionalThrowWhenUnselected(false);
+                var transformer = go.AddComponent<GrabFreeTransformer>();
+                transformer.InjectOptionalScaleConstraints(new TransformerUtils.ScaleConstraints
+                {
+                    ConstraintsAreRelative = false,
+                    XAxis = locked, YAxis = locked, ZAxis = locked,
+                });
+                grabbable.InjectOptionalOneGrabTransformer(transformer);
+                grabbable.InjectOptionalTwoGrabTransformer(transformer);
+                EditorUtility.SetDirty(transformer);
+                EditorUtility.SetDirty(grabbable);
+            }
+        }
+
+        // Placed at runtime beside the tray; start roughly there.
+        static void PlaceAtDock(HeldTool tool, SandPhysics sand)
+        {
+            if (sand.SandboxVRCamera == null || sand.SandboxVRCamera.Placement == null) return;
+            var tray = sand.SandboxVRCamera.Placement;
+            tool.transform.SetPositionAndRotation(tray.TransformPoint(tool.DockPosition), tray.rotation * Quaternion.Euler(tool.DockEuler));
+        }
+
+        // Material for carried and thrown sand, saved as an asset so its shader is kept in builds.
+        static Material SandMaterial(Color colour)
+        {
+            if (!AssetDatabase.IsValidFolder(VRMaterialsFolder))
+                AssetDatabase.CreateFolder("Assets/Sandbox/Materials", "VR");
+            string matPath = VRMaterialsFolder + "/SandClump.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(Shader.Find("Standard"));
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            // The tray's sand texture (also put on at runtime by SandPhysics); plain sand colour if it's missing.
+            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sandbox/Resources/SandLook/SandAlbedo.png");
+            mat.mainTexture = texture;
+            mat.mainTextureScale = new Vector2(1.5f, 0.75f);
+            mat.color = texture != null ? Color.white : colour;
+            mat.SetFloat("_Glossiness", 0.05f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
         static OVRHand AddTrackedHand(Transform rig, string anchorName, OVRHand.Hand handType)
         {
             var anchor = rig.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == anchorName);
@@ -573,9 +762,9 @@ namespace ARSandbox.EditorTools
         // Cube with a Standard material saved as an asset, so the scene keeps the reference. Existing material
         // assets are updated in place each run. Only boxes meant to be grabbed keep their collider.
         static GameObject Box(string name, Transform parent, Vector3 localPos, Vector3 localScale,
-            bool keepCollider = false, Color? colour = null)
+            bool keepCollider = false, Color? colour = null, PrimitiveType shape = PrimitiveType.Cube)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var go = GameObject.CreatePrimitive(shape);
             go.name = name;
             if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
             go.transform.SetParent(parent, false);

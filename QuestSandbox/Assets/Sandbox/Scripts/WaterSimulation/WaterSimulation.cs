@@ -22,6 +22,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace ARSandbox.WaterSimulation
 {
@@ -50,6 +51,18 @@ namespace ARSandbox.WaterSimulation
         private bool initialised;
 
         private const int MaxMetaballs = 2000;
+
+        // "Show particles" in VR: the droplets' physics spheres live in sandbox space (hundreds of units across,
+        // far from the room), so the headset never sees them. Draw a copy of each one on the tray instead.
+        // Multiplies the drawn sphere size (1 = the physics sphere's true size on the tray, which looked too small).
+        // Renamed from VRParticleScale so scenes saved with the old 1.0 pick up the new default.
+        public float VRParticleSize = 2.5f;
+        private SandboxVRCamera sandboxVRCamera;
+        private Mesh particleMesh;
+        private Material particleMaterial;
+        private float particleRadius;
+        private Matrix4x4[] particleMatrices;
+        private const int MaxInstancesPerDraw = 1023;
 
         void InitialiseSimulation()
         {
@@ -83,6 +96,7 @@ namespace ARSandbox.WaterSimulation
         void OnEnable()
         {
             InitialiseSimulation();
+            Sandbox.SetColliderNeeded(this, true);   // droplets and panel touches hit the sand collider
 
             HandInput.OnGesturesReady += OnGesturesReady;
             CalibrationManager.OnCalibration += OnCalibration;
@@ -97,6 +111,7 @@ namespace ARSandbox.WaterSimulation
 
         void OnDisable()
         {
+            Sandbox.SetColliderNeeded(this, false);
             HandInput.OnGesturesReady -= OnGesturesReady;
             CalibrationManager.OnCalibration -= OnCalibration;
             Sandbox.OnSandboxReady -= OnSandboxReady;
@@ -224,13 +239,15 @@ namespace ARSandbox.WaterSimulation
             float minY = sandboxDescriptor.MeshStart.y - 5;
             float maxX = sandboxDescriptor.MeshEnd.x + 5;
             float maxY = sandboxDescriptor.MeshEnd.y + 5;
+            // Droplets that slip through the sand (before the collider exists, or through a gap) fall forever.
+            float maxZ = sandboxDescriptor.MaxDepth * Sandbox.MESH_Z_SCALE + 25;
             int metaballCount = 0;
 
             for (int i = waterDroplets.Count - 1; i >= 0; i--)
             {
                 WaterDroplet droplet = waterDroplets[i];
                 Vector3 position = droplet.transform.position;
-                if (position.x < minX || position.y < minY || position.x > maxX || position.y > maxY)
+                if (position.x < minX || position.y < minY || position.x > maxX || position.y > maxY || position.z > maxZ)
                 {
                     Destroy(droplet.gameObject);
                     Destroy(droplet);
@@ -285,6 +302,82 @@ namespace ARSandbox.WaterSimulation
                         waterDroplets.Add(waterDroplet);
                     }
                 }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (showParticles && waterDroplets != null && waterDroplets.Count > 0) DrawParticlesInVR();
+        }
+
+        private void DrawParticlesInVR()
+        {
+            if (sandboxVRCamera == null)
+            {
+                sandboxVRCamera = FindFirstObjectByType<SandboxVRCamera>();
+                if (sandboxVRCamera == null) return;
+            }
+            Matrix4x4 sandboxToWorld;
+            if (!sandboxVRCamera.TryGetSandboxToWorld(out sandboxToWorld)) return;
+            if (!SetUpParticleDrawing()) return;
+
+            // Sandbox Z grows downwards; the tray mapping squashes height, so place each sphere so that it
+            // rests where the physics sphere touches the sand, and keep it round.
+            Vector3 up = sandboxToWorld.MultiplyVector(Vector3.back).normalized;
+            float worldRadius = sandboxToWorld.MultiplyVector(Vector3.right * particleRadius).magnitude * VRParticleSize;
+            Vector3 scale = Vector3.one * (worldRadius * 2);
+            Quaternion rotation = sandboxVRCamera.Placement.rotation;
+            Camera camera = sandboxVRCamera.Camera;
+
+            int count = 0;
+            foreach (WaterDroplet droplet in waterDroplets)
+            {
+                if (droplet == null) continue;
+                Vector3 bottom = droplet.transform.position + new Vector3(0, 0, particleRadius);
+                Vector3 centre = sandboxToWorld.MultiplyPoint3x4(bottom) + up * worldRadius;
+                particleMatrices[count++] = Matrix4x4.TRS(centre, rotation, scale);
+                if (count == MaxInstancesPerDraw)
+                {
+                    DrawParticleBatch(count, camera);
+                    count = 0;
+                }
+            }
+            if (count > 0) DrawParticleBatch(count, camera);
+        }
+
+        private bool SetUpParticleDrawing()
+        {
+            if (particleMesh != null && particleMaterial != null) return true;
+            if (WaterDroplet == null || WaterDroplet.WaterDropletPhysicsPrefab == null) return false;
+
+            MeshFilter meshFilter = WaterDroplet.WaterDropletPhysicsPrefab.GetComponent<MeshFilter>();
+            MeshRenderer meshRenderer = WaterDroplet.WaterDropletPhysicsPrefab.GetComponent<MeshRenderer>();
+            if (meshFilter == null || meshRenderer == null || meshFilter.sharedMesh == null || meshRenderer.sharedMaterial == null) return false;
+
+            particleMesh = meshFilter.sharedMesh;
+            particleMaterial = meshRenderer.sharedMaterial;
+            if (SystemInfo.supportsInstancing && !particleMaterial.enableInstancing)
+            {
+                particleMaterial = new Material(particleMaterial);
+                particleMaterial.enableInstancing = true;
+            }
+            // Sphere mesh is 1 unit across, scaled by the prefab.
+            particleRadius = WaterDroplet.WaterDropletPhysicsPrefab.transform.localScale.x * 0.5f;
+            particleMatrices = new Matrix4x4[MaxInstancesPerDraw];
+            return true;
+        }
+
+        private void DrawParticleBatch(int count, Camera camera)
+        {
+            if (SystemInfo.supportsInstancing)
+            {
+                Graphics.DrawMeshInstanced(particleMesh, 0, particleMaterial, particleMatrices, count, null,
+                                           ShadowCastingMode.Off, false, 0, camera);
+            }
+            else
+            {
+                for (int i = 0; i < count; i++)
+                    Graphics.DrawMesh(particleMesh, particleMatrices[i], particleMaterial, 0, camera, 0, null, false, false);
             }
         }
 

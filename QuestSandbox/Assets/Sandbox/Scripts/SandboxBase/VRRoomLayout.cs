@@ -32,6 +32,7 @@ namespace ARSandbox
             "SettingsPanelCornerTL", "SettingsPanelCornerTR", "SettingsPanelCornerBL", "SettingsPanelCornerBR",
         };
         public const string EnvironmentLockName = "EnvironmentLockCanvas";
+        public const string SandToggleName = "SandToggleCanvas";
         // Size of the lock button's canvas in metres (at panel scale 1).
         // Grab hit areas, as multiples of the handle's drawn size (x, y, depth), so they're easy to hit by hand
         // or ray without changing the shapes. Corners stay small enough not to cover the panel's buttons much.
@@ -153,13 +154,33 @@ namespace ARSandbox
                 corner.localScale = new Vector3(0.12f, 0.12f, 0.03f);
                 SetHitArea(corner, CornerHitScale);
             }
-            // Lock button to the right of the bar.
+            // Lock button to the right of the bar, sand button to the left.
             Transform lockCanvas = anchor.Find(EnvironmentLockName);
             if (lockCanvas != null)
             {
                 lockCanvas.localPosition = centre + new Vector3(barWidth / 2f + 0.06f + EnvironmentLockSizeMetres.x / 2f, barY, -0.005f);
                 lockCanvas.localRotation = Quaternion.identity;
             }
+            Transform sandCanvas = anchor.Find(SandToggleName);
+            if (sandCanvas == null && lockCanvas != null && Application.isPlaying) sandCanvas = MakeSandToggle(anchor, lockCanvas);
+            if (sandCanvas != null)
+            {
+                sandCanvas.localPosition = centre + new Vector3(-(barWidth / 2f + 0.06f + EnvironmentLockSizeMetres.x / 2f), barY, -0.005f);
+                sandCanvas.localRotation = Quaternion.identity;
+                sandCanvas.localScale = lockCanvas != null ? lockCanvas.localScale : sandCanvas.localScale;
+            }
+        }
+
+        // The "Show sand" button: a copy of the lock button with its own behaviour.
+        private static Transform MakeSandToggle(Transform anchor, Transform lockCanvas)
+        {
+            GameObject copy = Instantiate(lockCanvas.gameObject, anchor, false);
+            copy.name = SandToggleName;
+            var lockButton = copy.GetComponent<EnvironmentLockButton>();
+            if (lockButton != null) DestroyImmediate(lockButton);
+            copy.AddComponent<SandToggleButton>();
+            copy.SetActive(true);
+            return copy.transform;
         }
 
         // Replaces the tray's square boxes with one rounded mesh (the boxes keep their colliders for grabbing).
