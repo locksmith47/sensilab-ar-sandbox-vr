@@ -561,21 +561,31 @@ namespace ARSandbox.EditorTools
             if (property != null) property.boolValue = value;
         }
 
-        // A spade (handle, shaft, blade) that a pinch picks up and moves freely, never thrown. SpadeTool digs with
-        // the blade while it's held. Its local +Y is up the handle; the blade's face points along local +Z.
+        // A trough-shaped spade (handle, neck, trough open at the tip) that a pinch picks up; SpadeTool snaps it
+        // into the hand and digs with the trough while it's held. Its local +Y is up the handle; the trough's
+        // floor is "SpadeBlade" and its open side faces local +Z.
         static SpadeTool AddSpade(SandPhysics sand)
         {
             var spade = new GameObject("Spade");
             var wood = new Color(0.55f, 0.38f, 0.22f);
             var metal = new Color(0.62f, 0.64f, 0.68f);
             // Cylinders are 2 units tall: a y scale of h/2 makes them h long.
-            var grip = Box("SpadeGrip", spade.transform, new Vector3(0f, 0.21f, 0f), new Vector3(0.028f, 0.05f, 0.028f),
+            // Handle (held in the fist, 12 cm) and a short neck down to the trough.
+            var grip = Box("SpadeGrip", spade.transform, new Vector3(0f, 0.12f, 0f), new Vector3(0.032f, 0.06f, 0.032f),
                 keepCollider: true, colour: wood, shape: PrimitiveType.Cylinder);
-            grip.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-            var shaft = Box("SpadeShaft", spade.transform, new Vector3(0f, 0.075f, 0f), new Vector3(0.022f, 0.135f, 0.022f),
+            var shaft = Box("SpadeShaft", spade.transform, new Vector3(0f, 0.035f, 0f), new Vector3(0.02f, 0.025f, 0.02f),
                 keepCollider: true, colour: wood, shape: PrimitiveType.Cylinder);
-            var blade = Box("SpadeBlade", spade.transform, new Vector3(0f, -0.13f, 0f), new Vector3(0.13f, 0.15f, 0.008f),
+            // Trough: a 13 x 17 cm floor with 5 cm walls on both sides and the back, open at the tip.
+            const float troughWidth = 0.13f, troughLength = 0.17f, wallHeight = 0.05f, wall = 0.006f;
+            const float troughY = 0.01f - troughLength * 0.5f;
+            var blade = Box("SpadeBlade", spade.transform, new Vector3(0f, troughY, 0f), new Vector3(troughWidth, troughLength, wall),
                 colour: metal);
+            Box("SpadeTroughSideL", spade.transform, new Vector3(-troughWidth * 0.5f, troughY, wallHeight * 0.5f),
+                new Vector3(wall, troughLength, wallHeight), colour: metal);
+            Box("SpadeTroughSideR", spade.transform, new Vector3(troughWidth * 0.5f, troughY, wallHeight * 0.5f),
+                new Vector3(wall, troughLength, wallHeight), colour: metal);
+            Box("SpadeTroughBack", spade.transform, new Vector3(0f, troughY + troughLength * 0.5f, wallHeight * 0.5f),
+                new Vector3(troughWidth + wall, wall, wallHeight), colour: metal);
 
             QuickActionsAPI.AddGrabInteraction(spade);
             PinchOnlyNoSnapping(spade);
@@ -608,6 +618,8 @@ namespace ARSandbox.EditorTools
             tool.Sand = sand;
             tool.Blade = blade.transform;
             tool.GripColliders = new[] { grip.GetComponent<Collider>(), shaft.GetComponent<Collider>() };
+            tool.GripLocalPosition = grip.transform.localPosition;
+            tool.Hands = Object.FindFirstObjectByType<HandSculpt>();
             // Placed at runtime beside the tray; start roughly there.
             if (sand.SandboxVRCamera != null && sand.SandboxVRCamera.Placement != null)
             {

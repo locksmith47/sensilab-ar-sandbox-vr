@@ -54,8 +54,9 @@ namespace ARSandbox.WaterSimulation
 
         // "Show particles" in VR: the droplets' physics spheres live in sandbox space (hundreds of units across,
         // far from the room), so the headset never sees them. Draw a copy of each one on the tray instead.
-        // Multiplies the drawn sphere size (1 = the physics sphere's true size on the tray).
-        public float VRParticleScale = 1.0f;
+        // Multiplies the drawn sphere size (1 = the physics sphere's true size on the tray, which looked too small).
+        // Renamed from VRParticleScale so scenes saved with the old 1.0 pick up the new default.
+        public float VRParticleSize = 2.5f;
         private SandboxVRCamera sandboxVRCamera;
         private Mesh particleMesh;
         private Material particleMaterial;
@@ -321,7 +322,7 @@ namespace ARSandbox.WaterSimulation
             // Sandbox Z grows downwards; the tray mapping squashes height, so place each sphere so that it
             // rests where the physics sphere touches the sand, and keep it round.
             Vector3 up = sandboxToWorld.MultiplyVector(Vector3.back).normalized;
-            float worldRadius = sandboxToWorld.MultiplyVector(Vector3.right * particleRadius).magnitude * VRParticleScale;
+            float worldRadius = sandboxToWorld.MultiplyVector(Vector3.right * particleRadius).magnitude * VRParticleSize;
             Vector3 scale = Vector3.one * (worldRadius * 2);
             Quaternion rotation = sandboxVRCamera.Placement.rotation;
             Camera camera = sandboxVRCamera.Camera;

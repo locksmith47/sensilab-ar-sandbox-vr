@@ -53,6 +53,9 @@ namespace ARSandbox
         public float PinchThreshold = 0.8f;
 
         [Header("Hands in the sand")]
+        // Whole hand: every finger joint, the gaps between them and the palm push sand. Off: only the fingertips
+        // and the palm centre (the first version). Also switchable in Sandbox Settings, and saved.
+        public bool WholeHand = true;
         public float FingerRadiusMetres = 0.011f;
         public float PalmRadiusMetres = 0.035f;
         // How fast a hand can sink into the sand.
@@ -65,6 +68,9 @@ namespace ARSandbox
         public float PourSeconds = 0.5f;
         // A hand moving faster than this throws what it holds.
         public float ThrowSpeed = 1.6f;
+        // Where carried sand sits, from the wrist (0) to the middle finger's middle joint (1). 0.75 is just past the
+        // knuckles, in the cup of the fingers.
+        [Range(0, 1)] public float CarryAlongHand = 0.75f;
         // If carried sand pours when the palm faces up, the palm direction is the wrong way round: tick this.
         public bool InvertPalmNormal = false;
 
@@ -103,10 +109,43 @@ namespace ARSandbox
             { OVRSkeleton.BoneId.XRHand_MiddleTip, OVRSkeleton.BoneId.Hand_MiddleTip },
             { OVRSkeleton.BoneId.XRHand_RingTip, OVRSkeleton.BoneId.Hand_RingTip },
             { OVRSkeleton.BoneId.XRHand_LittleTip, OVRSkeleton.BoneId.Hand_PinkyTip },
+            { OVRSkeleton.BoneId.XRHand_ThumbProximal, OVRSkeleton.BoneId.Hand_Thumb2 },
+            { OVRSkeleton.BoneId.XRHand_ThumbDistal, OVRSkeleton.BoneId.Hand_Thumb3 },
+            { OVRSkeleton.BoneId.XRHand_IndexIntermediate, OVRSkeleton.BoneId.Hand_Index2 },
+            { OVRSkeleton.BoneId.XRHand_IndexDistal, OVRSkeleton.BoneId.Hand_Index3 },
+            { OVRSkeleton.BoneId.XRHand_MiddleIntermediate, OVRSkeleton.BoneId.Hand_Middle2 },
+            { OVRSkeleton.BoneId.XRHand_MiddleDistal, OVRSkeleton.BoneId.Hand_Middle3 },
+            { OVRSkeleton.BoneId.XRHand_RingProximal, OVRSkeleton.BoneId.Hand_Ring1 },
+            { OVRSkeleton.BoneId.XRHand_RingIntermediate, OVRSkeleton.BoneId.Hand_Ring2 },
+            { OVRSkeleton.BoneId.XRHand_RingDistal, OVRSkeleton.BoneId.Hand_Ring3 },
+            { OVRSkeleton.BoneId.XRHand_LittleIntermediate, OVRSkeleton.BoneId.Hand_Pinky2 },
+            { OVRSkeleton.BoneId.XRHand_LittleDistal, OVRSkeleton.BoneId.Hand_Pinky3 },
         };
         private const int Wrist = 0, IndexProximal = 1, MiddleProximal = 2, LittleProximal = 3, ThumbTip = 4, IndexTip = 5;
-        private const int FirstTip = 4, LastTip = 8;
-        private readonly Transform[] bones = new Transform[9];
+        private const int FirstTip = 4, LastTip = 8, MiddleIntermediate = 13;
+        // Each finger from its first knuckle in the hand to its tip (indices into bones).
+        private static readonly int[][] FingerChains =
+        {
+            new[] { 9, 10, 4 },          // thumb
+            new[] { 1, 11, 12, 5 },      // index
+            new[] { 2, 13, 14, 6 },      // middle
+            new[] { 15, 16, 17, 7 },     // ring
+            new[] { 3, 18, 19, 8 },      // little
+        };
+        private readonly Transform[] bones = new Transform[20];
+        private const string WholeHandKey = "Hands/WholeHand";
+
+        private void Awake()
+        {
+            WholeHand = PlayerPrefs.GetInt(WholeHandKey, WholeHand ? 1 : 0) == 1;
+        }
+
+        public void SetWholeHand(bool on)
+        {
+            WholeHand = on;
+            PlayerPrefs.SetInt(WholeHandKey, on ? 1 : 0);
+            PlayerPrefs.Save();
+        }
 
         private void Start()
         {
@@ -153,20 +192,18 @@ namespace ARSandbox
                 return;
             }
 
-            // Palm centre and the direction the palm faces, from the wrist and the knuckles. For a right hand,
-            // (index knuckle - wrist) x (little knuckle - wrist) points out of the back of the hand.
             Vector3 wrist = bones[Wrist].position;
             Vector3 palm = Vector3.Lerp(wrist, bones[MiddleProximal].position, 0.55f);
-            Vector3 palmNormal = Vector3.Cross(bones[IndexProximal].position - wrist, bones[LittleProximal].position - wrist).normalized;
-            if (!isLeft) palmNormal = -palmNormal;
-            if (InvertPalmNormal) palmNormal = -palmNormal;
+            Vector3 palmNormal = PalmNormal(isLeft);
             float palmUp = Vector3.Dot(palmNormal, Sand.Up);
-            state.LastPalm = palm;
+            // Carried sand sits in the cup of the fingers, not on the heel of the hand.
+            Vector3 carry = Vector3.Lerp(wrist, bones[MiddleIntermediate].position, CarryAlongHand);
+            state.LastPalm = carry;
 
-            // Carried sand: follows the palm, pours when tipped, flies when thrown. Runs even while grabbing.
+            // Carried sand: follows the hand, pours when tipped, flies when thrown. Runs even while grabbing.
             state.Load.CapacityUnits = HandCapacityLitres * Sand.UnitsPerLitre;
-            state.Load.Track(palm);
-            state.Load.Update(Sand, palm + palmNormal * 0.01f, palmNormal, PourPalmUp, PourSeconds, ThrowSpeed, 0.09f);
+            state.Load.Track(carry);
+            state.Load.Update(Sand, carry + palmNormal * 0.01f, palmNormal, PourPalmUp, PourSeconds, ThrowSpeed, 0.08f);
 
             bool pinching = hand.GetFingerIsPinching(OVRHand.HandFinger.Index)
                             && hand.GetFingerPinchStrength(OVRHand.HandFinger.Index) >= PinchThreshold;
@@ -184,7 +221,7 @@ namespace ARSandbox
             if (pinching && !state.WasPinching) state.PinchIsGrab = !inside || (Spade != null && Spade.IsNearGrip(point, 0.06f));
             if (!pinching && state.WasPinching && state.PinchIsGrab) state.IgnoreUntil = Time.time + GrabCooldownSeconds;
             state.WasPinching = pinching;
-            bool holdingSpade = Spade != null && Spade.IsHeld && Spade.IsNearGrip(point, 0.12f);
+            bool holdingSpade = Spade != null && Spade.IsHeld && Spade.HeldByLeft == isLeft;
             if ((pinching && state.PinchIsGrab) || holdingSpade || Time.time < state.IgnoreUntil || trayMoving)
             {
                 if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": paused (grabbing or tray moving)");
@@ -214,17 +251,69 @@ namespace ARSandbox
             float maxStep = DigSpeedMetresPerSecond * Time.deltaTime;
             Vector3 move = Vector3.ProjectOnPlane(state.Load.Velocity, Sand.Up);
             Vector3 moveDir = move.magnitude > 0.05f ? move.normalized : Vector3.zero;
-            Dig(state, palm, PalmRadiusMetres, maxStep, collect, moveDir);
-            for (int b = FirstTip; b <= LastTip; b++)
-                Dig(state, bones[b].position, FingerRadiusMetres, maxStep, collect, moveDir);
+            bool changed = Dig(state, palm, PalmRadiusMetres, maxStep, collect, moveDir);
+            if (WholeHand)
+            {
+                // The rest of the palm, towards the index and little knuckles and the base of the thumb.
+                changed |= Dig(state, Vector3.Lerp(wrist, bones[IndexProximal].position, 0.7f), PalmRadiusMetres * 0.7f, maxStep, collect, moveDir);
+                changed |= Dig(state, Vector3.Lerp(wrist, bones[LittleProximal].position, 0.7f), PalmRadiusMetres * 0.7f, maxStep, collect, moveDir);
+                changed |= Dig(state, Vector3.Lerp(wrist, bones[9].position, 0.6f), PalmRadiusMetres * 0.6f, maxStep, collect, moveDir);
+                // Every joint of every finger, and halfway along each bone, so the whole finger pushes.
+                foreach (int[] chain in FingerChains)
+                {
+                    for (int i = 0; i < chain.Length; i++)
+                    {
+                        Vector3 joint = bones[chain[i]].position;
+                        changed |= Dig(state, joint, FingerRadiusMetres, maxStep, collect, moveDir);
+                        if (i + 1 < chain.Length)
+                            changed |= Dig(state, (joint + bones[chain[i + 1]].position) * 0.5f, FingerRadiusMetres, maxStep, collect, moveDir);
+                    }
+                }
+            }
+            else
+            {
+                for (int b = FirstTip; b <= LastTip; b++)
+                    changed |= Dig(state, bones[b].position, FingerRadiusMetres, maxStep, collect, moveDir);
+            }
+            // One slide-down pass for the whole hand, rather than one per contact point.
+            if (changed) Sand.RelaxAround(palm, 0.14f);
         }
 
-        private void Dig(HandState state, Vector3 at, float radius, float maxStep, bool collect, Vector3 moveDir)
+        private bool Dig(HandState state, Vector3 at, float radius, float maxStep, bool collect, Vector3 moveDir)
         {
-            float removed = Sand.CarveAt(at, radius, maxStep);
-            if (removed <= 0) return;
+            float removed = Sand.CarveAt(at, radius, maxStep, relax: false);
+            if (removed <= 0) return false;
             if (collect) removed = state.Load.Add(removed);
-            Sand.PushAside(at, radius, removed, moveDir);
+            Sand.PushAside(at, radius, removed, moveDir, relax: false);
+            return true;
+        }
+
+        // The direction the palm faces, from the wrist and the knuckles (bones must be found first). For a right
+        // hand, (index knuckle - wrist) x (little knuckle - wrist) points out of the back of the hand.
+        private Vector3 PalmNormal(bool isLeft)
+        {
+            Vector3 wrist = bones[Wrist].position;
+            Vector3 n = Vector3.Cross(bones[IndexProximal].position - wrist, bones[LittleProximal].position - wrist).normalized;
+            if (!isLeft) n = -n;
+            if (InvertPalmNormal) n = -n;
+            return n;
+        }
+
+        // Where a tracked hand is, for holding things (the spade). pinch: between thumb and index tips. fist: the
+        // middle of a closed fist (on the palm side of the knuckles). thumbSide: across the hand, little finger
+        // to index knuckle. False if the hand isn't tracked.
+        public bool TryGetHandFrame(bool left, out Vector3 pinch, out Vector3 fist, out Vector3 palmNormal, out Vector3 thumbSide)
+        {
+            pinch = fist = palmNormal = thumbSide = Vector3.zero;
+            OVRHand hand = left ? LeftHand : RightHand;
+            OVRSkeleton skeleton = left ? LeftSkeleton : RightSkeleton;
+            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid || !FindBones(skeleton)) return false;
+            Vector3 wrist = bones[Wrist].position;
+            palmNormal = PalmNormal(left);
+            pinch = (bones[IndexTip].position + bones[ThumbTip].position) * 0.5f;
+            fist = Vector3.Lerp(wrist, bones[MiddleProximal].position, 0.9f);
+            thumbSide = (bones[IndexProximal].position - bones[LittleProximal].position).normalized;
+            return true;
         }
 
         private bool FindBones(OVRSkeleton skeleton)

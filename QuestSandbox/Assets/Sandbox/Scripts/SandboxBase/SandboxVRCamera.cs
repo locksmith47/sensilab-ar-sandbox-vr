@@ -48,9 +48,8 @@ namespace ARSandbox
 
         // ------ Sand look ------
         // The terrain is drawn as lit sand, with the map (contours and colours, or a simulation's view) over it.
-        // Off: plain sand. Simulations (water, fire, geology...) still draw their view over the sand, since
-        // turning them invisible isn't what the switch is for.
-        public bool ShowMapOverlay = true;
+        // Off: the map alone, as before the sand look. Set from the "Show sand" switch in Sandbox Settings.
+        public bool ShowSand = true;
         // How opaque the map is over the sand (1 = the map alone, as before).
         [Range(0f, 1f)] public float MapOverlayOpacity = DefaultMapOverlayOpacity;
         // How much the terrain's lighting darkens the map, so its slopes read in 3D (0 = flat, as before).
@@ -63,7 +62,7 @@ namespace ARSandbox
         public const float DefaultMapOverlayOpacity = 0.9f;
         private const string SandShaderPath = "SandLook/SandSurface";
         private const string SandTexturePath = "SandLook/SandAlbedo";
-        private const string ShowMapKey = "SandLook/ShowMapOverlay";
+        private const string ShowSandKey = "SandLook/ShowSand";
         private const string OpacityKey = "SandLook/MapOverlayOpacity";
         private const int SandOnlyPass = 0, OverlayShadePass = 1, SandBlendPass = 2;
 
@@ -85,15 +84,15 @@ namespace ARSandbox
             vrCamera.AddCommandBuffer(CameraEvent.AfterForwardOpaque, drawSandboxBuffer);
             propertyBlock = new MaterialPropertyBlock();
             sandBlock = new MaterialPropertyBlock();
-            ShowMapOverlay = PlayerPrefs.GetInt(ShowMapKey, ShowMapOverlay ? 1 : 0) == 1;
+            ShowSand = PlayerPrefs.GetInt(ShowSandKey, ShowSand ? 1 : 0) == 1;
             MapOverlayOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat(OpacityKey, MapOverlayOpacity));
             AddSandLookSettingsTab();
         }
 
-        public void SetShowMapOverlay(bool show)
+        public void SetShowSand(bool show)
         {
-            ShowMapOverlay = show;
-            PlayerPrefs.SetInt(ShowMapKey, show ? 1 : 0);
+            ShowSand = show;
+            PlayerPrefs.SetInt(ShowSandKey, show ? 1 : 0);
             PlayerPrefs.Save();
         }
 
@@ -104,7 +103,7 @@ namespace ARSandbox
             PlayerPrefs.Save();
         }
 
-        // The "Sand" tab in the sandbox settings menu (built at runtime, so the scene needn't change).
+        // The sand rows on Sandbox Settings' General page (built at runtime, so the scene needn't change).
         private void AddSandLookSettingsTab()
         {
             var settings = FindFirstObjectByType<UI_SandboxSettings>(FindObjectsInactive.Include);
@@ -135,9 +134,11 @@ namespace ARSandbox
             Sandbox.GetSandboxProceduralMaterials(out material, out totalVerts);
 
             Matrix4x4 object2World = Placement.localToWorldMatrix * SandboxToPlacement();
-            bool sand = EnsureSandMaterial() && Sandbox.ProceduralVertexBuffer != null;
-            // Simulations always show; only the plain contour map can be switched off.
-            bool drawMap = !sand || ShowMapOverlay || Sandbox.UsingCustomShader;
+            bool sand = ShowSand && EnsureSandMaterial() && Sandbox.ProceduralVertexBuffer != null;
+            // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
+            // half visible, since hiding them isn't what the slider is for.
+            float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(MapOverlayOpacity, 0.5f) : MapOverlayOpacity;
+            bool drawMap = !sand || mapOpacity > 0f;
 
             if (drawMap)
             {
@@ -146,7 +147,7 @@ namespace ARSandbox
             }
             if (!sand) return;
 
-            SetSandProperties(object2World, drawMap ? 1f - MapOverlayOpacity : 1f);
+            SetSandProperties(object2World, drawMap ? 1f - mapOpacity : 1f);
             if (!drawMap)
             {
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandOnlyPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
@@ -154,7 +155,7 @@ namespace ARSandbox
             }
             if (MapOverlayShading > 0f)
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, OverlayShadePass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
-            if (MapOverlayOpacity < 1f)
+            if (mapOpacity < 1f)
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandBlendPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
         }
 

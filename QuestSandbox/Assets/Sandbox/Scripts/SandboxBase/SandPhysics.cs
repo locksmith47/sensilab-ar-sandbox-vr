@@ -20,6 +20,10 @@ namespace ARSandbox
         // Material for carried and flying sand. Saved as an asset by VRSetup so its shader is in builds.
         public Material ClumpMaterial;
         public Color SandColour = new Color(0.86f, 0.74f, 0.52f);
+        // Carried and flying sand use the tray's sand texture (Resources/SandLook/SandAlbedo), repeated this many
+        // times around each lump.
+        public Vector2 ClumpTextureTiling = new Vector2(1.5f, 0.75f);
+        private bool clumpMaterialReady;
 
         [Header("Sand")]
         // Steepest slope sand holds; steeper sand slides down after being dug, dropped or pushed.
@@ -246,11 +250,7 @@ namespace ARSandbox
         {
             if (pool.Count > 0) return pool.Pop();
             if (visualRoot == null) visualRoot = new GameObject("Flying Sand").transform;
-            if (ClumpMaterial == null)
-            {
-                ClumpMaterial = new Material(Shader.Find("Standard"));
-                ClumpMaterial.color = SandColour;
-            }
+            PrepareClumpMaterial();
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = "Sand";
             Destroy(go.GetComponent<Collider>());
@@ -261,6 +261,28 @@ namespace ARSandbox
             go.transform.SetParent(visualRoot, false);
             go.SetActive(false);
             return go.transform;
+        }
+
+        // A copy of ClumpMaterial (so the saved asset isn't changed in the editor) with the sand texture on it.
+        private void PrepareClumpMaterial()
+        {
+            if (clumpMaterialReady) return;
+            clumpMaterialReady = true;
+            ClumpMaterial = ClumpMaterial != null ? new Material(ClumpMaterial) : new Material(Shader.Find("Standard"));
+            ClumpMaterial.name = "Sand Clump (textured)";
+            var texture = Resources.Load<Texture2D>("SandLook/SandAlbedo");
+            if (texture != null)
+            {
+                ClumpMaterial.mainTexture = texture;
+                ClumpMaterial.mainTextureScale = ClumpTextureTiling;
+                // The texture is already sand coloured; match the tray's sand tint.
+                ClumpMaterial.color = SandboxVRCamera != null ? SandboxVRCamera.SandTint : Color.white;
+            }
+            else
+            {
+                ClumpMaterial.color = SandColour;
+            }
+            if (ClumpMaterial.HasProperty("_Glossiness")) ClumpMaterial.SetFloat("_Glossiness", 0.05f);
         }
 
         public void ReturnVisual(Transform visual)

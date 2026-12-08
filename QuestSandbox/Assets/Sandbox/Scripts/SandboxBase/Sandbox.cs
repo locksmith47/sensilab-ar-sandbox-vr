@@ -24,6 +24,7 @@ using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.Rendering;
 using Unity.Collections;
+using Unity.Jobs;
 
 namespace ARSandbox
 {
@@ -128,6 +129,16 @@ namespace ARSandbox
         private const float ColliderMeshInterval = COLL_MESH_DELAY / 30f;
         private bool colliderMeshDirty = false;
         private float lastColliderRequestTime = float.NegativeInfinity;
+        // PhysX cooks the collider mesh on a worker thread (Physics.BakeMesh), so the main thread doesn't hitch
+        // each time the collider is rebuilt while the sand is being dug.
+        private struct BakeColliderJob : IJob
+        {
+            public int MeshId;
+            public MeshColliderCookingOptions Options;
+            public void Execute() { Physics.BakeMesh(MeshId, false, Options); }
+        }
+        private JobHandle colliderBakeHandle;
+        private bool colliderBakePending = false;
         // Async readback of the collider mesh, so the CPU never waits on the GPU.
         private bool collMeshReadbackPending = false;
         private int collMeshBufferGeneration = 0;
@@ -165,6 +176,7 @@ namespace ARSandbox
             if (initialCalibrationComplete)
             {
                 LoadData();
+                FinishColliderBake();
                 RequestColliderMeshIfDue();
 
                 if (SandboxInput.GetKeyDown("="))
@@ -591,20 +603,44 @@ namespace ARSandbox
                 if (isVertices) vertsDone = true; else trisDone = true;
                 if (!trisDone || !vertsDone) return;
 
-                collMeshReadbackPending = false;
-                if (failed) return;
+                if (failed)
+                {
+                    collMeshReadbackPending = false;
+                    return;
+                }
 
                 colliderMesh.vertices = collMeshVertices;
                 colliderMesh.triangles = collMeshTris;
-                // Re-assign through null so PhysX re-cooks the changed mesh.
-                meshCollider.sharedMesh = null;
-                meshCollider.sharedMesh = colliderMesh;
+                // Cook it off the main thread; FinishColliderBake hands it to the collider. Stays "pending" until
+                // then, so the mesh isn't changed while it cooks.
+                colliderBakeHandle = new BakeColliderJob
+                {
+                    MeshId = colliderMesh.GetInstanceID(),
+                    Options = meshCollider.cookingOptions,
+                }.Schedule();
+                colliderBakePending = true;
             };
             AsyncGPUReadback.Request(collMeshVertices_Buffer, request => onDone(request, true));
             AsyncGPUReadback.Request(collMeshTris_Buffer, request => onDone(request, false));
         }
+        private void FinishColliderBake()
+        {
+            if (!colliderBakePending || !colliderBakeHandle.IsCompleted) return;
+            colliderBakeHandle.Complete();
+            colliderBakePending = false;
+            collMeshReadbackPending = false;
+            // Re-assign through null so the collider picks up the changed mesh; the cooked data from the
+            // job is reused because the cooking options match.
+            meshCollider.sharedMesh = null;
+            meshCollider.sharedMesh = colliderMesh;
+        }
         private void ReleaseBuffers()
         {
+            if (colliderBakePending)
+            {
+                colliderBakeHandle.Complete();
+                colliderBakePending = false;
+            }
             collMeshBufferGeneration++;
             collMeshReadbackPending = false;
             colliderMeshDirty = false;
@@ -678,6 +714,14 @@ namespace ARSandbox
             int totalDataPoints = calibrationDescriptor.TotalDataPoints;
 
             int width = depthFrameSize.x;
+            // The VR height map always fills the whole frame, so the frame is the texture: upload it as is
+            // instead of repacking 262k samples into bytes on the CPU every time the sand changes.
+            if (dataStartX == 0 && y == 0 && dataEndX == width && totalDataPoints == depthDataBuffer.Length)
+            {
+                rawDepthsTex.SetPixelData(depthDataBuffer, 0);
+                rawDepthsTex.Apply(false);
+                return;
+            }
             for (int i = 0; i < totalDataPoints; i++)
             {
                 int index = y * width + x;
