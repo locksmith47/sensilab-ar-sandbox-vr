@@ -73,19 +73,10 @@ namespace ARSandbox
             this.Action_CancelInput = Action_CancelInput;
 
             UI_InputTitle.text = inputTitleString;
-            UI_InputField.text = inputFieldString;
-
-            UI_InputField.caretPosition = inputFieldString.Length;
-            UI_InputField.selectionFocusPosition = 0;
-
-            UI_InputField.ActivateInputField();
-            UI_InputField.Select();
-
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.SetInitialText(inputFieldString, true);
         }
         private void CloseNumpad()
         {
-            UI_InputField.DeactivateInputField();
         }
         private char InputValidation(string input, int charIndex, char addedChar)
         {
@@ -129,20 +120,12 @@ namespace ARSandbox
         
         private void Action_Keypressed(string character)
         {
-            // Deals with an edge case where the negative wouldn't be eliminated.
-            if (UI_InputField.selectionAnchorPosition != UI_InputField.selectionFocusPosition)
-            {
-                UI_InputField.ProcessEvent(Event.KeyboardEvent("backspace"));
-            }
-
-            UI_InputField.ProcessEvent(Event.KeyboardEvent(character));
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.InsertText(character);
         }
 
         public void UI_Backspace()
         {
-            UI_InputField.ProcessEvent(Event.KeyboardEvent("backspace"));
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.DeleteLastCharacter();
         }
 
         public void UI_Negative()
@@ -151,17 +134,22 @@ namespace ARSandbox
 
             if (negativeEnabled)
             {
-                UI_InputField.text = UI_InputField.text.Substring(1);
+                UI_InputField.SetTextDirect(UI_InputField.text.Substring(1));
             }
             else {
-                UI_InputField.text = "-" + UI_InputField.text;
+                UI_InputField.SetTextDirect("-" + UI_InputField.text);
             }
-            UI_InputField.ForceLabelUpdate();
         }
 
         public void UI_Accept()
         {
-            Action_AcceptInput(int.Parse(UI_InputField.text));
+            int value;
+            if (!int.TryParse(UI_InputField.text, out value))
+            {
+                UI_Cancel();
+                return;
+            }
+            Action_AcceptInput(value);
             CloseNumpad();
         }
 

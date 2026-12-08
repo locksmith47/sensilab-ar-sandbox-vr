@@ -97,18 +97,11 @@ namespace ARSandbox
             this.KeyboardMode = keyboardMode;
 
             UI_InputTitle.text = inputTitleString;
-            UI_InputField.text = inputFieldString;
             UI_InputField.characterLimit = characterLimit;
+            // Starting text is selected, so the first key replaces it (as on desktop).
+            UI_InputField.SetInitialText(inputFieldString, true);
 
-            keyboardCaseUpper = false;
-
-            UI_InputField.caretPosition = inputFieldString.Length;
-            UI_InputField.selectionFocusPosition = 0;
-
-            UI_InputField.ActivateInputField();
-            UI_InputField.Select();
-
-            UI_InputField.ForceLabelUpdate();
+            if (keyboardCaseUpper) ToggleCaps();
 
             if (KeyboardMode == KeyboardType.Normal)
             {
@@ -199,12 +192,10 @@ namespace ARSandbox
         }
         private void CloseKeyboard()
         {
-            UI_InputField.DeactivateInputField();
         }
         private bool ValidateFinalString()
         {
-            finalString = UI_InputField.text;
-            finalString.Trim();
+            finalString = UI_InputField.text.Trim();
 
             return finalString.Length > 0;
         }
@@ -274,41 +265,26 @@ namespace ARSandbox
 
         private void Action_Keypressed(string character)
         {
-            UI_InputField.ProcessEvent(Event.KeyboardEvent(character));
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.InsertText(character);
 
             if (keyboardCaseUpper) ToggleCaps();
         }
         private void Action_MonashEduInput(string unused)
         {
-            char[] charList = MONASH_EDU.ToCharArray();
-            foreach (char c in charList)
-            {
-                UI_InputField.ProcessEvent(Event.KeyboardEvent(c.ToString()));
-            }
-            
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.InsertText(MONASH_EDU.Replace("\n", ""));
         }
         private void Action_GmailComInput(string unused)
         {
-            char[] charList = GMAIL_COM.ToCharArray();
-            foreach (char c in charList)
-            {
-                UI_InputField.ProcessEvent(Event.KeyboardEvent(c.ToString()));
-            }
-
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.InsertText(GMAIL_COM.Replace("\n", ""));
         }
         public void UI_Backspace()
         {
-            UI_InputField.ProcessEvent(Event.KeyboardEvent("backspace"));
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.DeleteLastCharacter();
         }
 
         public void UI_Space()
         {
-            UI_InputField.ProcessEvent(Event.KeyboardEvent("space"));
-            UI_InputField.ForceLabelUpdate();
+            UI_InputField.InsertText(" ");
         }
 
         public void UI_Shift()

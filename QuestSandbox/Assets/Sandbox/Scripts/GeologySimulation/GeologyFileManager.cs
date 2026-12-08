@@ -22,29 +22,31 @@
 using System;
 using System.IO;
 using System.Runtime.Serialization.Formatters.Binary;
-using System.Collections;
+using System.Text;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace ARSandbox.GeologySimulation
 {
+    // Saves geology setups as JSON files in Application.persistentDataPath/GeologySimulation.
+    //
+    // The original sandbox used BinaryFormatter plus a separate filename list file. That is
+    // unreliable on the Quest's IL2CPP build (reflection-based, and stripping can remove the
+    // parts it needs), so saves now use JsonUtility and the list is read from the folder.
+    // Older binary .geo files are still read, so saves made on the PC keep loading.
     public class GeologyFileManager
     {
-        private const string GEOLOGY_FILE_NAME_LIST = "GeologyFilenameList.props";
         private const string SAVE_DIRECTORY_FOLDER = "GeologySimulation";
         private const string GEOLOGY_FILE_SUFFIX = ".geo";
 
         private static bool geologyFilesLoaded = false;
-        private static List<string> savedGeologyFilenames;
-        private static List<SerialisedGeologyFile> loadedGeologyFiles;
+        private static List<SerialisedGeologyFile> loadedGeologyFiles = new List<SerialisedGeologyFile>();
 
         public static List<SerialisedGeologyFile> GetLoadedGeologyFiles()
         {
             if (!geologyFilesLoaded)
             {
-                LoadGeologyFilenameList();
                 LoadGeologyFiles();
-
                 geologyFilesLoaded = true;
             }
 
@@ -60,57 +62,133 @@ namespace ARSandbox.GeologySimulation
             }
             return geologyDirectory;
         }
-        private static void SaveGeologyFilenameList()
+        private static string GetFilePath(string filename)
         {
-            string filePath = Path.Combine(GetGeologyDirectory(), GEOLOGY_FILE_NAME_LIST);
-            BinaryFormatter bf = new BinaryFormatter();
+            return Path.Combine(GetGeologyDirectory(), SafeFileName(filename) + GEOLOGY_FILE_SUFFIX);
+        }
+        // Keep the display name as typed, but never let it break the path.
+        private static string SafeFileName(string filename)
+        {
+            if (string.IsNullOrEmpty(filename)) return "Untitled";
 
-            using (FileStream fs = File.Create(filePath))
+            StringBuilder sb = new StringBuilder(filename.Length);
+            char[] invalid = Path.GetInvalidFileNameChars();
+            foreach (char c in filename)
             {
-                bf.Serialize(fs, savedGeologyFilenames.ToArray());
+                sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+            }
+            string safe = sb.ToString().Trim().TrimEnd('.');
+            return safe.Length > 0 ? safe : "Untitled";
+        }
+        private static bool NameInUse(string filename)
+        {
+            foreach (SerialisedGeologyFile file in loadedGeologyFiles)
+            {
+                if (string.Equals(SafeFileName(file.Filename), SafeFileName(filename), StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return File.Exists(GetFilePath(filename));
+        }
+        // "Name" if free, otherwise "Name 2", "Name 3", ...
+        public static string GetUniqueName(string filename)
+        {
+            if (!geologyFilesLoaded) GetLoadedGeologyFiles();
+
+            filename = string.IsNullOrEmpty(filename) ? "Untitled" : filename.Trim();
+            if (!NameInUse(filename)) return filename;
+
+            for (int i = 2; i < 1000; i++)
+            {
+                string candidate = filename + " " + i;
+                if (!NameInUse(candidate)) return candidate;
+            }
+            return filename + " " + DateTime.Now.ToString("yyyyMMddHHmmss");
+        }
+        private static void LoadGeologyFiles()
+        {
+            loadedGeologyFiles = new List<SerialisedGeologyFile>();
+
+            string[] filePaths;
+            try
+            {
+                filePaths = Directory.GetFiles(GetGeologyDirectory(), "*" + GEOLOGY_FILE_SUFFIX);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[GeologyFileManager] Could not list saved geology files: " + e);
+                return;
+            }
+
+            foreach (string filePath in filePaths)
+            {
+                SerialisedGeologyFile geologyFile = ReadGeologyFile(filePath);
+                if (geologyFile == null) continue;
+
+                if (string.IsNullOrEmpty(geologyFile.Filename))
+                {
+                    geologyFile.Filename = Path.GetFileNameWithoutExtension(filePath);
+                }
+                loadedGeologyFiles.Add(geologyFile);
+            }
+            Debug.Log("[GeologyFileManager] Loaded " + loadedGeologyFiles.Count + " geology file(s) from " + GetGeologyDirectory());
+        }
+        private static SerialisedGeologyFile ReadGeologyFile(string filePath)
+        {
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(filePath);
+                if (LooksLikeJson(bytes))
+                {
+                    string json = Encoding.UTF8.GetString(bytes);
+                    return JsonUtility.FromJson<SerialisedGeologyFile>(json);
+                }
+                return ReadLegacyBinaryFile(bytes);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[GeologyFileManager] Could not read " + filePath + ": " + e.Message);
+                return null;
             }
         }
-        private static void LoadGeologyFilenameList()
+        private static bool LooksLikeJson(byte[] bytes)
         {
-            string filePath = Path.Combine(GetGeologyDirectory(), GEOLOGY_FILE_NAME_LIST);
-            BinaryFormatter bf = new BinaryFormatter();
-
-            if (File.Exists(filePath))
+            foreach (byte b in bytes)
             {
-                try
-                {
-                    using (FileStream fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
-                    {
-                        string[] topographyList = (string[])bf.Deserialize(fs);
-
-                        savedGeologyFilenames = new List<string>(topographyList);
-                    }
-                }
-                catch (Exception e)
-                {
-                    Debug.Log("Error - File Exception: " + e.ToString());
-                    Debug.Log("No geology files could be loaded.");
-                    savedGeologyFilenames = new List<string>();
-                }
+                // Skip a UTF-8 byte order mark and whitespace.
+                if (b == 0xEF || b == 0xBB || b == 0xBF || b == ' ' || b == '\t' || b == '\r' || b == '\n') continue;
+                return b == '{';
             }
-            else
+            return false;
+        }
+        // Files saved by the original desktop sandbox.
+        private static SerialisedGeologyFile ReadLegacyBinaryFile(byte[] bytes)
+        {
+#pragma warning disable SYSLIB0011
+            BinaryFormatter bf = new BinaryFormatter();
+            using (MemoryStream ms = new MemoryStream(bytes))
             {
-                try
-                {
-                    using (FileStream fs = File.Create(filePath))
-                    {
-                        string[] geologyFilenames = new string[0];
-                        bf.Serialize(fs, geologyFilenames);
-
-                        savedGeologyFilenames = new List<string>();
-                    }
-                }
-                catch (Exception e)
-                {
-                    Debug.Log("Error - File Exception: " + e.ToString());
-
-                    savedGeologyFilenames = new List<string>();
-                }
+                return (SerialisedGeologyFile)bf.Deserialize(ms);
+            }
+#pragma warning restore SYSLIB0011
+        }
+        private static bool WriteGeologyFile(SerialisedGeologyFile geologyFile)
+        {
+            string filePath = GetFilePath(geologyFile.Filename);
+            string tempPath = filePath + ".tmp";
+            try
+            {
+                string json = JsonUtility.ToJson(geologyFile, true);
+                File.WriteAllText(tempPath, json, new UTF8Encoding(false));
+                if (File.Exists(filePath)) File.Delete(filePath);
+                File.Move(tempPath, filePath);
+                Debug.Log("[GeologyFileManager] Saved geology file " + filePath);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[GeologyFileManager] Could not save " + filePath + ": " + e);
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (Exception) { }
+                return false;
             }
         }
         public static bool SaveGeologyFile(SerialisedGeologyFile geologyFile)
@@ -119,102 +197,56 @@ namespace ARSandbox.GeologySimulation
             {
                 GetLoadedGeologyFiles();
             }
-            string filenameWithSuffix = geologyFile.Filename + GEOLOGY_FILE_SUFFIX;
-            BinaryFormatter bf = new BinaryFormatter();
-            string propsPath = Path.Combine(GetGeologyDirectory(), filenameWithSuffix);
-            try
+            if (NameInUse(geologyFile.Filename))
             {
-                if (File.Exists(propsPath))
-                {
-                    Debug.Log("Warning File Already Exists: " + filenameWithSuffix);
-                    return false;
-                }
-                using (FileStream fs = File.Create(propsPath))
-                {
-                    bf.Serialize(fs, geologyFile);
-                }
-                savedGeologyFilenames.Add(geologyFile.Filename + GEOLOGY_FILE_SUFFIX);
-                SaveGeologyFilenameList();
-                loadedGeologyFiles.Add(geologyFile);
+                Debug.LogWarning("[GeologyFileManager] A geology file called " + geologyFile.Filename + " already exists.");
+                return false;
+            }
+            if (!WriteGeologyFile(geologyFile)) return false;
 
-                return true;
-            }
-            catch (Exception e)
-            {
-                Debug.Log("Error - File Exception: " + e.ToString());
-            }
-            return false;
-        }
-        private static void LoadGeologyFiles()
-        {
-            loadedGeologyFiles = new List<SerialisedGeologyFile>();
-            for (int i = savedGeologyFilenames.Count - 1; i >= 0; i--)
-            {
-                string filename = savedGeologyFilenames[i];
-                string filePath = Path.Combine(GetGeologyDirectory(), filename);
-
-                if (File.Exists(filePath))
-                {
-                    BinaryFormatter bf = new BinaryFormatter();
-                    try
-                    {
-                        using (FileStream fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
-                        {
-                            SerialisedGeologyFile loadedGeologyFile = (SerialisedGeologyFile)bf.Deserialize(fs);
-                            loadedGeologyFiles.Add(loadedGeologyFile);
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        Debug.Log("Error - File Exception: " + e.ToString());
-                        savedGeologyFilenames.RemoveAt(i);
-                    }
-                }
-                else
-                {
-                    Debug.Log("Cannot find file: " + filename + " Removing from list.");
-                    savedGeologyFilenames.RemoveAt(i);
-                }
-            }
-            SaveGeologyFilenameList();
+            loadedGeologyFiles.Add(geologyFile);
+            return true;
         }
         public static bool RenameGeologyFile(string newName, SerialisedGeologyFile geologyFile)
         {
-            string newNameWithSuffix = newName + GEOLOGY_FILE_SUFFIX;
-            string newNamePath = Path.Combine(GetGeologyDirectory(), newNameWithSuffix);
-            if (File.Exists(newNamePath))
+            if (!geologyFilesLoaded) GetLoadedGeologyFiles();
+
+            bool sameFile = string.Equals(SafeFileName(newName), SafeFileName(geologyFile.Filename), StringComparison.OrdinalIgnoreCase);
+            if (!sameFile && NameInUse(newName))
             {
                 // Cannot rename to a file that already exists.
                 return false;
             }
-            string oldNameWithSuffix = geologyFile.Filename + GEOLOGY_FILE_SUFFIX;
-            savedGeologyFilenames.Remove(oldNameWithSuffix);
-            loadedGeologyFiles.Remove(geologyFile);
 
-            string oldNamePath = Path.Combine(GetGeologyDirectory(), oldNameWithSuffix);
-            File.Delete(oldNamePath);
+            string oldName = geologyFile.Filename;
+            string oldPath = GetFilePath(oldName);
 
-            // Save a new version of the file with the new file name.
             geologyFile.Filename = newName;
-            SaveGeologyFile(geologyFile);
-
+            if (!WriteGeologyFile(geologyFile))
+            {
+                geologyFile.Filename = oldName;
+                return false;
+            }
+            if (!sameFile)
+            {
+                try { if (File.Exists(oldPath)) File.Delete(oldPath); }
+                catch (Exception e) { Debug.LogWarning("[GeologyFileManager] Could not remove " + oldPath + ": " + e.Message); }
+            }
+            if (!loadedGeologyFiles.Contains(geologyFile)) loadedGeologyFiles.Add(geologyFile);
             return true;
         }
         public static bool DeleteGeologyFile(SerialisedGeologyFile geologyFile)
         {
-            string filenameWithSuffix = geologyFile.Filename + GEOLOGY_FILE_SUFFIX;
-            string filePath = Path.Combine(GetGeologyDirectory(), filenameWithSuffix);
+            string filePath = GetFilePath(geologyFile.Filename);
 
             try
             {
-                File.Delete(filePath);
-                savedGeologyFilenames.Remove(filenameWithSuffix);
+                if (File.Exists(filePath)) File.Delete(filePath);
                 loadedGeologyFiles.Remove(geologyFile);
-                SaveGeologyFilenameList();
             }
             catch (Exception e)
             {
-                Debug.Log("Error Deleting - File Exception: " + e.ToString());
+                Debug.LogError("[GeologyFileManager] Could not delete " + filePath + ": " + e);
                 return false;
             }
 
@@ -224,8 +256,7 @@ namespace ARSandbox.GeologySimulation
         {
             loadedGeologyFiles.Sort(delegate (SerialisedGeologyFile x, SerialisedGeologyFile y)
             {
-                if (x.Filename == null && y.Filename == null) return 0;
-                return x.Filename.CompareTo(y.Filename);
+                return string.Compare(x.Filename, y.Filename, StringComparison.OrdinalIgnoreCase);
             });
         }
     }
