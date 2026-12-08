@@ -105,7 +105,7 @@ namespace ARSandbox
                 hzToggle.onValueChanged = new Toggle.ToggleEvent();
                 hzToggle.onValueChanged.AddListener(VRPerformance.SetHighRefresh);
             }
-            SetText(hzCopy, "Description", "90 Hz display (72 Hz when off)");
+            SetText(hzCopy, "Description", "90 Hz display");
             built = new[] { title, row, handCopy, perfCopy, hzCopy };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
