@@ -343,8 +343,17 @@ namespace ARSandbox
             float refresh = RefreshHz;
             if (refresh > 0) text.Append(" of ").Append(refresh.ToString("F0")).Append(" Hz");
             if (overlaySamples > 0)
-                text.Append("  CPU ").Append((overlayCpu / overlaySamples).ToString("F1"))
-                    .Append(" ms  GPU ").Append((overlayGpu / overlaySamples).ToString("F1")).Append(" ms");
+                text.Append("\nCPU ").Append((overlayCpu / overlaySamples).ToString("F1")).Append(" ms");
+            // Unity's GPU frame time is 0 on Quest standalone (Vulkan), so the headset's own figures are used there.
+            float metaGpuMs, metaGpuBusy;
+            bool haveUnityGpu = overlaySamples > 0 && overlayGpu > 0;
+            if (haveUnityGpu) text.Append("  GPU ").Append((overlayGpu / overlaySamples).ToString("F1")).Append(" ms");
+            else if (TryGetMetaGpu(out metaGpuMs, out metaGpuBusy))
+            {
+                if (metaGpuMs > 0) text.Append("  GPU ").Append(metaGpuMs.ToString("F1")).Append(" ms");
+                if (metaGpuBusy > 0) text.Append("  GPU busy ").Append(metaGpuBusy.ToString("F0")).Append("%");
+            }
+            else text.Append("  GPU n/a");
             text.Append("\nsand updates ").Append(((sandboxUpdates - overlayUpdates) / elapsed).ToString("F0")).Append("/s");
             text.Append("  sliding ").Append(depth != null && depth.Slumping ? "yes" : "no");
             text.Append("\npreview renders ").Append(((offscreenRenders - overlayRenders) / elapsed).ToString("F0")).Append("/s");
@@ -360,6 +369,30 @@ namespace ARSandbox
             overlayUpdates = sandboxUpdates;
         }
 
+        // App GPU time (ms) and GPU utilisation (%) from the Meta runtime's performance metrics.
+        private static bool metricsEnabled;
+        private static bool TryGetMetaGpu(out float gpuMs, out float gpuBusyPercent)
+        {
+            gpuMs = gpuBusyPercent = 0f;
+            try
+            {
+                if (!metricsEnabled)
+                {
+                    OVRPlugin.SetPerfMetricsEnabled(true);
+                    metricsEnabled = true;
+                }
+                float? time = OVRPlugin.GetPerfMetricsFloat(OVRPlugin.PerfMetrics.App_GpuTime_Float);
+                float? busy = OVRPlugin.GetPerfMetricsFloat(OVRPlugin.PerfMetrics.Device_GpuUtilizationPercentage_Float);
+                if (time.HasValue) gpuMs = time.Value * 1000f;   // seconds
+                if (busy.HasValue) gpuBusyPercent = busy.Value;
+                return gpuMs > 0f || gpuBusyPercent > 0f;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
         private bool MakeOverlay()
         {
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -368,7 +401,7 @@ namespace ARSandbox
             overlay = go.AddComponent<TextMesh>();
             overlay.font = font;
             overlay.fontSize = 48;
-            overlay.characterSize = 0.0025f;
+            overlay.characterSize = 0.0045f;   // readable at arm's length (was 0.0025)
             overlay.anchor = TextAnchor.LowerCenter;
             overlay.alignment = TextAlignment.Center;
             overlay.color = new Color(1f, 1f, 0.6f);
@@ -388,7 +421,7 @@ namespace ARSandbox
             Vector2 size = vr.SandpitSizeMetres();
             Vector3 toTray = Vector3.ProjectOnPlane(tray.position - head.transform.position, tray.up);
             Vector3 away = toTray.sqrMagnitude > 1e-4f ? toTray.normalized : tray.forward;
-            Vector3 position = tray.position + away * (Mathf.Max(size.x, size.y) * 0.5f) + tray.up * 0.3f;
+            Vector3 position = tray.position + away * (Mathf.Max(size.x, size.y) * 0.5f) + tray.up * 0.35f;
             overlay.transform.position = position;
             overlay.transform.rotation = Quaternion.LookRotation(position - head.transform.position, tray.up);
         }
