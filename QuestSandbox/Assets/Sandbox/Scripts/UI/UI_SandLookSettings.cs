@@ -18,6 +18,7 @@ namespace ARSandbox
         private Toggle wholeHandToggle;
         private Toggle perfToggle;
         private Toggle hzToggle;
+        private Toggle halfResToggle;
         private HandSculpt handSculpt;
         private Slider opacitySlider;
         private UI_SliderText opacityText;
@@ -106,7 +107,19 @@ namespace ARSandbox
                 hzToggle.onValueChanged.AddListener(VRPerformance.SetHighRefresh);
             }
             SetText(hzCopy, "Description", "90 Hz display");
-            built = new[] { title, row, handCopy, perfCopy, hzCopy };
+            // "Half resolution": half the sand mesh points and half-size simulation textures (SimQuality).
+            GameObject halfCopy = Instantiate(toggleRow.gameObject, generalPanel, false);
+            halfCopy.name = "HalfResolutionToggle";
+            halfCopy.SetActive(true);
+            halfCopy.transform.SetSiblingIndex(insertAt++);
+            halfResToggle = halfCopy.GetComponentInChildren<Toggle>(true);
+            if (halfResToggle != null)
+            {
+                halfResToggle.onValueChanged = new Toggle.ToggleEvent();
+                halfResToggle.onValueChanged.AddListener(SimQuality.SetHalfResolution);
+            }
+            SetText(halfCopy, "Description", "Half resolution");
+            built = new[] { title, row, handCopy, perfCopy, hzCopy, halfCopy };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -145,6 +158,7 @@ namespace ARSandbox
             if (wholeHandToggle != null && handSculpt != null) wholeHandToggle.SetIsOnWithoutNotify(handSculpt.WholeHand);
             if (perfToggle != null) perfToggle.SetIsOnWithoutNotify(VRPerformance.ShowOverlay);
             if (hzToggle != null) hzToggle.SetIsOnWithoutNotify(VRPerformance.HighRefresh);
+            if (halfResToggle != null) halfResToggle.SetIsOnWithoutNotify(SimQuality.HalfResolution);
             if (opacitySlider != null)
             {
                 opacitySlider.SetValueWithoutNotify(Mathf.Round(vrCamera.MapOverlayOpacity * 100f));
