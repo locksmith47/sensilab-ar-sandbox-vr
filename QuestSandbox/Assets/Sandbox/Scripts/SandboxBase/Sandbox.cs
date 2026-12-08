@@ -137,7 +137,9 @@ namespace ARSandbox
 
             initialCalibrationComplete = false;
             UsingCustomShader = false;
-            MajorContourSpacing = 15f;
+            // VR: the terrain is ~15 cm tall at most (300 mm depth range, VerticalExaggeration 0.5), so
+            // 15 mm put a line every ~4 mm of real height. 40 mm with one minor line is one every ~1 cm.
+            MajorContourSpacing = 40f;
             MinorContours = 1;
             ContourThickness = 15f;
             DynamicLabelColouring = true;
@@ -316,13 +318,6 @@ namespace ARSandbox
         public void UI_ChangeDynamicLabelColouring(bool dynamicLabelColouring)
         {
             this.DynamicLabelColouring = dynamicLabelColouring;
-        }
-        public void UI_ChangeResolution(float resolution)
-        {
-            int resolution_int = (int)resolution;
-
-            SandboxResolution = (SandboxResolution)resolution_int;
-            SandboxDataCamera.UpdateSandboxResolution(SandboxResolution);
         }
         public void UI_ChangeMajorContourSpacing(float spacing)
         {
