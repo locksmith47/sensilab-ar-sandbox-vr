@@ -64,13 +64,14 @@ namespace ARSandbox
         public Vector2 MESH_XY_STRIDE_DS2 { get; private set; }
         public Vector2 MESH_XY_STRIDE_DS3 { get; private set; }
 
-        [Range(0, 50)]
-        // The Kinect noise filter (slow low-pass + hold time) delays every change by about a second.
-        // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
         // The colour for normalised height h comes from h^ColourScaleGamma on the colour scale. VR: sand can pile
         // 4x higher than the starting terrain, so 0.5 keeps the usual ground colourful and saves the top colours
         // for tall piles. 1 = linear, as the original.
         [Range(0.2f, 1f)] public float ColourScaleGamma = 0.5f;
+
+        [Range(0, 50)]
+        // The Kinect noise filter (slow low-pass + hold time) delays every change by about a second.
+        // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
         public bool SmoothInput = false;
         public float NoiseTolerance = 5.0f;
 
