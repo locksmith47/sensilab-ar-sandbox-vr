@@ -33,6 +33,10 @@ namespace ARSandbox
         public bool Settled { get; private set; }
         // Share of the step undisturbed sand holds beyond the limit, and the per-spot spread of the limit.
         public float Inertia, Variability;
+        // When only slumping changed the sand, write the depth frame out at most this often (seconds).
+        public float MinPublishSeconds;
+        private bool depthDirty;
+        private float lastPublish = -100f;
         // The largest excess step (normalised height) the last check found.
         public float LastUnsettled { get; private set; }
 
@@ -44,10 +48,42 @@ namespace ARSandbox
         // Uploaded edits that a readback in flight won't include yet.
         private class Upload
         {
-            public int Frame, Y0, Y1;
-            public float[] Rows;
+            public int Frame, Y0, Y1, Count;
+            public float[] Rows;   // may be longer than Count (reused)
         }
         private readonly List<Upload> history = new List<Upload>();
+        // Reused row buffers for history (allocating one per edited frame made garbage, and GC hitches).
+        private readonly List<float[]> spareRows = new List<float[]>();
+
+        private float[] TakeRows(int count)
+        {
+            for (int i = spareRows.Count - 1; i >= 0; i--)
+            {
+                if (spareRows[i].Length < count) continue;
+                float[] rows = spareRows[i];
+                spareRows.RemoveAt(i);
+                return rows;
+            }
+            // Round up to 16 rows so buffers fit later edits of a different size.
+            int rowsUp = ((count + width * 16 - 1) / (width * 16)) * width * 16;
+            return new float[Mathf.Max(count, rowsUp)];
+        }
+
+        private void ReturnRows(Upload u)
+        {
+            if (u.Rows != null && spareRows.Count < 32) spareRows.Add(u.Rows);
+            u.Rows = null;
+        }
+
+        private void DropHistoryUpTo(int taken)
+        {
+            for (int i = history.Count - 1; i >= 0; i--)
+            {
+                if (history[i].Frame > taken) continue;
+                ReturnRows(history[i]);
+                history.RemoveAt(i);
+            }
+        }
         private int frame;
         private int ignoreReadbacksBefore;
         private bool readbackPending;
@@ -152,6 +188,7 @@ namespace ARSandbox
                 System.Array.Clear(delta, 0, delta.Length);
                 dirtyY0 = int.MaxValue;
                 dirtyY1 = -1;
+                foreach (Upload u in history) ReturnRows(u);
                 history.Clear();
                 ignoreReadbacksBefore = frame + 1;   // older readbacks hold the old terrain
                 changed = true;
@@ -167,9 +204,9 @@ namespace ARSandbox
                 shader.SetTexture(kAddDelta, "Moving", movingRT);
                 shader.Dispatch(kAddDelta, groupsX, (dirtyY1 - dirtyY0 + 7) / 8, 1);
                 // Kept until a readback taken after this upload arrives.
-                var rows = new float[count];
+                var rows = TakeRows(count);
                 System.Array.Copy(delta, start, rows, 0, count);
-                history.Add(new Upload { Frame = frame, Y0 = dirtyY0, Y1 = dirtyY1, Rows = rows });
+                history.Add(new Upload { Frame = frame, Y0 = dirtyY0, Y1 = dirtyY1, Rows = rows, Count = count });
                 System.Array.Clear(delta, start, count);
                 dirtyY0 = int.MaxValue;
                 dirtyY1 = -1;
@@ -207,8 +244,16 @@ namespace ARSandbox
                 changed = true;
             }
 
-            if (changed)
+            // Edits and new terrains go out at once; slump-only changes at most every MinPublishSeconds, and
+            // whatever is left once slumping stops.
+            bool edited = changed;
+            if (slump && maxStep01 > 0) depthDirty = true;
+            bool publish = edited || (depthDirty && (!slump || Time.unscaledTime - lastPublish >= MinPublishSeconds));
+            changed = publish;
+            if (publish)
             {
+                depthDirty = false;
+                lastPublish = Time.unscaledTime;
                 shader.SetFloat("NearDepth", nearDepth);
                 shader.SetFloat("FarDepth", farDepth);
                 shader.SetTexture(kToDepth, "Heights", heightsRT);
@@ -248,11 +293,11 @@ namespace ARSandbox
                 if (data.Length != heights.Length) return;
                 data.CopyTo(heights);
                 // Add back what was edited after the readback was taken: uploads since, and edits not uploaded.
-                history.RemoveAll(u => u.Frame <= taken);
+                DropHistoryUpTo(taken);
                 foreach (Upload u in history)
                 {
                     int start = u.Y0 * width;
-                    for (int k = 0; k < u.Rows.Length; k++) heights[start + k] += u.Rows[k];
+                    for (int k = 0; k < u.Count; k++) heights[start + k] += u.Rows[k];
                 }
                 if (dirtyY1 > dirtyY0)
                 {

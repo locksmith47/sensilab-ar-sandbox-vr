@@ -16,6 +16,7 @@ namespace ARSandbox
         private SandboxVRCamera vrCamera;
         private UI_SandboxSettings settings;
         private Toggle wholeHandToggle;
+        private Toggle perfToggle;
         private HandSculpt handSculpt;
         private Slider opacitySlider;
         private UI_SliderText opacityText;
@@ -31,6 +32,7 @@ namespace ARSandbox
                 Debug.LogWarning("[UI_SandLookSettings] Couldn't find the settings menu's parts; no sand settings");
                 foreach (var go in built) if (go != null) Destroy(go);
                 wholeHandToggle = null;
+                perfToggle = null;
                 opacitySlider = null;
             }
             Refresh();
@@ -79,7 +81,19 @@ namespace ARSandbox
                 }
                 SetText(handCopy, "Description", "Push with whole hand");
             }
-            built = new[] { title, row, handCopy };
+            // "Show performance": frame times and what's running, shown above the tray (VRPerformance).
+            GameObject perfCopy = Instantiate(toggleRow.gameObject, generalPanel, false);
+            perfCopy.name = "ShowPerformanceToggle";
+            perfCopy.SetActive(true);
+            perfCopy.transform.SetSiblingIndex(insertAt++);
+            perfToggle = perfCopy.GetComponentInChildren<Toggle>(true);
+            if (perfToggle != null)
+            {
+                perfToggle.onValueChanged = new Toggle.ToggleEvent();
+                perfToggle.onValueChanged.AddListener(VRPerformance.SetShowOverlay);
+            }
+            SetText(perfCopy, "Description", "Show performance");
+            built = new[] { title, row, handCopy, perfCopy };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -116,6 +130,7 @@ namespace ARSandbox
         {
             if (vrCamera == null) return;
             if (wholeHandToggle != null && handSculpt != null) wholeHandToggle.SetIsOnWithoutNotify(handSculpt.WholeHand);
+            if (perfToggle != null) perfToggle.SetIsOnWithoutNotify(VRPerformance.ShowOverlay);
             if (opacitySlider != null)
             {
                 opacitySlider.SetValueWithoutNotify(Mathf.Round(vrCamera.MapOverlayOpacity * 100f));

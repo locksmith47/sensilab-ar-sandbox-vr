@@ -83,9 +83,17 @@ namespace ARSandbox
         // Share of the excess moved to each of the 8 neighbours per pass (stable up to 0.125).
         [Range(0.02f, 0.125f)] public float SlumpFlowRate = 0.12f;
         // Slumping runs after an edit until the GPU finds no step steeper than the angle of repose by more than
-        // this share of it, or for at least SlumpMinSeconds.
-        [Range(0.01f, 0.5f)] public float SlumpTolerance = 0.05f;
+        // this share of it (for at least SlumpMinSeconds, at most SlumpMaxSeconds). Renamed from SlumpTolerance
+        // (0.05) so saved scenes pick up the new default: the last few percent took seconds of full-rate updates.
+        [Range(0.01f, 0.5f)] public float SettleTolerance = 0.15f;
         public float SlumpMinSeconds = 0.5f;
+        public float SlumpMaxSeconds = 6f;
+        // While the sand only slides (no edits), the sandbox (mesh, contours, previews) is updated at most this
+        // often; edits still show straight away. 0 = every frame.
+        public float SlumpUpdateHz = 30f;
+        private float lastEditTime = -100f;
+        // Sliding sand right now (for the performance readout).
+        public bool Slumping { get; private set; }
         // Largest step between neighbouring pixels (normalised height) that sand holds. Set by SandPhysics from
         // its angle of repose; 0 = no slumping.
         [System.NonSerialized] public float SlumpMaxStep01 = 0;
@@ -159,11 +167,14 @@ namespace ARSandbox
         private void LateUpdate()
         {
             if (gpu == null) return;
-            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0;
+            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0
+                         && Time.time - lastEditTime < Mathf.Max(SlumpMinSeconds, SlumpMaxSeconds);
+            Slumping = slump;
             gpu.Inertia = SlumpInertia;
             gpu.Variability = SlumpVariability;
+            gpu.MinPublishSeconds = SlumpUpdateHz > 0 ? 1f / SlumpUpdateHz : 0f;
             if (gpu.Step(heights, slump, SlumpPassesPerFrame, SlumpMaxStep01, SlumpFlowRate,
-                         SlumpMaxStep01 * SlumpTolerance, NearDepth, FarDepth))
+                         SlumpMaxStep01 * SettleTolerance, NearDepth, FarDepth))
                 newData = true;
         }
 
@@ -186,6 +197,7 @@ namespace ARSandbox
             if (d == 0) return;
             heights[i] += d;
             if (gpu != null) gpu.Record(i, d);
+            lastEditTime = Time.time;
         }
 
         private IEnumerator StartStream()
@@ -470,6 +482,7 @@ namespace ARSandbox
                 // sand settles from here.
                 if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll();
                 slumpUntil = Time.time + SlumpMinSeconds;
+                lastEditTime = Time.time;
                 return;
             }
             for (int y = y0; y < y1; y++)

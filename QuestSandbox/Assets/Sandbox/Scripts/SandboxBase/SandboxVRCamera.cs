@@ -118,6 +118,8 @@ namespace ARSandbox
             if (sandMaterial != null) Destroy(sandMaterial);
         }
 
+        private bool mirrorSearched;
+
         private void OnPreRender()
         {
             if (drawSandboxBuffer == null) return;
@@ -126,7 +128,12 @@ namespace ARSandbox
 
             // Every sandbox camera shares the Sandbox's material state, and the data/contour cameras switch it
             // to their own data materials. Select ours explicitly, or the headset view flickers between them.
-            if (MirrorCamera == null) MirrorCamera = FindFirstObjectByType<SandboxCamera>(FindObjectsInactive.Include);
+            // (Looked for once: a scene search on every eye's render is slow.)
+            if (MirrorCamera == null && !mirrorSearched)
+            {
+                mirrorSearched = true;
+                MirrorCamera = FindFirstObjectByType<SandboxCamera>(FindObjectsInactive.Include);
+            }
             Sandbox.SetRenderMaterial(MirrorCamera != null ? MirrorCamera.RenderMaterial : SandboxRenderMaterial.Normal);
 
             Material material;

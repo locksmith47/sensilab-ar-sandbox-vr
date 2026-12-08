@@ -34,7 +34,10 @@ namespace ARSandbox
     //  - turns off cameras that only fed the projector or calibration screens,
     //  - renders the panel's sandbox preview at a lower resolution,
     //  - caps MSAA,
-    //  - logs average and worst frame times so changes can be compared.
+    //  - logs average and worst frame times so changes can be compared,
+    //  - renders the off-screen sandbox cameras (panel preview, contour and label data) only when the sand changed
+    //    or a simulation is running, instead of every frame,
+    //  - optionally shows frame times and what's running above the tray ("Show performance" in settings).
     // Added automatically by SandboxVRCamera.
     public class VRPerformance : MonoBehaviour
     {
@@ -57,6 +60,41 @@ namespace ARSandbox
         // Over Link, the PC-side render resolution in the Meta Horizon Link app also limits sharpness.
         [Range(0.5f, 2f)]
         public float EyeResolutionScale = 1f;
+
+        [Header("Off-screen cameras")]
+        // These cameras each draw the whole sandbox into a texture every frame. Their pictures only change when
+        // the sand does (or a simulation runs), so render them on demand.
+        public bool ThrottleOffscreenCameras = true;
+        public string[] ThrottledCameraNames = { "SandboxUICamera", "SandboxDataCamera", "SandboxLabelMaskCamera", "SandboxContourCamera" };
+        // While a simulation runs: renders a second. Otherwise they render after each sand change, and at least
+        // this often anyway.
+        public float SimulationRenderHz = 30f;
+        public float IdleRenderHz = 2f;
+        private readonly List<Camera> throttled = new List<Camera>();
+        private int takeOverTries;
+        private float nextTakeOver;
+        private bool sandChanged = true;
+        private float lastOffscreenRender = -100f;
+        private int offscreenRenders, sandboxUpdates;
+        private MonoBehaviour[] simulations;
+
+        [Header("Overlay")]
+        private const string OverlayKey = "VRPerformance/ShowOverlay";
+        public static bool ShowOverlay { get; private set; }
+        private TextMesh overlay;
+        private float overlayNext;
+        private int overlayFrames;
+        private float overlayStart;
+        private double overlayCpu, overlayGpu;
+        private int overlaySamples;
+        private int overlayRenders, overlayUpdates;
+
+        public static void SetShowOverlay(bool on)
+        {
+            ShowOverlay = on;
+            PlayerPrefs.SetInt(OverlayKey, on ? 1 : 0);
+            PlayerPrefs.Save();
+        }
 
         public bool LogFrameTimes = true;
         public float LogInterval = 5f;
@@ -84,12 +122,20 @@ namespace ARSandbox
         private int timingSamples;
 
         private float logStart;
+        private int logUpdates, logRenders;
         private int frames;
         private float worstFrame;
+
+        private void Awake()
+        {
+            ShowOverlay = PlayerPrefs.GetInt(OverlayKey, 0) == 1;
+        }
 
         private void Start()
         {
             DisableUnusedCameras();
+            Sandbox.OnNewProcessedData += OnSandboxUpdated;
+            simulations = FindSimulations();
             KeepOffscreenCamerasOutOfStereo();
             ScalePreview();
             // The VR scene has no shadow-casting lights; skip shadow-map setup for every camera.
@@ -115,10 +161,173 @@ namespace ARSandbox
             gcAlloc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC.Alloc");
         }
 
+        private void OnSandboxUpdated()
+        {
+            sandChanged = true;
+            sandboxUpdates++;
+        }
+
         private void OnDestroy()
         {
+            Sandbox.OnNewProcessedData -= OnSandboxUpdated;
+            foreach (Camera c in throttled) if (c != null) c.enabled = true;
             foreach (var pair in recorders) pair.Value.Dispose();
             gcAlloc.Dispose();
+        }
+
+        // Off-screen cameras render here, after the frame's sandbox update, at most once a frame.
+        private void LateUpdate()
+        {
+            // Some of these cameras get their target textures once the sandbox is ready, so look a few times.
+            if (ThrottleOffscreenCameras && takeOverTries < 6 && Time.unscaledTime >= nextTakeOver && sandboxUpdates > 0)
+            {
+                takeOverTries++;
+                nextTakeOver = Time.unscaledTime + 2f;
+                TakeOverOffscreenCameras();
+            }
+            if (throttled.Count > 0)
+            {
+                float now = Time.unscaledTime;
+                bool simRunning = AnySimulationRunning();
+                float interval = simRunning ? 1f / Mathf.Max(1f, SimulationRenderHz) : 1f / Mathf.Max(0.1f, IdleRenderHz);
+                bool due = now - lastOffscreenRender >= interval;
+                if (sandChanged && !simRunning) due = true;
+                if (sandChanged && simRunning && now - lastOffscreenRender >= 1f / Mathf.Max(1f, SimulationRenderHz)) due = true;
+                if (due)
+                {
+                    sandChanged = false;
+                    lastOffscreenRender = now;
+                    foreach (Camera c in throttled)
+                    {
+                        if (c == null || !c.gameObject.activeInHierarchy) continue;
+                        c.Render();
+                        offscreenRenders++;
+                    }
+                }
+            }
+            UpdateOverlay();
+        }
+
+        private void TakeOverOffscreenCameras()
+        {
+            foreach (Camera c in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (System.Array.IndexOf(ThrottledCameraNames, c.name) < 0 || !c.enabled || c.targetTexture == null || throttled.Contains(c)) continue;
+                c.enabled = false;   // rendered by hand in LateUpdate
+                throttled.Add(c);
+                Debug.Log("[VRPerformance] " + c.name + " now renders on demand");
+            }
+        }
+
+        private static MonoBehaviour[] FindSimulations()
+        {
+            var list = new List<MonoBehaviour>();
+            var water = FindFirstObjectByType<WaterSimulation.WaterSimulation>(FindObjectsInactive.Include);
+            var fire = FindFirstObjectByType<FireSimulation.FireSimulation>(FindObjectsInactive.Include);
+            var wind = FindFirstObjectByType<WindSimulation.WindSimulation>(FindObjectsInactive.Include);
+            var geology = FindFirstObjectByType<GeologySimulation.GeologySimulation>(FindObjectsInactive.Include);
+            if (water != null) list.Add(water);
+            if (fire != null) list.Add(fire);
+            if (wind != null) list.Add(wind);
+            if (geology != null) list.Add(geology);
+            return list.ToArray();
+        }
+
+        private bool AnySimulationRunning()
+        {
+            if (simulations == null) return false;
+            foreach (MonoBehaviour sim in simulations) if (sim != null && sim.isActiveAndEnabled) return true;
+            return false;
+        }
+
+        // ------ Overlay ------
+        private void UpdateOverlay()
+        {
+            if (!ShowOverlay)
+            {
+                if (overlay != null && overlay.gameObject.activeSelf) overlay.gameObject.SetActive(false);
+                return;
+            }
+            if (overlay == null && !MakeOverlay()) return;
+            if (!overlay.gameObject.activeSelf)
+            {
+                overlay.gameObject.SetActive(true);
+                overlayStart = Time.unscaledTime;
+                overlayFrames = overlaySamples = 0;
+                overlayCpu = overlayGpu = 0;
+                overlayRenders = offscreenRenders;
+                overlayUpdates = sandboxUpdates;
+            }
+            overlayFrames++;
+            FrameTimingManager.CaptureFrameTimings();
+            if (FrameTimingManager.GetLatestTimings(1, frameTimings) > 0)
+            {
+                overlayCpu += frameTimings[0].cpuMainThreadFrameTime;
+                overlayGpu += frameTimings[0].gpuFrameTime;
+                overlaySamples++;
+            }
+            PlaceOverlay();
+            float elapsed = Time.unscaledTime - overlayStart;
+            if (elapsed < 0.5f) return;
+            var depth = FindFirstObjectByType<DepthSource>();
+            var hands = FindFirstObjectByType<HandSculpt>();
+            string handState = "";
+            if (hands != null)
+            {
+                float open;
+                bool pinch;
+                handState = "hands L " + (hands.TryGetGripState(true, out open, out pinch) ? "on" : "off")
+                          + " R " + (hands.TryGetGripState(false, out open, out pinch) ? "on" : "off");
+            }
+            var text = new StringBuilder();
+            text.Append((overlayFrames / elapsed).ToString("F0")).Append(" fps");
+            if (overlaySamples > 0)
+                text.Append("  CPU ").Append((overlayCpu / overlaySamples).ToString("F1"))
+                    .Append(" ms  GPU ").Append((overlayGpu / overlaySamples).ToString("F1")).Append(" ms");
+            text.Append("\nsand updates ").Append(((sandboxUpdates - overlayUpdates) / elapsed).ToString("F0")).Append("/s");
+            text.Append("  sliding ").Append(depth != null && depth.Slumping ? "yes" : "no");
+            text.Append("\npreview renders ").Append(((offscreenRenders - overlayRenders) / elapsed).ToString("F0")).Append("/s");
+            text.Append("  sim ").Append(AnySimulationRunning() ? "on" : "off");
+            if (handState.Length > 0) text.Append("\n").Append(handState);
+            overlay.text = text.ToString();
+            overlayStart = Time.unscaledTime;
+            overlayFrames = overlaySamples = 0;
+            overlayCpu = overlayGpu = 0;
+            overlayRenders = offscreenRenders;
+            overlayUpdates = sandboxUpdates;
+        }
+
+        private bool MakeOverlay()
+        {
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font == null) return false;
+            var go = new GameObject("Performance Overlay");
+            overlay = go.AddComponent<TextMesh>();
+            overlay.font = font;
+            overlay.fontSize = 48;
+            overlay.characterSize = 0.0025f;
+            overlay.anchor = TextAnchor.LowerCenter;
+            overlay.alignment = TextAlignment.Center;
+            overlay.color = new Color(1f, 1f, 0.6f);
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = font.material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return true;
+        }
+
+        // Above the far side of the tray, facing the headset.
+        private void PlaceOverlay()
+        {
+            var vr = GetComponent<SandboxVRCamera>();
+            Camera head = vr != null ? vr.Camera : GetComponent<Camera>();
+            if (vr == null || vr.Placement == null || head == null) return;
+            Transform tray = vr.Placement;
+            Vector2 size = vr.SandpitSizeMetres();
+            Vector3 toTray = Vector3.ProjectOnPlane(tray.position - head.transform.position, tray.up);
+            Vector3 away = toTray.sqrMagnitude > 1e-4f ? toTray.normalized : tray.forward;
+            Vector3 position = tray.position + away * (Mathf.Max(size.x, size.y) * 0.5f) + tray.up * 0.3f;
+            overlay.transform.position = position;
+            overlay.transform.rotation = Quaternion.LookRotation(position - head.transform.position, tray.up);
         }
 
         private void Update()
@@ -146,7 +355,10 @@ namespace ARSandbox
             if (elapsed >= LogInterval)
             {
                 Debug.Log("[VRPerformance] avg " + (elapsed / frames * 1000f).ToString("F1") + " ms (" + (frames / elapsed).ToString("F0")
-                          + " fps), worst " + (worstFrame * 1000f).ToString("F1") + " ms");
+                          + " fps), worst " + (worstFrame * 1000f).ToString("F1") + " ms, sand updates " + (sandboxUpdates - logUpdates)
+                          + ", off-screen renders " + (offscreenRenders - logRenders));
+                logUpdates = sandboxUpdates;
+                logRenders = offscreenRenders;
                 var labels = FindAnyObjectByType<TopographyLabelManager>();
                 string labelState = labels == null ? "n/a" : (labels.ContourLabelsEnabled ? "ON" : "OFF");
                 var breakdown = new StringBuilder("[VRPerformance] (labels " + labelState + ") main thread ms/frame:");
