@@ -99,6 +99,63 @@ namespace ARSandbox
         }
 
         public bool LogFrameTimes = true;
+
+        // Quest apps run at 72 Hz unless they ask for more. 72 Hz is the default and the performance target;
+        // "90 Hz display" on Settings > General asks for 90 (saved in PlayerPrefs).
+        public const float DefaultRefreshHz = 72f;
+        public const float HighRefreshHz = 90f;
+        private const string HighRefreshKey = "VRPerformance/HighRefresh";
+        public static bool HighRefresh { get; private set; }
+        private static float TargetRefreshHz { get { return HighRefresh ? HighRefreshHz : DefaultRefreshHz; } }
+        private static int refreshTries;
+        private static float nextRefreshTry;
+
+        public static void SetHighRefresh(bool on)
+        {
+            HighRefresh = on;
+            PlayerPrefs.SetInt(HighRefreshKey, on ? 1 : 0);
+            PlayerPrefs.Save();
+            refreshTries = 0;
+            nextRefreshTry = 0f;
+        }
+
+        private float RefreshHz
+        {
+            get
+            {
+                try { return OVRPlugin.systemDisplayFrequency; }
+                catch (System.Exception) { return 0f; }
+            }
+        }
+
+        // OVRPlugin only takes the request once the XR session is running, so it is retried for a few seconds.
+        private void RequestRefreshRate()
+        {
+            if (refreshTries >= 20 || Time.unscaledTime < nextRefreshTry) return;
+            refreshTries++;
+            nextRefreshTry = Time.unscaledTime + 0.5f;
+            try
+            {
+                float[] offered = OVRPlugin.systemDisplayFrequenciesAvailable;
+                if (offered == null || offered.Length == 0) return;
+                float best = 0f;
+                foreach (float hz in offered)
+                    if (hz <= TargetRefreshHz + 0.5f && hz > best) best = hz;
+                if (best <= 0f) return;
+                if (Mathf.Abs(OVRPlugin.systemDisplayFrequency - best) < 0.5f)
+                {
+                    Debug.Log("[VRPerformance] Display refresh rate " + best + " Hz (offered: " + string.Join(", ", offered) + ")");
+                    refreshTries = int.MaxValue;
+                    return;
+                }
+                OVRPlugin.systemDisplayFrequency = best;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[VRPerformance] Couldn't set the display refresh rate: " + e.Message);
+                refreshTries = int.MaxValue;
+            }
+        }
         public float LogInterval = 5f;
 
         // Main-thread breakdown, logged with the frame times. Markers that don't exist in this
@@ -131,6 +188,7 @@ namespace ARSandbox
         private void Awake()
         {
             ShowOverlay = PlayerPrefs.GetInt(OverlayKey, 0) == 1;
+            HighRefresh = PlayerPrefs.GetInt(HighRefreshKey, 0) == 1;
         }
 
         private void Start()
@@ -282,6 +340,8 @@ namespace ARSandbox
             }
             var text = new StringBuilder();
             text.Append((overlayFrames / elapsed).ToString("F0")).Append(" fps");
+            float refresh = RefreshHz;
+            if (refresh > 0) text.Append(" of ").Append(refresh.ToString("F0")).Append(" Hz");
             if (overlaySamples > 0)
                 text.Append("  CPU ").Append((overlayCpu / overlaySamples).ToString("F1"))
                     .Append(" ms  GPU ").Append((overlayGpu / overlaySamples).ToString("F1")).Append(" ms");
@@ -335,6 +395,7 @@ namespace ARSandbox
 
         private void Update()
         {
+            RequestRefreshRate();
             if (!LogFrameTimes) return;
             frames++;
             worstFrame = Mathf.Max(worstFrame, Time.unscaledDeltaTime);
