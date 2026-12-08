@@ -487,20 +487,42 @@ namespace ARSandbox
             int touching = 0;
             float deepest = 0;
             Vector3 deepestNormal = Vector3.zero;
+            Vector3 up = Sand.Up;
+            Vector3 com = body.worldCenterOfMass;
+            Vector3 centroid = Vector3.zero;
+            touchingPoints.Clear();
             foreach (Vector3 lp in contactPoints)
             {
                 Vector3 n;
                 float depth;
-                if (!Penetration(transform.TransformPoint(lp), out n, out depth) || depth < -0.004f) continue;
+                Vector3 p = transform.TransformPoint(lp);
+                if (!Penetration(p, out n, out depth) || depth < -0.004f) continue;
                 touching++;
+                Vector3 flat = Vector3.ProjectOnPlane(p - com, up);
+                touchingPoints.Add(flat);
+                centroid += flat;
                 if (depth > deepest) { deepest = depth; deepestNormal = n; }
             }
-            if (touching < 2)
+            if (touching < 2 || !Supported(centroid / Mathf.Max(1, touching)))
             {
                 Wake();
                 return;
             }
             if (deepest > 0.01f) transform.position += deepestNormal * (deepest - ContactSlopMetres);
+        }
+
+        private readonly List<Vector3> touchingPoints = new List<Vector3>();
+
+        // Whether the touching points (flattened, relative to the centre of mass) hold it up: some touch on the
+        // far side of the centre of mass from where most of them are. Otherwise (say the sand under its middle was
+        // dug away and it's hanging off one end) it should tip over.
+        private bool Supported(Vector3 centroid)
+        {
+            if (centroid.magnitude < 0.01f) return true;
+            Vector3 towards = centroid.normalized;
+            foreach (Vector3 p in touchingPoints)
+                if (Vector3.Dot(p, towards) < -0.005f) return true;
+            return false;
         }
 
         private void Wake()
