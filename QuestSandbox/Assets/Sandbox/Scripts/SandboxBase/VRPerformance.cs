@@ -70,6 +70,8 @@ namespace ARSandbox
         // this often anyway.
         public float SimulationRenderHz = 30f;
         public float IdleRenderHz = 2f;
+        // While the sand keeps changing (digging), at most this often: they are previews and label data.
+        public float ChangingRenderHz = 15f;
         private readonly List<Camera> throttled = new List<Camera>();
         private int takeOverTries;
         private float nextTakeOver;
@@ -191,8 +193,7 @@ namespace ARSandbox
                 bool simRunning = AnySimulationRunning();
                 float interval = simRunning ? 1f / Mathf.Max(1f, SimulationRenderHz) : 1f / Mathf.Max(0.1f, IdleRenderHz);
                 bool due = now - lastOffscreenRender >= interval;
-                if (sandChanged && !simRunning) due = true;
-                if (sandChanged && simRunning && now - lastOffscreenRender >= 1f / Mathf.Max(1f, SimulationRenderHz)) due = true;
+                if (sandChanged && now - lastOffscreenRender >= 1f / Mathf.Max(1f, ChangingRenderHz)) due = true;
                 if (due)
                 {
                     sandChanged = false;

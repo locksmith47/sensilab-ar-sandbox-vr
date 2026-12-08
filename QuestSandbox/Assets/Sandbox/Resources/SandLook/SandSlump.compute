@@ -18,7 +18,9 @@
 RWTexture2D<float> Heights;   // normalised 0..1
 RWTexture2D<float4> Fluxes;   // sand leaving each cell towards +x, -x, +y, -y
 RWTexture2D<float4> FluxesDiag;
-RWStructuredBuffer<uint> Unsettled;   // asuint of the largest excess seen (positive floats order like uints)
+// [0] asuint of the largest excess seen (positive floats order like uints); [1..4] min x, min y, max x, max y
+// of the cells still sliding.
+RWStructuredBuffer<uint> Unsettled;
 RWTexture2D<float> Moving;    // 1 while a cell's sand is sliding (or was just edited), else 0
 RWTexture2D<float> Depths;    // depth (mm) / 65535, like an R16 Kinect frame (RHalf, so it filters on mobile)
 StructuredBuffer<float> Delta;
@@ -30,6 +32,10 @@ int RowCount;
 float MaxStep;   // largest height difference between neighbours that sand holds (angle of repose)
 float Rate;      // share of the excess moved to each neighbour per iteration (stable up to 1/8 with 8 neighbours)
 int TrackExcess;
+// Flux, Apply and ToDepth only run over this rectangle (cells RectMin .. RectMin + RectSize - 1): the part of
+// the field where sand can be moving. Sand outside it is still.
+int2 RectMin;
+int2 RectSize;
 float Tolerance;
 float Inertia;
 float Variability;
@@ -62,6 +68,7 @@ static const int2 Dirs[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1),
                               int2(1, 1), int2(-1, -1), int2(1, -1), int2(-1, 1) };
 
 bool Inside(int2 p) { return p.x >= 0 && p.y >= 0 && p.x < Width && p.y < Height; }
+bool InRect(int2 p) { return p.x >= RectMin.x && p.y >= RectMin.y && p.x < RectMin.x + RectSize.x && p.y < RectMin.y + RectSize.y; }
 
 // Fixed per-cell value in 0..1.
 float CellNoise(int2 p)
@@ -72,8 +79,8 @@ float CellNoise(int2 p)
 [numthreads(8, 8, 1)]
 void Flux(uint3 id : SV_DispatchThreadID)
 {
-	int2 p = int2(id.xy);
-	if (p.x >= Width || p.y >= Height) return;
+	int2 p = int2(id.xy) + RectMin;
+	if (!InRect(p) || p.x >= Width || p.y >= Height) return;
 	float h = Heights[p];
 	float limit = MaxStep * (1 + Variability * (CellNoise(p) * 2 - 1));
 	float excess8[8];
@@ -102,27 +109,41 @@ void Flux(uint3 id : SV_DispatchThreadID)
 	Fluxes[p] = float4(out8[0], out8[1], out8[2], out8[3]) * scale;
 	FluxesDiag[p] = float4(out8[4], out8[5], out8[6], out8[7]) * scale;
 	// How unsettled the sand still is (largest excess anywhere), read back to know when to stop.
-	if (TrackExcess != 0 && worst > Tolerance) InterlockedMax(Unsettled[0], asuint(worst));
+	if (TrackExcess != 0 && worst > Tolerance)
+	{
+		uint unused;
+		InterlockedMax(Unsettled[0], asuint(worst), unused);
+		InterlockedMin(Unsettled[1], (uint)p.x, unused);
+		InterlockedMin(Unsettled[2], (uint)p.y, unused);
+		InterlockedMax(Unsettled[3], (uint)p.x, unused);
+		InterlockedMax(Unsettled[4], (uint)p.y, unused);
+	}
 }
+
+// Dispatched over the rectangle grown by one cell each side: cells just outside it take in sand that slid
+// out of it (fluxes are only valid inside the rectangle; outside it they count as zero).
+float4 FluxIn(int2 q) { return InRect(q) ? Fluxes[q] : 0; }
+float4 FluxDiagIn(int2 q) { return InRect(q) ? FluxesDiag[q] : 0; }
 
 [numthreads(8, 8, 1)]
 void Apply(uint3 id : SV_DispatchThreadID)
 {
-	int2 p = int2(id.xy);
-	if (p.x >= Width || p.y >= Height) return;
-	float4 f = Fluxes[p];
-	float4 g = FluxesDiag[p];
+	int2 p = int2(id.xy) + RectMin - 1;
+	if (p.x < 0 || p.y < 0 || p.x >= Width || p.y >= Height) return;
+	if (p.x >= RectMin.x + RectSize.x + 1 || p.y >= RectMin.y + RectSize.y + 1) return;
+	float4 f = FluxIn(p);
+	float4 g = FluxDiagIn(p);
 	float h = Heights[p] - (f.x + f.y + f.z + f.w) - (g.x + g.y + g.z + g.w);
 	// In from each neighbour: its flux in the opposite direction.
 	float gained = 0;
-	if (Inside(p + int2(1, 0)))   gained += Fluxes[p + int2(1, 0)].y;
-	if (Inside(p + int2(-1, 0)))  gained += Fluxes[p + int2(-1, 0)].x;
-	if (Inside(p + int2(0, 1)))   gained += Fluxes[p + int2(0, 1)].w;
-	if (Inside(p + int2(0, -1)))  gained += Fluxes[p + int2(0, -1)].z;
-	if (Inside(p + int2(1, 1)))   gained += FluxesDiag[p + int2(1, 1)].y;
-	if (Inside(p + int2(-1, -1))) gained += FluxesDiag[p + int2(-1, -1)].x;
-	if (Inside(p + int2(1, -1)))  gained += FluxesDiag[p + int2(1, -1)].w;
-	if (Inside(p + int2(-1, 1)))  gained += FluxesDiag[p + int2(-1, 1)].z;
+	if (Inside(p + int2(1, 0)))   gained += FluxIn(p + int2(1, 0)).y;
+	if (Inside(p + int2(-1, 0)))  gained += FluxIn(p + int2(-1, 0)).x;
+	if (Inside(p + int2(0, 1)))   gained += FluxIn(p + int2(0, 1)).w;
+	if (Inside(p + int2(0, -1)))  gained += FluxIn(p + int2(0, -1)).z;
+	if (Inside(p + int2(1, 1)))   gained += FluxDiagIn(p + int2(1, 1)).y;
+	if (Inside(p + int2(-1, -1))) gained += FluxDiagIn(p + int2(-1, -1)).x;
+	if (Inside(p + int2(1, -1)))  gained += FluxDiagIn(p + int2(1, -1)).w;
+	if (Inside(p + int2(-1, 1)))  gained += FluxDiagIn(p + int2(-1, 1)).z;
 	Heights[p] = saturate(h + gained);
 	// Sand landing on a cell from a slide sets it moving too, so slides run on down the slope.
 	if (gained > Tolerance * 0.1) Moving[p] = 1;
@@ -132,12 +153,16 @@ void Apply(uint3 id : SV_DispatchThreadID)
 void ClearUnsettled(uint3 id : SV_DispatchThreadID)
 {
 	Unsettled[0] = 0;
+	Unsettled[1] = 0xFFFFFFFF;
+	Unsettled[2] = 0xFFFFFFFF;
+	Unsettled[3] = 0;
+	Unsettled[4] = 0;
 }
 
 [numthreads(8, 8, 1)]
 void ToDepth(uint3 id : SV_DispatchThreadID)
 {
-	int2 p = int2(id.xy);
-	if (p.x >= Width || p.y >= Height) return;
+	int2 p = int2(id.xy) + RectMin;
+	if (!InRect(p) || p.x >= Width || p.y >= Height) return;
 	Depths[p] = lerp(FarDepth, NearDepth, Heights[p]) / 65535.0;   // the sandbox shaders multiply by 65535 (POW_2_16)
 }

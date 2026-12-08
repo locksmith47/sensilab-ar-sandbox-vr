@@ -64,7 +64,7 @@ namespace ARSandbox
         // than this many pixels in the headset, the extra triangles cost a lot on a mobile GPU (tiny triangles
         // shade 2-4x the pixels) and add nothing you can see.
         public bool DistanceLod = true;
-        public float LodMinCellPixels = 3f;
+        public float LodMinCellPixels = 6f;
         // Pixels per radian at the centre of the headset's view (Quest 3 eye buffer ~1832 px over ~105 degrees).
         public float PixelsPerRadian = 1000f;
         public bool UsingCoarseMesh { get; private set; }

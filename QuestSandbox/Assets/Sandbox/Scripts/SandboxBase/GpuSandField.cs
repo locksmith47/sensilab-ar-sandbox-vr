@@ -40,6 +40,32 @@ namespace ARSandbox
         // The largest excess step (normalised height) the last check found.
         public float LastUnsettled { get; private set; }
 
+        // Where sand may be sliding (slump passes only run here), where the depth frame is out of date, and
+        // where the CPU copy is: all in cells, empty when width or height is 0. Sliding sand moves at most one
+        // cell a pass, so the slump area grows by the passes run until a GPU check says where it really is.
+        private RectInt slumpRect, depthRect, readbackRect, editRect;
+        public RectInt SlumpRect { get { return slumpRect; } }
+        private const int EditMargin = 3;
+
+        private static RectInt Union(RectInt a, RectInt b)
+        {
+            if (a.width <= 0 || a.height <= 0) return b;
+            if (b.width <= 0 || b.height <= 0) return a;
+            int x0 = Mathf.Min(a.xMin, b.xMin), y0 = Mathf.Min(a.yMin, b.yMin);
+            int x1 = Mathf.Max(a.xMax, b.xMax), y1 = Mathf.Max(a.yMax, b.yMax);
+            return new RectInt(x0, y0, x1 - x0, y1 - y0);
+        }
+
+        private RectInt Grow(RectInt r, int by)
+        {
+            if (r.width <= 0 || r.height <= 0) return r;
+            int x0 = Mathf.Max(0, r.xMin - by), y0 = Mathf.Max(0, r.yMin - by);
+            int x1 = Mathf.Min(width, r.xMax + by), y1 = Mathf.Min(height, r.yMax + by);
+            return new RectInt(x0, y0, Mathf.Max(0, x1 - x0), Mathf.Max(0, y1 - y0));
+        }
+
+        private RectInt Full { get { return new RectInt(0, 0, width, height); } }
+
         // Edits since the last upload, and the rows they touch.
         private readonly float[] delta;
         private int dirtyY0 = int.MaxValue, dirtyY1 = -1;
@@ -109,7 +135,7 @@ namespace ARSandbox
             fluxRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux");
             fluxDiagRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux Diagonal");
             movingRT = MakeRT(RenderTextureFormat.RFloat, "Sand Moving");
-            unsettledBuffer = new ComputeBuffer(1, sizeof(uint));
+            unsettledBuffer = new ComputeBuffer(5, sizeof(uint));
             // RHalf like the sandbox's own depth textures: linear filtering of 32-bit float isn't guaranteed on
             // mobile GPUs.
             DepthTexture = MakeRT(RenderTextureFormat.RHalf, "Sand Depth Frame");
@@ -156,6 +182,8 @@ namespace ARSandbox
             Settled = false;
             unsettledFrame = frame;
             int y = i / width;
+            int x = i - y * width;
+            editRect = Union(editRect, new RectInt(x, y, 1, 1));
             if (y < dirtyY0) dirtyY0 = y;
             if (y + 1 > dirtyY1) dirtyY1 = y + 1;
         }
@@ -191,6 +219,8 @@ namespace ARSandbox
                 foreach (Upload u in history) ReturnRows(u);
                 history.Clear();
                 ignoreReadbacksBefore = frame + 1;   // older readbacks hold the old terrain
+                slumpRect = depthRect = readbackRect = editsSinceMeasure = Full;
+                editRect = new RectInt();
                 changed = true;
             }
             else if (dirtyY1 > dirtyY0)
@@ -210,11 +240,29 @@ namespace ARSandbox
                 System.Array.Clear(delta, start, count);
                 dirtyY0 = int.MaxValue;
                 dirtyY1 = -1;
+                RectInt edited = Grow(editRect, EditMargin);
+                editsSinceMeasure = Union(editsSinceMeasure, edited);
+                slumpRect = Union(slumpRect, edited);
+                depthRect = Union(depthRect, edited);
+                editRect = new RectInt();
                 changed = true;
             }
 
-            if (slump && maxStep01 > 0)
+            // Nowhere left where sand could be sliding (and no check on its way): settled.
+            if (slump && (slumpRect.width <= 0 || slumpRect.height <= 0) && !unsettledPending) Settled = true;
+
+            if (slump && maxStep01 > 0 && slumpRect.width > 0 && slumpRect.height > 0)
             {
+                lastIterations = iterations;
+                // Room for every pass this frame to move sand one cell further.
+                slumpRect = Grow(slumpRect, iterations);
+                shader.SetInts("RectMin", slumpRect.xMin, slumpRect.yMin);
+                shader.SetInts("RectSize", slumpRect.width, slumpRect.height);
+                int fluxX = (slumpRect.width + 7) / 8, fluxY = (slumpRect.height + 7) / 8;
+                int applyX = (slumpRect.width + 2 + 7) / 8, applyY = (slumpRect.height + 2 + 7) / 8;
+                RectInt touched = Grow(slumpRect, 1);
+                depthRect = Union(depthRect, touched);
+                readbackRect = Union(readbackRect, touched);
                 shader.SetFloat("MaxStep", maxStep01);
                 shader.SetFloat("Rate", rate);
                 shader.SetFloat("Tolerance", tolerance01);
@@ -237,8 +285,8 @@ namespace ARSandbox
                     bool last = it == iterations - 1;
                     if (last && measure) shader.Dispatch(kClearUnsettled, 1, 1, 1);
                     shader.SetInt("TrackExcess", last && measure ? 1 : 0);
-                    shader.Dispatch(kFlux, groupsX, groupsY, 1);
-                    shader.Dispatch(kApply, groupsX, groupsY, 1);
+                    shader.Dispatch(kFlux, fluxX, fluxY, 1);
+                    shader.Dispatch(kApply, applyX, applyY, 1);
                 }
                 if (measure) RequestUnsettled();
                 changed = true;
@@ -258,50 +306,86 @@ namespace ARSandbox
                 shader.SetFloat("FarDepth", farDepth);
                 shader.SetTexture(kToDepth, "Heights", heightsRT);
                 shader.SetTexture(kToDepth, "Depths", DepthTexture);
-                shader.Dispatch(kToDepth, groupsX, groupsY, 1);
-                if (!readbackPending) RequestReadback(heights);
+                if (depthRect.width > 0 && depthRect.height > 0)
+                {
+                    shader.SetInts("RectMin", depthRect.xMin, depthRect.yMin);
+                    shader.SetInts("RectSize", depthRect.width, depthRect.height);
+                    shader.Dispatch(kToDepth, (depthRect.width + 7) / 8, (depthRect.height + 7) / 8, 1);
+                    depthRect = new RectInt();
+                }
             }
+            // The CPU copy follows the GPU (one readback in flight at a time; what changes meanwhile waits).
+            if (!readbackPending && readbackRect.width > 0 && readbackRect.height > 0) RequestReadback(heights);
             frame++;
             return changed;
         }
 
+        private int lastIterations = 1;
+        // Edits uploaded since the last measurement was requested (so a late measurement doesn't drop them).
+        private RectInt editsSinceMeasure;
+
         private void RequestUnsettled()
         {
             unsettledPending = true;
+            editsSinceMeasure = new RectInt();
             int taken = frame;
             AsyncGPUReadback.Request(unsettledBuffer, request =>
             {
                 unsettledPending = false;
                 if (request.hasError || unsettledBuffer == null) return;
-                uint bits = request.GetData<uint>()[0];
+                NativeArray<uint> data = request.GetData<uint>();
+                uint bits = data[0];
                 LastUnsettled = System.BitConverter.ToSingle(System.BitConverter.GetBytes(bits), 0);
                 // Only counts if nothing was edited after this measurement was taken.
                 if (taken >= unsettledFrame) Settled = bits == 0;
+                // Where sand was still sliding then; it can have moved one cell a pass since (and edits since
+                // then are in editRect or were added to slumpRect after `taken`).
+                int lag = Mathf.Max(1, frame - taken + 1) * Mathf.Max(1, lastIterations) + EditMargin;
+                RectInt sliding = bits == 0 || data[1] > data[3] ? new RectInt()
+                    : new RectInt((int)data[1], (int)data[2], (int)(data[3] - data[1] + 1), (int)(data[4] - data[2] + 1));
+                RectInt shrunk = Grow(sliding, lag);
+                slumpRect = Union(shrunk, Grow(editsSinceMeasure, lag));
             });
         }
 
+        // Reads back the part of the heights that changed on the GPU (readbackRect) into the CPU copy, then adds
+        // the edits made since on top.
         private void RequestReadback(float[] heights)
         {
             readbackPending = true;
             int taken = frame;
+            RectInt region = readbackRect;
+            readbackRect = new RectInt();
             RenderTexture rt = heightsRT;
-            AsyncGPUReadback.Request(rt, 0, request =>
+            AsyncGPUReadback.Request(rt, 0, region.xMin, region.width, region.yMin, region.height, 0, 1, request =>
             {
                 readbackPending = false;
-                if (request.hasError || rt != heightsRT || taken < ignoreReadbacksBefore) return;
+                if (request.hasError || rt != heightsRT || taken < ignoreReadbacksBefore)
+                {
+                    // Lost: read that part again next time.
+                    if (rt == heightsRT && taken >= ignoreReadbacksBefore) readbackRect = Union(readbackRect, region);
+                    return;
+                }
                 NativeArray<float> data = request.GetData<float>();
-                if (data.Length != heights.Length) return;
-                data.CopyTo(heights);
+                if (data.Length != region.width * region.height) return;
+                for (int row = 0; row < region.height; row++)
+                    NativeArray<float>.Copy(data, row * region.width, heights, (region.yMin + row) * width + region.xMin, region.width);
                 // Add back what was edited after the readback was taken: uploads since, and edits not uploaded.
                 DropHistoryUpTo(taken);
                 foreach (Upload u in history)
                 {
-                    int start = u.Y0 * width;
-                    for (int k = 0; k < u.Count; k++) heights[start + k] += u.Rows[k];
+                    int y0 = Mathf.Max(u.Y0, region.yMin), y1 = Mathf.Min(u.Y1, region.yMax);
+                    for (int y = y0; y < y1; y++)
+                    {
+                        int rowStart = (y - u.Y0) * width;
+                        for (int x = region.xMin; x < region.xMax; x++) heights[y * width + x] += u.Rows[rowStart + x];
+                    }
                 }
                 if (dirtyY1 > dirtyY0)
                 {
-                    for (int k = dirtyY0 * width; k < dirtyY1 * width; k++) heights[k] += delta[k];
+                    int y0 = Mathf.Max(dirtyY0, region.yMin), y1 = Mathf.Min(dirtyY1, region.yMax);
+                    for (int y = y0; y < y1; y++)
+                        for (int x = region.xMin; x < region.xMax; x++) heights[y * width + x] += delta[y * width + x];
                 }
             });
         }
