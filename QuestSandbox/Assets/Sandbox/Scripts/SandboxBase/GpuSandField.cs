@@ -278,6 +278,7 @@ namespace ARSandbox
                 shader.SetTexture(kFlux, "Fluxes", fluxRT);
                 shader.SetTexture(kFlux, "FluxesDiag", fluxDiagRT);
                 shader.SetBuffer(kFlux, "Unsettled", unsettledBuffer);
+                shader.SetBuffer(kApply, "Unsettled", unsettledBuffer);
                 shader.SetTexture(kApply, "Heights", heightsRT);
                 shader.SetTexture(kApply, "Fluxes", fluxRT);
                 shader.SetTexture(kApply, "FluxesDiag", fluxDiagRT);
