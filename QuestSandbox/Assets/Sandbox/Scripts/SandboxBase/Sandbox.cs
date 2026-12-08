@@ -538,7 +538,7 @@ namespace ARSandbox
             NormalMaterial.SetFloat("_ColourScaleGamma", ColourScaleGamma);
 
             setInitialLowPassData = true;
-            SandboxResolution = SandboxResolution.Downsampled_1x;
+            SandboxResolution = SimQuality.HalfResolution ? SandboxResolution.Downsampled_2x : SandboxResolution.Downsampled_1x;
             
             InitialiseBuffers();
             
@@ -563,7 +563,18 @@ namespace ARSandbox
             ResizeBoxColliders();
 
             SandboxReady = true;
+            if (SandboxResolution == SandboxResolution.Downsampled_2x) SandboxDataCamera.UpdateSandboxResolution(SandboxResolution);
             if (OnSandboxReady != null) OnSandboxReady();
+        }
+        // Settings > General > Half resolution changed (SimQuality): draw the sand from the half-size mesh (or back).
+        public void ApplySimQuality()
+        {
+            if (!SandboxReady) return;
+            if (SandboxResolution != SandboxResolution.Downsampled_1x && SandboxResolution != SandboxResolution.Downsampled_2x) return;
+            SandboxResolution = SimQuality.HalfResolution ? SandboxResolution.Downsampled_2x : SandboxResolution.Downsampled_1x;
+            SandboxDataCamera.UpdateSandboxResolution(SandboxResolution);
+            ProcessSandboxData();
+            if (OnNewProcessedData != null) OnNewProcessedData();
         }
         private void InitialiseBuffers()
         {

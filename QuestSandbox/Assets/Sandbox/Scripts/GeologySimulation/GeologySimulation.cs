@@ -102,7 +102,8 @@ namespace ARSandbox.GeologySimulation
         private void CreateRenderTextures()
         {
             Point heightTexSize = sandboxDescriptor.DataSize;
-            Point surfaceSize = new Point(1920, (int)(1920.0f * (float)heightTexSize.y / (float)heightTexSize.x));
+            int surfaceWidth = SimQuality.Scale(1920);   // halved by Settings > General > Half resolution
+            Point surfaceSize = new Point(surfaceWidth, (int)(surfaceWidth * (float)heightTexSize.y / (float)heightTexSize.x));
 
             geologySurfaceRT = new RenderTexture(surfaceSize.x, surfaceSize.y, 0, RenderTextureFormat.ARGBFloat);
             geologySurfaceRT.enableRandomWrite = true;
