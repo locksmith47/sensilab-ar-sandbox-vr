@@ -7,8 +7,11 @@
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.XR;
 
 namespace ARSandbox
 {
@@ -69,6 +72,10 @@ namespace ARSandbox
 
         private Transform panelAnchor;
         private Transform trayAnchor;
+        // Default poses (relative to a user standing at the floor origin), kept to re-place things near the head.
+        private Vector3 panelDefaultPos, trayDefaultPos;
+        private Quaternion panelDefaultRot = Quaternion.identity, trayDefaultRot = Quaternion.identity;
+        private bool haveDefaults;
 
         // Called by SecondDisplayHandler before it sizes the canvas.
         public void Apply(SecondDisplayHandler display)
@@ -96,6 +103,9 @@ namespace ARSandbox
                     PanelDistanceMetres, PanelBearingDegrees, PanelCentreHeightMetres, EyeHeightMetres);
                 SizePanelExtras(panelAnchor, width, height, pivot);
             }
+            if (panelAnchor != null) { panelDefaultPos = panelAnchor.position; panelDefaultRot = panelAnchor.rotation; }
+            if (trayAnchor != null) { trayDefaultPos = trayAnchor.position; trayDefaultRot = trayAnchor.rotation; }
+            haveDefaults = true;
             if (RememberLayout)
             {
                 Restore(panelAnchor, "panel");
@@ -233,6 +243,88 @@ namespace ARSandbox
             mat.EnableKeyword("_EMISSION");
             mat.SetColor("_EmissionColor", colour * fill);
             mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        }
+
+        // ------ Keeping the tray and panel within reach ------
+        // The layout is in floor-origin room coordinates, but the headset's origin isn't always where that assumes
+        // (standalone Quest can start with a different floor or origin than Link, and a saved layout can come from
+        // another origin), which left the tray and panel under the floor. Once the head is tracked, anything out
+        // of reach of the head is put back in front of the user, at the default spot relative to their head. This
+        // runs again when the headset's tracking origin changes (recentring, boundary changes).
+        private readonly List<XRInputSubsystem> inputSubsystems = new List<XRInputSubsystem>();
+        private bool recheckQueued;
+
+        private IEnumerator Start()
+        {
+            float giveUp = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < giveUp && !HeadTracked()) yield return null;
+            // A few frames for the camera to take the tracked pose.
+            for (int i = 0; i < 3; i++) yield return null;
+            // No headset (editor without XR, automated checks): leave the layout alone.
+            if (!HeadTracked()) yield break;
+            KeepInReach("start");
+            SubsystemManager.GetSubsystems(inputSubsystems);
+            foreach (var input in inputSubsystems) input.trackingOriginUpdated += OnTrackingOriginUpdated;
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var input in inputSubsystems) if (input != null) input.trackingOriginUpdated -= OnTrackingOriginUpdated;
+        }
+
+        private void OnTrackingOriginUpdated(XRInputSubsystem input)
+        {
+            if (!recheckQueued && isActiveAndEnabled) StartCoroutine(RecheckSoon());
+        }
+
+        private IEnumerator RecheckSoon()
+        {
+            recheckQueued = true;
+            for (int i = 0; i < 3; i++) yield return null;
+            recheckQueued = false;
+            if (HeadTracked()) KeepInReach("tracking origin changed");
+        }
+
+        private static bool HeadTracked()
+        {
+            if (Camera.main == null) return false;
+            InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            bool tracked;
+            return head.isValid && head.TryGetFeatureValue(CommonUsages.isTracked, out tracked) && tracked;
+        }
+
+        // Tray top between 1.5 m below the eyes and level with them, panel centre within about a metre of eye
+        // height, both within a few metres sideways.
+        private static bool InReach(Transform t, Vector3 eye, float below, float above, float across)
+        {
+            if (t == null) return true;
+            Vector3 d = t.position - eye;
+            if (float.IsNaN(d.x) || float.IsNaN(d.y) || float.IsNaN(d.z)) return false;
+            return d.y > -below && d.y < above && new Vector2(d.x, d.z).magnitude < across;
+        }
+
+        public void KeepInReach(string why)
+        {
+            if (!haveDefaults || Camera.main == null) return;
+            Transform head = Camera.main.transform;
+            Vector3 eye = head.position;
+            bool trayOk = InReach(trayAnchor, eye, 1.5f, 0.1f, 3f);
+            bool panelOk = InReach(panelAnchor, eye, 1.2f, 0.8f, 4f);
+            if (trayOk && panelOk) return;
+            Debug.Log("[VRRoomLayout] Tray/panel out of reach (" + why + "; eye at " + eye.ToString("F2") + ", tray at " +
+                      (trayAnchor != null ? trayAnchor.position.ToString("F2") : "-") + ", panel at " +
+                      (panelAnchor != null ? panelAnchor.position.ToString("F2") : "-") + "): placing them in front of you.");
+            // The default layout's frame: a user at the origin with eyes at EyeHeightMetres looking along +Z.
+            // Moved so that user stands where the head is, facing the way it faces.
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.ProjectOnPlane(head.up, Vector3.up);
+            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+            Quaternion yaw = Quaternion.LookRotation(forward.normalized, Vector3.up);
+            Vector3 origin = new Vector3(eye.x, eye.y - EyeHeightMetres, eye.z);
+            // Both move together, so the panel stays beside the tray.
+            if (trayAnchor != null) trayAnchor.SetPositionAndRotation(origin + yaw * trayDefaultPos, yaw * trayDefaultRot);
+            if (panelAnchor != null) panelAnchor.SetPositionAndRotation(origin + yaw * panelDefaultPos, yaw * panelDefaultRot);
+            Save();
         }
 
         // ------ Remembering where the user left things ------

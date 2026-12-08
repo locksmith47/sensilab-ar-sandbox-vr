@@ -17,6 +17,7 @@ namespace ARSandbox
         private UI_SandboxSettings settings;
         private Toggle wholeHandToggle;
         private Toggle perfToggle;
+        private Toggle hzToggle;
         private HandSculpt handSculpt;
         private Slider opacitySlider;
         private UI_SliderText opacityText;
@@ -93,7 +94,19 @@ namespace ARSandbox
                 perfToggle.onValueChanged.AddListener(VRPerformance.SetShowOverlay);
             }
             SetText(perfCopy, "Description", "Show performance");
-            built = new[] { title, row, handCopy, perfCopy };
+            // "90 Hz display": asks the headset for 90 Hz instead of the default 72 (VRPerformance).
+            GameObject hzCopy = Instantiate(toggleRow.gameObject, generalPanel, false);
+            hzCopy.name = "HighRefreshToggle";
+            hzCopy.SetActive(true);
+            hzCopy.transform.SetSiblingIndex(insertAt++);
+            hzToggle = hzCopy.GetComponentInChildren<Toggle>(true);
+            if (hzToggle != null)
+            {
+                hzToggle.onValueChanged = new Toggle.ToggleEvent();
+                hzToggle.onValueChanged.AddListener(VRPerformance.SetHighRefresh);
+            }
+            SetText(hzCopy, "Description", "90 Hz display (72 Hz when off)");
+            built = new[] { title, row, handCopy, perfCopy, hzCopy };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -131,6 +144,7 @@ namespace ARSandbox
             if (vrCamera == null) return;
             if (wholeHandToggle != null && handSculpt != null) wholeHandToggle.SetIsOnWithoutNotify(handSculpt.WholeHand);
             if (perfToggle != null) perfToggle.SetIsOnWithoutNotify(VRPerformance.ShowOverlay);
+            if (hzToggle != null) hzToggle.SetIsOnWithoutNotify(VRPerformance.HighRefresh);
             if (opacitySlider != null)
             {
                 opacitySlider.SetValueWithoutNotify(Mathf.Round(vrCamera.MapOverlayOpacity * 100f));
