@@ -241,7 +241,11 @@ namespace ARSandbox
                 if (aboveBed >= surface)
                 {
                     if (aboveBed - surface <= MaxPinchHeightMetres)
+                    {
                         DepthSource.ApplyBrush(uv, BrushRadiusMetres / SandboxVRCamera.SandpitSizeMetres().x, RaiseRate * Time.deltaTime);
+                        // Raised sand slides down like poured sand, so pinching can't build needle-thin spires.
+                        Sand.RelaxAround(point, BrushRadiusMetres * 2f);
+                    }
                     return;
                 }
             }

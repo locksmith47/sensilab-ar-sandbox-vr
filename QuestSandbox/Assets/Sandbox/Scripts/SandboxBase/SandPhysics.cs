@@ -29,6 +29,11 @@ namespace ARSandbox
         // Steepest slope sand holds; steeper sand slides down after being dug, dropped or pushed.
         [Range(10, 70)] public float AngleOfReposeDegrees = 40f;
         public int RelaxIterations = 3;
+        // Steep sand anywhere (spires from pinching, steep pours) slowly slumps to the angle of repose: one pass
+        // over this many rows of the height map each frame, so the whole map is covered every few frames.
+        public bool SlumpEverywhere = true;
+        public int SlumpRowsPerFrame = 64;
+        private int slumpRow;
 
         [Header("Flying sand")]
         // Size of each clump a throw or pour breaks into.
@@ -183,6 +188,7 @@ namespace ARSandbox
 
         private void Update()
         {
+            if (SlumpEverywhere && Ready) Slump();
             if (clumps.Count == 0) return;
             if (!Ready)
             {
@@ -235,6 +241,15 @@ namespace ARSandbox
                 }
                 c.Visual.position = next;
             }
+        }
+
+        private void Slump()
+        {
+            int rows = DepthSource.GetFrameSize().y;
+            int count = Mathf.Clamp(SlumpRowsPerFrame, 1, rows);
+            if (slumpRow >= rows) slumpRow = 0;
+            DepthSource.RelaxRows(slumpRow, slumpRow + count, MaxStep01);
+            slumpRow += count;
         }
 
         private static bool InPit(Vector2 uv)

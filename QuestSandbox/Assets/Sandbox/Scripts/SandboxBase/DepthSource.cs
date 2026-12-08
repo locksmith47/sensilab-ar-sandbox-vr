@@ -348,6 +348,27 @@ namespace ARSandbox
             if (changed) DepthFromHeights(x0, y0, x1, y1);
         }
 
+        // One slide-downhill pass over rows y0..y1-1 across the whole width (and into row y1), for the slow
+        // slump that runs over the whole height map a band at a time. True if any sand moved.
+        public bool RelaxRows(int y0, int y1, float maxStep01)
+        {
+            if (maxStep01 <= 0) return false;
+            y0 = Mathf.Clamp(y0, 0, FRAME_HEIGHT);
+            y1 = Mathf.Clamp(y1, y0, FRAME_HEIGHT);
+            bool changed = false;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = 0; x < FRAME_WIDTH; x++)
+                {
+                    int i = y * FRAME_WIDTH + x;
+                    if (x + 1 < FRAME_WIDTH) changed |= Slide(i, i + 1, maxStep01);
+                    if (y + 1 < FRAME_HEIGHT) changed |= Slide(i, i + FRAME_WIDTH, maxStep01);
+                }
+            }
+            if (changed) DepthFromHeights(0, y0, FRAME_WIDTH, Mathf.Min(FRAME_HEIGHT, y1 + 1));
+            return changed;
+        }
+
         private bool Slide(int a, int b, float maxStep01)
         {
             float diff = heights[a] - heights[b];

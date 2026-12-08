@@ -68,6 +68,8 @@ namespace ARSandbox
         // 4x higher than the starting terrain, so 0.5 keeps the usual ground colourful and saves the top colours
         // for tall piles. 1 = linear, as the original.
         [Range(0.2f, 1f)] public float ColourScaleGamma = 0.5f;
+        // Contour lines a constant width on screen (VR, seen from any angle) rather than a band of the height map.
+        public bool ScreenSpaceContours = true;
 
         [Range(0, 50)]
         // The Kinect noise filter (slow low-pass + hold time) delays every change by about a second.
@@ -365,6 +367,7 @@ namespace ARSandbox
             material.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             material.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
             material.SetFloat("_ColourScaleGamma", ColourScaleGamma);
+            material.SetFloat("_ScreenSpaceContours", ScreenSpaceContours ? 1f : 0f);
             material.SetTexture("_HeightTex", CurrentDepthTexture);
             material.SetTexture("_ColorScaleTex", ColourScaleTexture);
             material.SetTexture("_LabelMaskTex", TopographyLabelMaskTex);
