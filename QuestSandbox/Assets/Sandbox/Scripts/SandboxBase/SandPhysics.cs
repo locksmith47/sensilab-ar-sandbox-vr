@@ -27,7 +27,7 @@ namespace ARSandbox
 
         [Header("Sand")]
         // Steepest slope sand holds; steeper sand slides down after being dug, dropped or pushed.
-        [Range(10, 70)] public float AngleOfReposeDegrees = 40f;
+        [Range(10, 70)] public float AngleOfReposeDegrees = 35f;
         public int RelaxIterations = 3;
         // Steep sand anywhere (spires from pinching, steep pours) slowly slumps to the angle of repose: one pass
         // over this many rows of the height map each frame, so the whole map is covered every few frames.
@@ -188,7 +188,12 @@ namespace ARSandbox
 
         private void Update()
         {
-            if (SlumpEverywhere && Ready) Slump();
+            if (Ready)
+            {
+                // On the GPU, DepthSource slumps the whole map every frame after an edit; on the CPU, a band here.
+                DepthSource.SlumpMaxStep01 = SlumpEverywhere ? MaxStep01 : 0;
+                if (SlumpEverywhere && !DepthSource.GpuSlump) Slump();
+            }
             if (clumps.Count == 0) return;
             if (!Ready)
             {

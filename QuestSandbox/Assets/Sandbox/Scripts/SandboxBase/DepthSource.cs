@@ -29,6 +29,7 @@ namespace ARSandbox
     // Replaces the Kinect. Produces a depth frame (in Kinect-style millimetres, larger = further away = lower sand)
     // from a mock recording, a height map texture or a flat bed, and lets the heights be edited at runtime.
     // This file keeps the GUID of the old KinectManager.cs so existing scene references survive.
+    [DefaultExecutionOrder(1000)]   // LateUpdate after the hands and tools have edited the sand this frame
     public class DepthSource : MonoBehaviour
     {
         public enum SourceMode
@@ -72,6 +73,20 @@ namespace ARSandbox
         public float ResendRateHz = 0;
 
         public float NearDepth = 200;
+
+        [Header("Sand on the GPU")]
+        // Keep the height field on the GPU (GpuSandField): steep sand slumps there, several passes a frame, and
+        // the depth frame goes straight to the sandbox. Off (or no compute support): all on the CPU, as before.
+        public bool UseGpu = true;
+        public int SlumpIterationsPerFrame = 8;
+        [Range(0.05f, 0.25f)] public float SlumpRate = 0.2f;
+        // Keeps slumping this long after the last edit, then stops (nothing changes once settled).
+        public float SlumpSettleSeconds = 3f;
+        // Largest step between neighbouring pixels (normalised height) that sand holds. Set by SandPhysics from
+        // its angle of repose; 0 = no slumping.
+        [System.NonSerialized] public float SlumpMaxStep01 = 0;
+        private GpuSandField gpu;
+        private float slumpUntil;
         public float FarDepth = 1400;
 
         public delegate void OnDataStarted_Delegate();
@@ -117,7 +132,49 @@ namespace ARSandbox
                 SetFlat(FlatHeight);
             }
 
+            if (UseGpu && GpuSandField.Supported)
+            {
+                var cs = Resources.Load<ComputeShader>("SandLook/SandSlump");
+                if (cs != null)
+                {
+                    gpu = new GpuSandField(cs, FRAME_WIDTH, FRAME_HEIGHT);
+                    gpu.ReplaceAll();
+                    slumpUntil = Time.time + SlumpSettleSeconds;
+                    gpu.Step(heights, false, 0, 0, SlumpRate, NearDepth, FarDepth);
+                }
+                else Debug.LogWarning("DepthSource: SandLook/SandSlump compute shader missing; sand stays on the CPU.");
+            }
+
             StartCoroutine(StartStream());
+        }
+
+        private void LateUpdate()
+        {
+            if (gpu == null) return;
+            bool slump = Time.time < slumpUntil && SlumpMaxStep01 > 0;
+            if (gpu.Step(heights, slump, SlumpIterationsPerFrame, SlumpMaxStep01, SlumpRate, NearDepth, FarDepth))
+                newData = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (gpu != null) gpu.Release();
+            gpu = null;
+        }
+
+        // The depth frame as a GPU texture (depth mm / 65535, like an R16 frame), when the sand is on the GPU.
+        // Null: use GetCurrentData.
+        public Texture GpuDepthTexture { get { return gpu != null ? gpu.DepthTexture : null; } }
+        // Steep sand is slumped everywhere on the GPU, so local CPU relaxing isn't needed.
+        public bool GpuSlump { get { return gpu != null; } }
+        public void ConsumeNewData() { newData = false; }
+
+        // A CPU edit of one cell, passed on to the GPU copy.
+        private void Add(int i, float d)
+        {
+            if (d == 0) return;
+            heights[i] += d;
+            if (gpu != null) gpu.Record(i, d);
         }
 
         private IEnumerator StartStream()
@@ -238,7 +295,7 @@ namespace ARSandbox
                     if (d2 >= 1) continue;
                     float falloff = (1 - d2) * (1 - d2);
                     int i = y * FRAME_WIDTH + x;
-                    heights[i] = Mathf.Clamp01(heights[i] + amount * falloff);
+                    Add(i, Mathf.Clamp01(heights[i] + amount * falloff) - heights[i]);
                 }
             }
             DepthFromHeights(x0, y0, x1, y1);
@@ -269,7 +326,7 @@ namespace ARSandbox
                     int i = y * FRAME_WIDTH + x;
                     float cut = Mathf.Min(heights[i] - Mathf.Max(0, allowed), maxStep01);
                     if (cut <= 0) continue;
-                    heights[i] -= cut;
+                    Add(i, -cut);
                     removed += cut;
                 }
             }
@@ -301,7 +358,7 @@ namespace ARSandbox
                         if (pass == 0) { total += w; continue; }
                         int i = y * FRAME_WIDTH + x;
                         float before = heights[i];
-                        heights[i] = Mathf.Min(1, before + w * scale);
+                        Add(i, Mathf.Min(1, before + w * scale) - before);
                         volume -= heights[i] - before;
                     }
                 }
@@ -330,7 +387,7 @@ namespace ARSandbox
         {
             int x0, y0, x1, y1;
             float cx, cy, radiusPx;
-            if (iterations <= 0 || maxStep01 <= 0) return;
+            if (iterations <= 0 || maxStep01 <= 0 || gpu != null) return;
             if (!BrushBounds(uv, radius, 4, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return;
             bool changed = false;
             for (int it = 0; it < iterations; it++)
@@ -352,7 +409,7 @@ namespace ARSandbox
         // slump that runs over the whole height map a band at a time. True if any sand moved.
         public bool RelaxRows(int y0, int y1, float maxStep01)
         {
-            if (maxStep01 <= 0) return false;
+            if (maxStep01 <= 0 || gpu != null) return false;
             y0 = Mathf.Clamp(y0, 0, FRAME_HEIGHT);
             y1 = Mathf.Clamp(y1, y0, FRAME_HEIGHT);
             bool changed = false;
@@ -376,8 +433,8 @@ namespace ARSandbox
             if (excess <= 0) return false;
             // Move a quarter of the excess: stable with four neighbours each pulling at once.
             float move = excess * 0.25f * Mathf.Sign(diff);
-            heights[a] -= move;
-            heights[b] += move;
+            Add(a, -move);
+            Add(b, move);
             return true;
         }
 
@@ -396,6 +453,14 @@ namespace ARSandbox
 
         private void DepthFromHeights(int x0, int y0, int x1, int y1)
         {
+            if (gpu != null)
+            {
+                // Edits reach the GPU through Add; a whole new terrain is uploaded as it is. Either way the
+                // sand settles from here.
+                if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll();
+                slumpUntil = Time.time + SlumpSettleSeconds;
+                return;
+            }
             for (int y = y0; y < y1; y++)
             {
                 for (int x = x0; x < x1; x++)

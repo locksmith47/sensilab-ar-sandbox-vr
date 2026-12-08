@@ -1,0 +1,208 @@
+//
+//  GpuSandField.cs
+//
+//  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+//
+
+using System.Collections.Generic;
+using Unity.Collections;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace ARSandbox
+{
+    // The sand height field on the GPU, for DepthSource. The hands and tools still edit DepthSource's CPU heights
+    // (they need the volumes they move); each frame those changes are uploaded as deltas, the GPU lets steep
+    // sand slump to the angle of repose (several passes a frame, Resources/SandLook/SandSlump.compute), and
+    // writes the depth frame the sandbox processes, so it never goes through the CPU. The CPU heights are kept
+    // in step with an async readback: when one arrives, the edits made since it was taken are added back on top.
+    public class GpuSandField
+    {
+        public RenderTexture DepthTexture { get; private set; }
+
+        private readonly ComputeShader shader;
+        private readonly int width, height;
+        private readonly int kAddDelta, kSetHeights, kFlux, kApply, kToDepth;
+        private RenderTexture heightsRT, fluxRT;
+        private ComputeBuffer deltaBuffer;
+
+        // Edits since the last upload, and the rows they touch.
+        private readonly float[] delta;
+        private int dirtyY0 = int.MaxValue, dirtyY1 = -1;
+        private bool fullUpload;
+
+        // Uploaded edits that a readback in flight won't include yet.
+        private class Upload
+        {
+            public int Frame, Y0, Y1;
+            public float[] Rows;
+        }
+        private readonly List<Upload> history = new List<Upload>();
+        private int frame;
+        private int ignoreReadbacksBefore;
+        private bool readbackPending;
+
+        public static bool Supported
+        {
+            get { return SystemInfo.supportsComputeShaders && SystemInfo.supportsAsyncGPUReadback; }
+        }
+
+        public GpuSandField(ComputeShader shader, int width, int height)
+        {
+            this.shader = shader;
+            this.width = width;
+            this.height = height;
+            delta = new float[width * height];
+            kAddDelta = shader.FindKernel("AddDelta");
+            kSetHeights = shader.FindKernel("SetHeights");
+            kFlux = shader.FindKernel("Flux");
+            kApply = shader.FindKernel("Apply");
+            kToDepth = shader.FindKernel("ToDepth");
+            heightsRT = MakeRT(RenderTextureFormat.RFloat, "Sand Heights");
+            fluxRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux");
+            // RHalf like the sandbox's own depth textures: linear filtering of 32-bit float isn't guaranteed on
+            // mobile GPUs.
+            DepthTexture = MakeRT(RenderTextureFormat.RHalf, "Sand Depth Frame");
+            DepthTexture.filterMode = FilterMode.Bilinear;
+            deltaBuffer = new ComputeBuffer(width * height, sizeof(float));
+            shader.SetInt("Width", width);
+            shader.SetInt("Height", height);
+        }
+
+        private RenderTexture MakeRT(RenderTextureFormat format, string name)
+        {
+            var rt = new RenderTexture(width, height, 0, format, RenderTextureReadWrite.Linear)
+            {
+                enableRandomWrite = true,
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                name = name,
+            };
+            rt.Create();
+            return rt;
+        }
+
+        public void Release()
+        {
+            if (heightsRT != null) heightsRT.Release();
+            if (fluxRT != null) fluxRT.Release();
+            if (DepthTexture != null) DepthTexture.Release();
+            if (deltaBuffer != null) deltaBuffer.Release();
+            heightsRT = fluxRT = null;
+            DepthTexture = null;
+            deltaBuffer = null;
+        }
+
+        // A CPU edit of cell i by d (DepthSource has already changed its own copy).
+        public void Record(int i, float d)
+        {
+            delta[i] += d;
+            int y = i / width;
+            if (y < dirtyY0) dirtyY0 = y;
+            if (y + 1 > dirtyY1) dirtyY1 = y + 1;
+        }
+
+        // The whole height field was replaced (new terrain): upload it as it is.
+        public void ReplaceAll()
+        {
+            fullUpload = true;
+        }
+
+        // Once a frame, after the edits: upload them, slump, write the depth frame, and read the heights back.
+        // Returns true if the depth frame changed.
+        public bool Step(float[] heights, bool slump, int iterations, float maxStep01, float rate,
+                         float nearDepth, float farDepth)
+        {
+            if (deltaBuffer == null) return false;
+            int groupsX = (width + 7) / 8, groupsY = (height + 7) / 8;
+            bool changed = false;
+
+            if (fullUpload)
+            {
+                fullUpload = false;
+                deltaBuffer.SetData(heights);
+                shader.SetBuffer(kSetHeights, "Delta", deltaBuffer);
+                shader.SetTexture(kSetHeights, "Heights", heightsRT);
+                shader.Dispatch(kSetHeights, groupsX, groupsY, 1);
+                System.Array.Clear(delta, 0, delta.Length);
+                dirtyY0 = int.MaxValue;
+                dirtyY1 = -1;
+                history.Clear();
+                ignoreReadbacksBefore = frame + 1;   // older readbacks hold the old terrain
+                changed = true;
+            }
+            else if (dirtyY1 > dirtyY0)
+            {
+                int start = dirtyY0 * width, count = (dirtyY1 - dirtyY0) * width;
+                deltaBuffer.SetData(delta, start, start, count);
+                shader.SetInt("RowStart", dirtyY0);
+                shader.SetInt("RowCount", dirtyY1 - dirtyY0);
+                shader.SetBuffer(kAddDelta, "Delta", deltaBuffer);
+                shader.SetTexture(kAddDelta, "Heights", heightsRT);
+                shader.Dispatch(kAddDelta, groupsX, (dirtyY1 - dirtyY0 + 7) / 8, 1);
+                // Kept until a readback taken after this upload arrives.
+                var rows = new float[count];
+                System.Array.Copy(delta, start, rows, 0, count);
+                history.Add(new Upload { Frame = frame, Y0 = dirtyY0, Y1 = dirtyY1, Rows = rows });
+                System.Array.Clear(delta, start, count);
+                dirtyY0 = int.MaxValue;
+                dirtyY1 = -1;
+                changed = true;
+            }
+
+            if (slump && maxStep01 > 0)
+            {
+                shader.SetFloat("MaxStep", maxStep01);
+                shader.SetFloat("Rate", rate);
+                shader.SetTexture(kFlux, "Heights", heightsRT);
+                shader.SetTexture(kFlux, "Fluxes", fluxRT);
+                shader.SetTexture(kApply, "Heights", heightsRT);
+                shader.SetTexture(kApply, "Fluxes", fluxRT);
+                for (int it = 0; it < iterations; it++)
+                {
+                    shader.Dispatch(kFlux, groupsX, groupsY, 1);
+                    shader.Dispatch(kApply, groupsX, groupsY, 1);
+                }
+                changed = true;
+            }
+
+            if (changed)
+            {
+                shader.SetFloat("NearDepth", nearDepth);
+                shader.SetFloat("FarDepth", farDepth);
+                shader.SetTexture(kToDepth, "Heights", heightsRT);
+                shader.SetTexture(kToDepth, "Depths", DepthTexture);
+                shader.Dispatch(kToDepth, groupsX, groupsY, 1);
+                if (!readbackPending) RequestReadback(heights);
+            }
+            frame++;
+            return changed;
+        }
+
+        private void RequestReadback(float[] heights)
+        {
+            readbackPending = true;
+            int taken = frame;
+            RenderTexture rt = heightsRT;
+            AsyncGPUReadback.Request(rt, 0, request =>
+            {
+                readbackPending = false;
+                if (request.hasError || rt != heightsRT || taken < ignoreReadbacksBefore) return;
+                NativeArray<float> data = request.GetData<float>();
+                if (data.Length != heights.Length) return;
+                data.CopyTo(heights);
+                // Add back what was edited after the readback was taken: uploads since, and edits not uploaded.
+                history.RemoveAll(u => u.Frame <= taken);
+                foreach (Upload u in history)
+                {
+                    int start = u.Y0 * width;
+                    for (int k = 0; k < u.Rows.Length; k++) heights[start + k] += u.Rows[k];
+                }
+                if (dirtyY1 > dirtyY0)
+                {
+                    for (int k = dirtyY0 * width; k < dirtyY1 * width; k++) heights[k] += delta[k];
+                }
+            });
+        }
+    }
+}

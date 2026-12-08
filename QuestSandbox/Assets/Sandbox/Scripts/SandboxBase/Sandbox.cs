@@ -368,6 +368,7 @@ namespace ARSandbox
             material.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
             material.SetFloat("_ColourScaleGamma", ColourScaleGamma);
             material.SetFloat("_ScreenSpaceContours", ScreenSpaceContours ? 1f : 0f);
+            material.SetFloat("_MeshZScale", MESH_Z_SCALE);
             material.SetTexture("_HeightTex", CurrentDepthTexture);
             material.SetTexture("_ColorScaleTex", ColourScaleTexture);
             material.SetTexture("_LabelMaskTex", TopographyLabelMaskTex);
@@ -789,8 +790,16 @@ namespace ARSandbox
         {
             if (DepthSource.NewDataReady())
             {
-                depthDataBuffer = DepthSource.GetCurrentData();
-                UpdateRawTexture();
+                if (DepthSource.GpuDepthTexture != null)
+                {
+                    // The depth frame is already on the GPU (sand slumps there); no CPU copy or upload.
+                    DepthSource.ConsumeNewData();
+                }
+                else
+                {
+                    depthDataBuffer = DepthSource.GetCurrentData();
+                    UpdateRawTexture();
+                }
                 ProcessSandboxData();
 
                 if (OnNewProcessedData != null) OnNewProcessedData();
@@ -798,21 +807,22 @@ namespace ARSandbox
         }
         private void ProcessSandboxData()
         {
+            Texture rawDepths = DepthSource.GpuDepthTexture != null ? DepthSource.GpuDepthTexture : rawDepthsTex;
             if (SandboxResolution == SandboxResolution.RawData)
             {
                 // Create downsampled raw data
-                SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepthsTex, rawDepthsRT_DS);
+                SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepths, rawDepthsRT_DS);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepthsRT_DS, rawDepthsRT_DS2);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, rawDepthsRT_DS2, rawDepthsRT_DS3);
 
-                SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, rawDepthsTex, proceduralVertices_Buffer, proceduralUV_Buffer,
+                SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, rawDepths, proceduralVertices_Buffer, proceduralUV_Buffer,
                                                             meshStart, MESH_XY_STRIDE, MESH_Z_SCALE);
                 SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, rawDepthsRT_DS3, collMeshVertices_Buffer, collMeshUV_Buffer, collMeshTris_Buffer,
                                                         meshStart, MESH_XY_STRIDE_DS3, MESH_Z_SCALE);
             }
             else {
                 // Create processed and downsampled depth data
-                Texture initialData = forcedTextureEnabled ? forcedTexture : rawDepthsTex;
+                Texture initialData = forcedTextureEnabled ? forcedTexture : rawDepths;
                 if (setInitialLowPassData)
                 {
                     setInitialLowPassData = false;

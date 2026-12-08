@@ -56,8 +56,33 @@ float _MaxDepth;
 // Colour scale curve: the colour for normalised height h is taken at h^_ColourScaleGamma. Below 1 spreads more of
 // the scale over low ground (VR: the height range is 4x what the terrain usually uses). Unset (0) = linear.
 float _ColourScaleGamma;
-// 1 = draw contour lines at a constant width on screen (see GetContourMap). Unset (0) = the original band.
+// 1 = draw contour lines at a constant width on screen (ScreenSpaceContours). Unset (0) = the original band.
 float _ScreenSpaceContours;
+// Sandbox space z per mm of depth (Sandbox.MESH_Z_SCALE), to get depth back from the mesh's vertices.
+float _MeshZScale;
+
+// Screen-space contours (VR): lines a constant number of pixels wide wherever you look from, instead of a band of
+// the height map (which smeared into thick stripes on steep slopes seen side on). depthMM must be interpolated
+// from the mesh's vertices (smooth), not read per pixel from the height texture (stepped, which made the lines
+// jagged and split). Returns how much of the pixel each line covers (anti-aliased). Lines never get thinner than
+// ~0.75 mm of depth, so close up they stay solid; where they'd crowd closer than a few pixels they fade out.
+void ScreenSpaceContourCoverage(float depthMM, out float major, out float minor)
+{
+	float level = (depthMM - _MaxDepth) / _ContourStride;
+	float minorLevel = level * (_MinorContours + 1.0);
+	float halfWidthPx = 0.08 * _ContourWidth;   // default thickness 15 = ~2.4 px lines
+	float lpp = max(fwidth(level), 1e-6);
+	float mpp = max(fwidth(minorLevel), 1e-6);
+	float dMajor = abs(frac(level + 0.5) - 0.5);
+	float dMinor = abs(frac(minorLevel + 0.5) - 0.5);
+	float minHalfLevel = 0.75 / _ContourStride;
+	float halfMajor = max(halfWidthPx * lpp, minHalfLevel);
+	float halfMinor = max(halfWidthPx * 0.8 * mpp, minHalfLevel * (_MinorContours + 1.0));
+	major = 1 - smoothstep(halfMajor - 0.5 * lpp, halfMajor + 0.5 * lpp, dMajor);
+	minor = 1 - smoothstep(halfMinor - 0.5 * mpp, halfMinor + 0.5 * mpp, dMinor);
+	major *= 1 - smoothstep(0.15, 0.3, lpp);
+	minor *= (1 - smoothstep(0.1, 0.2, mpp)) * (_MinorContours > 0 ? 1 : 0);
+}
 float ColourScaleUV(float h)
 {
 	return _ColourScaleGamma > 0 ? pow(saturate(h), _ColourScaleGamma) : h;
@@ -95,23 +120,6 @@ ContourMapFrag GetContourMap(v2f i) {
 
 	int onMajorContourLine = minHeightLevel != maxHeightLevel;
 	int onMinorContourLine = !onMajorContourLine && minMinorHeightLevel != maxMinorHeightLevel;
-
-	// Screen-space contours (VR): lines a constant number of pixels wide wherever you look from, instead of a
-	// fixed band of the height map (which smeared into thick stripes on steep slopes, seen side on). Uses the
-	// height's screen derivative; where lines would crowd closer than a few pixels they fade out.
-	if (_ScreenSpaceContours > 0)
-	{
-		float level = (height00Scaled - _MaxDepth) / _ContourStride;
-		float minorLevel = level * minorContourFactor;
-		float halfWidthPx = 0.08 * _ContourWidth;   // default thickness 15 = ~2.4 px lines
-		float levelPerPx = max(fwidth(level), 1e-5);
-		float minorPerPx = max(fwidth(minorLevel), 1e-5);
-		float majorPx = abs(frac(level + 0.5) - 0.5) / levelPerPx;
-		float minorPx = abs(frac(minorLevel + 0.5) - 0.5) / minorPerPx;
-		// Lines closer together than ~4 px (major) / ~6 px (minor) are dropped, so steep faces show their colour.
-		onMajorContourLine = majorPx < halfWidthPx && levelPerPx < 0.25;
-		onMinorContourLine = !onMajorContourLine && _MinorContours > 0 && minorPx < halfWidthPx * 0.8 && minorPerPx < 0.16;
-	}
 
 	float depthRange = _MaxDepth - _MinDepth;
 	float normalisedHeight = 1 - (height00Scaled - _MinDepth) / depthRange;	

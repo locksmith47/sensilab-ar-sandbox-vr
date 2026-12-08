@@ -50,6 +50,7 @@ Shader "Unlit/SandboxShaderProcedural"
 			{
 				float2 uv_HeightTex : TEXCOORD0;
 				float2 uv_LabelMaskTex : TEXCOORD1;
+				float depthMM : TEXCOORD2;   // interpolated from the mesh, for smooth screen-space contours
 				float4 vertex : SV_POSITION;
 			};
 
@@ -63,6 +64,7 @@ Shader "Unlit/SandboxShaderProcedural"
 				o.vertex = mul(UNITY_MATRIX_VP, mul(Mat_Object2World, float4(VertexBuffer[vIndex], 1.0f)));
 				o.uv_HeightTex = TRANSFORM_TEX(UVBuffer[vIndex], _HeightTex);
 				o.uv_LabelMaskTex = TRANSFORM_TEX(UVBuffer[vIndex], _LabelMaskTex);
+				o.depthMM = _MeshZScale > 0 ? VertexBuffer[vIndex].z / _MeshZScale : 0;
 
 				return o;
 			}
@@ -75,12 +77,34 @@ Shader "Unlit/SandboxShaderProcedural"
 				int drawMajorContourLine = contourMapFrag.onMajorContourLine == 1 && onText == 0;
 				int drawMinorContourLine = contourMapFrag.onMinorContourLine == 1 && onText == 0;
 				
-				fixed4 colorScaleSample = tex2D(_ColorScaleTex, ColourScaleUV(contourMapFrag.discreteNormalisedHeight));
+				// Screen-space contours (computed outside the branch: derivatives need every pixel).
+				float majorCover, minorCover;
+				ScreenSpaceContourCoverage(i.depthMM, majorCover, minorCover);
+				bool screenSpace = _ScreenSpaceContours > 0 && _MeshZScale > 0;
+
+				float discreteHeight = contourMapFrag.discreteNormalisedHeight;
+				if (screenSpace)
+				{
+					// Colour bands from the smooth mesh height too, so their edges match the lines.
+					float band = floor((i.depthMM - _MaxDepth) / _ContourStride) * _ContourStride + _MaxDepth;
+					discreteHeight = 1 - (band - _MinDepth) / (_MaxDepth - _MinDepth);
+				}
+				fixed4 colorScaleSample = tex2D(_ColorScaleTex, ColourScaleUV(discreteHeight));
 				fixed4 textColor = (1 - contourMapFrag.textIntensity) * colorScaleSample +
 					contourMapFrag.textIntensity * fixed4(0, 0, 0, 1);
 
-				fixed4 finalColor = drawMajorContourLine == 1 ? MAJOR_CONTOUR_COLOUR : colorScaleSample;
-				finalColor = drawMinorContourLine == 1 ? MINOR_CONTOUR_COLOUR : finalColor;
+				fixed4 finalColor;
+				if (screenSpace)
+				{
+					float notText = onText == 1 ? 0 : 1;
+					finalColor = lerp(colorScaleSample, MINOR_CONTOUR_COLOUR, minorCover * (1 - majorCover) * notText);
+					finalColor = lerp(finalColor, MAJOR_CONTOUR_COLOUR, majorCover * notText);
+				}
+				else
+				{
+					finalColor = drawMajorContourLine == 1 ? MAJOR_CONTOUR_COLOUR : colorScaleSample;
+					finalColor = drawMinorContourLine == 1 ? MINOR_CONTOUR_COLOUR : finalColor;
+				}
 				finalColor = contourMapFrag.onText == 1 ? textColor : finalColor;
 
 				return finalColor;
