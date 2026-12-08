@@ -157,6 +157,12 @@ namespace ARSandbox
                 Sand.SandboxVRCamera = SandboxVRCamera;
                 Sand.DepthSource = DepthSource;
             }
+            // Open hand held over the sand starts the running simulation (rain, lightning, wind dust).
+            if (GetComponent<HandSimTrigger>() == null)
+            {
+                var trigger = gameObject.AddComponent<HandSimTrigger>();
+                trigger.Hands = this;
+            }
         }
 
         private void Update()
@@ -355,6 +361,23 @@ namespace ARSandbox
             thumbSide = (bones[IndexProximal].position - bones[LittleProximal].position).normalized;
             fingers = (bones[MiddleProximal].position - wrist).normalized;
             return true;
+        }
+
+        // The palm centre and the way it faces (for hovering a hand over the sand). False if not tracked.
+        public bool TryGetPalm(bool left, out Vector3 palm, out Vector3 palmNormal)
+        {
+            palm = palmNormal = Vector3.zero;
+            OVRHand hand = left ? LeftHand : RightHand;
+            OVRSkeleton skeleton = left ? LeftSkeleton : RightSkeleton;
+            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid || !FindBones(skeleton)) return false;
+            palm = Vector3.Lerp(bones[Wrist].position, bones[MiddleProximal].position, 0.55f);
+            palmNormal = PalmNormal(left);
+            return true;
+        }
+
+        public bool IsHoldingTool(bool left)
+        {
+            return HoldingTool(left);
         }
 
         // How open a tracked hand is: the mean distance (metres) from the four fingertips to the palm centre.

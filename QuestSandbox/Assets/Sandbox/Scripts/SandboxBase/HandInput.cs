@@ -149,6 +149,26 @@ namespace ARSandbox
             }
         }
 
+        // Touches from hands held over the tray (HandSimTrigger). sandboxPosition: the sand surface point in sandbox
+        // space (as SandboxVRCamera maps it); the gesture sits 5 units above it, like a panel touch.
+        public void OnSandboxTouch(int touchID, Vector3 sandboxPosition)
+        {
+            float depth = sandboxPosition.z / Sandbox.MESH_Z_SCALE;
+            Vector3 worldPosition = sandboxPosition;
+            worldPosition.z = depth * Sandbox.MESH_Z_SCALE - 5;
+            Point dataPosition = Sandbox.WorldPosToDataPos(worldPosition);
+            Vector2 normalisedPosition = Sandbox.WorldPosToNormalisedPos(worldPosition);
+            HandInputGesture gesture = CurrentGestures.Find((g) => g.GestureID == touchID);
+            if (gesture == null)
+                CurrentGestures.Add(new HandInputGesture(touchID, worldPosition, normalisedPosition, depth, dataPosition, false, false));
+            else
+                gesture.UpdatePosition(worldPosition, normalisedPosition, depth, dataPosition, false);
+        }
+        public void OnSandboxTouchEnd(int touchID)
+        {
+            CurrentGestures.RemoveAll((g) => g.GestureID == touchID);
+        }
+
         // Returns a shallow copy of gestures. List is safe to manipulate.
         public List<HandInputGesture> GetCurrentGestures()
         {
