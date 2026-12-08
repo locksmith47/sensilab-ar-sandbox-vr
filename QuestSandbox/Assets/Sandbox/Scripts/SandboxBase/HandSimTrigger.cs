@@ -126,7 +126,7 @@ namespace ARSandbox
 
         private void UpdateHand(HandState h)
         {
-            Vector3 palm, surface;
+            Vector3 palm = Vector3.zero, surface = Vector3.zero;
             bool hovering = ActiveMode != Mode.None && HandInput != null && Hovering(h.Left, out palm, out surface);
             if (hovering)
             {
