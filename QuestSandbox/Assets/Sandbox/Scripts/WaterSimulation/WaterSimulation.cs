@@ -96,6 +96,7 @@ namespace ARSandbox.WaterSimulation
         void OnEnable()
         {
             InitialiseSimulation();
+            Sandbox.SetColliderNeeded(this, true);   // droplets and panel touches hit the sand collider
 
             HandInput.OnGesturesReady += OnGesturesReady;
             CalibrationManager.OnCalibration += OnCalibration;
@@ -110,6 +111,7 @@ namespace ARSandbox.WaterSimulation
 
         void OnDisable()
         {
+            Sandbox.SetColliderNeeded(this, false);
             HandInput.OnGesturesReady -= OnGesturesReady;
             CalibrationManager.OnCalibration -= OnCalibration;
             Sandbox.OnSandboxReady -= OnSandboxReady;

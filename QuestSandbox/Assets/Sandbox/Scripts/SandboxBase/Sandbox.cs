@@ -137,6 +137,28 @@ namespace ARSandbox
             public MeshColliderCookingOptions Options;
             public void Execute() { Physics.BakeMesh(MeshId, false, Options); }
         }
+        // The physics collider is only cooked while something raycasts or collides with the sand (water and fire,
+        // for droplets and panel touches). The vertex readback still runs, since contour and wind labels read
+        // heights from it.
+        private readonly System.Collections.Generic.HashSet<UnityEngine.Object> colliderUsers =
+            new System.Collections.Generic.HashSet<UnityEngine.Object>();
+        public bool ColliderNeeded { get { return colliderUsers.Count > 0; } }
+        public void SetColliderNeeded(UnityEngine.Object user, bool needed)
+        {
+            if (needed)
+            {
+                // Skipped while nobody needed it, so rebuild straight away.
+                if (colliderUsers.Add(user))
+                {
+                    colliderMeshDirty = true;
+                    lastColliderRequestTime = float.NegativeInfinity;
+                }
+            }
+            else
+            {
+                colliderUsers.Remove(user);
+            }
+        }
         private JobHandle colliderBakeHandle;
         private bool colliderBakePending = false;
         // Async readback of the collider mesh, so the CPU never waits on the GPU.
@@ -603,7 +625,7 @@ namespace ARSandbox
                 if (isVertices) vertsDone = true; else trisDone = true;
                 if (!trisDone || !vertsDone) return;
 
-                if (failed)
+                if (failed || !ColliderNeeded)
                 {
                     collMeshReadbackPending = false;
                     return;

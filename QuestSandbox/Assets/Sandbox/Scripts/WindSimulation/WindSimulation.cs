@@ -118,12 +118,14 @@ namespace ARSandbox.WindSimulation {
         }
         private void OnEnable()
         {
+            Sandbox.SetColliderNeeded(this, true);   // panel touches raycast against the sand collider
             CalibrationManager.OnCalibration += OnCalibration;
 
             InitialiseSimulation();
         }
         private void OnDisable()
         {
+            Sandbox.SetColliderNeeded(this, false);
             CalibrationManager.OnCalibration -= OnCalibration;
             Sandbox.OnSandboxReady -= OnSandboxReady;
 
