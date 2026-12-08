@@ -147,6 +147,17 @@ void Apply(uint3 id : SV_DispatchThreadID)
 	Heights[p] = saturate(h + gained);
 	// Sand landing on a cell from a slide sets it moving too, so slides run on down the slope.
 	if (gained > Tolerance * 0.1) Moving[p] = 1;
+	// Sand pushed out over the rectangle's edge: tell the check, so the rectangle takes these cells in (they
+	// may now be too steep themselves) and it isn't counted as settled yet.
+	if (TrackExcess != 0 && !InRect(p) && gained > Tolerance * 0.1)
+	{
+		uint unused;
+		InterlockedMax(Unsettled[0], asuint(Tolerance * 1.01), unused);
+		InterlockedMin(Unsettled[1], (uint)p.x, unused);
+		InterlockedMin(Unsettled[2], (uint)p.y, unused);
+		InterlockedMax(Unsettled[3], (uint)p.x, unused);
+		InterlockedMax(Unsettled[4], (uint)p.y, unused);
+	}
 }
 
 [numthreads(1, 1, 1)]
