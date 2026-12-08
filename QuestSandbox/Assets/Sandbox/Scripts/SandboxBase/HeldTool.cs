@@ -58,6 +58,12 @@ namespace ARSandbox
         [Range(0, 2)] public float Friction = 0.7f;
         // Penetration allowed before it is pushed back out.
         public float ContactSlopMetres = 0.002f;
+        // On the sand (three or more points touching): extra spin and slide damping (per second), and it stops
+        // dead once slower than these for 0.4 s.
+        public float RestingSpinDamping = 4f;
+        public float RestingSlideDamping = 2f;
+        public float RestBelowSpeed = 0.25f;
+        public float RestBelowSpin = 3.5f;
 
         public bool IsHeld { get; private set; }
         // Flying or lying where it landed (not held, not at its resting place).
@@ -125,6 +131,7 @@ namespace ARSandbox
             {
                 docked = false;
                 IsFree = false;
+                IsResting = false;
                 SetKinematic(true);
                 if (justPicked)
                 {
@@ -309,6 +316,8 @@ namespace ARSandbox
         {
             if (body == null) { docked = true; return; }
             IsFree = true;
+            IsResting = false;
+            stillFor = 0;
             docked = false;
             body.position = transform.position;
             body.rotation = transform.rotation;
@@ -321,6 +330,7 @@ namespace ARSandbox
         public void Respawn()
         {
             IsFree = false;
+            IsResting = false;
             docked = true;
             Respawns++;
             SetKinematic(true);
@@ -397,10 +407,21 @@ namespace ARSandbox
             return points.ToArray();
         }
 
+        // Lying still: frozen (kinematic) until the sand under it goes.
+        public bool IsResting { get; private set; }
+        private float stillFor;
+
         private void FixedUpdate()
         {
-            if (!IsFree || body == null || body.isKinematic || contactPoints == null || Sand == null || !Sand.Ready) return;
+            if (!IsFree || body == null || contactPoints == null || Sand == null || !Sand.Ready) return;
+            if (IsResting)
+            {
+                CheckRest();
+                return;
+            }
+            if (body.isKinematic) return;
             float dt = Time.fixedDeltaTime;
+            int touching = 0;
             Vector3 gravityStep = Physics.gravity * dt;
             float deepest = 0;
             Vector3 deepestNormal = Vector3.zero;
@@ -414,7 +435,11 @@ namespace ARSandbox
                     Vector3 n;
                     float depth;
                     if (!Penetration(p, out n, out depth) || depth < -ContactSlopMetres) continue;
-                    if (round == 0 && depth > deepest) { deepest = depth; deepestNormal = n; }
+                    if (round == 0)
+                    {
+                        touching++;
+                        if (depth > deepest) { deepest = depth; deepestNormal = n; }
+                    }
                     Vector3 r = p - body.worldCenterOfMass;
                     Vector3 v = body.linearVelocity + Vector3.Cross(body.angularVelocity, r);
                     // Speed into the surface after this step's gravity, which the engine adds next.
@@ -434,7 +459,56 @@ namespace ARSandbox
                 }
             }
             // Push it back out of the sand if it sank in.
-            if (deepest > ContactSlopMetres) body.position += deepestNormal * (deepest - ContactSlopMetres) * 0.6f;
+            if (deepest > ContactSlopMetres) body.position += deepestNormal * (deepest - ContactSlopMetres) * 0.3f;
+
+            // Lying on the sand: rolling resistance, so it doesn't rock on its corners for ever.
+            if (touching >= 3)
+            {
+                body.angularVelocity *= Mathf.Exp(-RestingSpinDamping * dt);
+                body.linearVelocity *= Mathf.Exp(-RestingSlideDamping * dt);
+            }
+            // Slow on three or more contacts for a moment: let it lie still.
+            if (touching >= 3 && body.linearVelocity.magnitude < RestBelowSpeed && body.angularVelocity.magnitude < RestBelowSpin)
+            {
+                stillFor += dt;
+                if (stillFor > 0.4f)
+                {
+                    IsResting = true;
+                    SetKinematic(true);
+                }
+            }
+            else stillFor = 0;
+        }
+
+        // While resting: wake if fewer than two points still touch (sand dug away under it); rise with sand
+        // poured under it.
+        private void CheckRest()
+        {
+            int touching = 0;
+            float deepest = 0;
+            Vector3 deepestNormal = Vector3.zero;
+            foreach (Vector3 lp in contactPoints)
+            {
+                Vector3 n;
+                float depth;
+                if (!Penetration(transform.TransformPoint(lp), out n, out depth) || depth < -0.004f) continue;
+                touching++;
+                if (depth > deepest) { deepest = depth; deepestNormal = n; }
+            }
+            if (touching < 2)
+            {
+                Wake();
+                return;
+            }
+            if (deepest > 0.01f) transform.position += deepestNormal * (deepest - ContactSlopMetres);
+        }
+
+        private void Wake()
+        {
+            IsResting = false;
+            stillFor = 0;
+            SetKinematic(false);
+            body.WakeUp();
         }
 
         private float EffectiveInverseMass(Vector3 r, Vector3 n)
