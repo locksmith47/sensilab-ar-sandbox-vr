@@ -40107,13 +40107,13 @@ MonoBehaviour:
   FrameHeight: 512
   MockDepthData: {fileID: 4900000, guid: ae4968cc27c75a84683ed00a2068db93, type: 3}
   HeightMap: {fileID: 0}
-  FlatHeight: 0.5
+  FlatHeight: 0.125
   PerlinSeed: 1
   PerlinScale: 3
   PerlinOctaves: 4
-  PerlinMinHeight: 0.15
-  PerlinMaxHeight: 0.85
-  NearDepth: 1100
+  PerlinMinHeight: 0.0375
+  PerlinMaxHeight: 0.2125
+  NearDepth: 200
   FarDepth: 1400
 --- !u!4 &1268871054
 Transform:

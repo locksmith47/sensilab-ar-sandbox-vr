@@ -53,7 +53,7 @@ namespace ARSandbox
         public TextAsset MockDepthData;
         public Texture2D HeightMap;
         [Range(0, 1)]
-        public float FlatHeight = 0.5f;
+        public float FlatHeight = 0.125f;
 
         // Depth (mm) given to the highest and lowest heights. These also become the sandbox's min/max depth.
         [Header("Perlin test terrain")]
@@ -63,13 +63,15 @@ namespace ARSandbox
         [Range(1, 6)]
         public int PerlinOctaves = 4;
         // Output height range (0..1) the noise is mapped into.
-        [Range(0, 1)] public float PerlinMinHeight = 0.15f;
-        [Range(0, 1)] public float PerlinMaxHeight = 0.85f;
+        // VR: the height range is 4x the original (1200 mm of depth, up to ~60 cm of sand in the tray), so the
+        // starting terrain uses the bottom of it and there's room to pile sand high.
+        [Range(0, 1)] public float PerlinMinHeight = 0.0375f;
+        [Range(0, 1)] public float PerlinMaxHeight = 0.2125f;
 
         // 0 = only send a frame when the heights change.
         public float ResendRateHz = 0;
 
-        public float NearDepth = 1100;
+        public float NearDepth = 200;
         public float FarDepth = 1400;
 
         public delegate void OnDataStarted_Delegate();

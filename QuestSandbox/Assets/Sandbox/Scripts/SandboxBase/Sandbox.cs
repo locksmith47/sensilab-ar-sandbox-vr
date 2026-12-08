@@ -67,6 +67,10 @@ namespace ARSandbox
         [Range(0, 50)]
         // The Kinect noise filter (slow low-pass + hold time) delays every change by about a second.
         // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
+        // The colour for normalised height h comes from h^ColourScaleGamma on the colour scale. VR: sand can pile
+        // 4x higher than the starting terrain, so 0.5 keeps the usual ground colourful and saves the top colours
+        // for tall piles. 1 = linear, as the original.
+        [Range(0.2f, 1f)] public float ColourScaleGamma = 0.5f;
         public bool SmoothInput = false;
         public float NoiseTolerance = 5.0f;
 
@@ -175,8 +179,9 @@ namespace ARSandbox
 
             initialCalibrationComplete = false;
             UsingCustomShader = false;
-            // VR: the terrain is ~15 cm tall at most (300 mm depth range, VerticalExaggeration 0.5), so
-            // 15 mm put a line every ~4 mm of real height. 40 mm with one minor line is one every ~1 cm.
+            // VR: 1 mm of depth is 0.5 mm of real height (VerticalExaggeration 0.5), so 15 mm put a line every
+            // ~4 mm of real height. 40 mm with one minor line is one every ~1 cm. (The depth range is 1200 mm,
+            // up to ~60 cm of sand.)
             MajorContourSpacing = 40f;
             MinorContours = 1;
             ContourThickness = 15f;
@@ -358,6 +363,7 @@ namespace ARSandbox
             material.SetFloat("_ContourWidth", ContourThickness);
             material.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             material.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
+            material.SetFloat("_ColourScaleGamma", ColourScaleGamma);
             material.SetTexture("_HeightTex", CurrentDepthTexture);
             material.SetTexture("_ColorScaleTex", ColourScaleTexture);
             material.SetTexture("_LabelMaskTex", TopographyLabelMaskTex);
@@ -392,6 +398,7 @@ namespace ARSandbox
 
             NormalMaterial.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             NormalMaterial.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
+            NormalMaterial.SetFloat("_ColourScaleGamma", ColourScaleGamma);
 
             SandboxDataCamera.UpdateCalibrationDescriptor(calibrationDescriptor);
             if (!depthsOnly)
@@ -509,6 +516,7 @@ namespace ARSandbox
             calibrationDescriptor = CalibrationManager.GetCalibrationDescriptor();
             NormalMaterial.SetFloat("_MaxDepth", calibrationDescriptor.MaxDepth);
             NormalMaterial.SetFloat("_MinDepth", calibrationDescriptor.MinDepth);
+            NormalMaterial.SetFloat("_ColourScaleGamma", ColourScaleGamma);
 
             setInitialLowPassData = true;
             SandboxResolution = SandboxResolution.Downsampled_1x;

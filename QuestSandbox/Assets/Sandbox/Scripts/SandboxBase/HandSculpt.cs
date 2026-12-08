@@ -36,7 +36,7 @@ namespace ARSandbox
         public SandboxVRCamera SandboxVRCamera;
         public DepthSource DepthSource;
         public SandPhysics Sand;
-        // Pinches that start at the spade's handle are grabs, and a hand holding the spade doesn't sculpt.
+        // The trowel (kept for older scenes; every HeldTool in the scene is found at runtime).
         public SpadeTool Spade;
         public OVRHand LeftHand;
         public OVRHand RightHand;
@@ -46,7 +46,8 @@ namespace ARSandbox
         [Header("Pinch to add sand")]
         public float BrushRadiusMetres = 0.04f;
         // How fast a pinch raises sand (normalised height per second).
-        public float RaiseRate = 0.25f;
+        // (0.0625 since the height range grew 4x, so it raises as fast in metres as before.)
+        public float RaiseRate = 0.0625f;
         // Pinches higher than this above the sand are ignored, so the panel and the room stay usable.
         public float MaxPinchHeightMetres = 0.25f;
         [Range(0, 1)]
@@ -218,10 +219,10 @@ namespace ARSandbox
 
             // Pinches that start outside the pit, or at the spade's handle, are grabs; skip the hand until the
             // pinch ends plus a cooldown. A hand holding the spade doesn't sculpt either.
-            if (pinching && !state.WasPinching) state.PinchIsGrab = !inside || (Spade != null && Spade.IsNearGrip(point, 0.06f));
+            if (pinching && !state.WasPinching) state.PinchIsGrab = !inside || NearToolGrip(point, 0.06f);
             if (!pinching && state.WasPinching && state.PinchIsGrab) state.IgnoreUntil = Time.time + GrabCooldownSeconds;
             state.WasPinching = pinching;
-            bool holdingSpade = Spade != null && Spade.IsHeld && Spade.HeldByLeft == isLeft;
+            bool holdingSpade = HoldingTool(isLeft);
             if ((pinching && state.PinchIsGrab) || holdingSpade || Time.time < state.IgnoreUntil || trayMoving)
             {
                 if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": paused (grabbing or tray moving)");
@@ -286,6 +287,31 @@ namespace ARSandbox
             if (collect) removed = state.Load.Add(removed);
             Sand.PushAside(at, radius, removed, moveDir, relax: false);
             return true;
+        }
+
+        // Tools beside the tray (trowel, bucket): a pinch at one is a grab, and a hand holding one doesn't sculpt.
+        private HeldTool[] tools;
+        private HeldTool[] Tools
+        {
+            get
+            {
+                if (tools == null) tools = FindObjectsByType<HeldTool>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                return tools;
+            }
+        }
+
+        private bool NearToolGrip(Vector3 point, float distance)
+        {
+            foreach (HeldTool tool in Tools)
+                if (tool != null && tool.IsNearGrip(point, distance)) return true;
+            return false;
+        }
+
+        private bool HoldingTool(bool isLeft)
+        {
+            foreach (HeldTool tool in Tools)
+                if (tool != null && tool.IsHeld && tool.HeldByLeft == isLeft) return true;
+            return false;
         }
 
         // The direction the palm faces, from the wrist and the knuckles (bones must be found first). For a right

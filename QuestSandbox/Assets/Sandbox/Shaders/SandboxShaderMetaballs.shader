@@ -90,7 +90,7 @@ Shader "Unlit/SandboxShaderMetaballs"
 				int drawMajorContourLine = contourMapFrag.onMajorContourLine == 1 && onText == 0;
 				int drawMinorContourLine = contourMapFrag.onMinorContourLine == 1 && onText == 0;
 
-				fixed4 colorScaleSample = tex2D(_ColorScaleTex, contourMapFrag.discreteNormalisedHeight);
+				fixed4 colorScaleSample = tex2D(_ColorScaleTex, ColourScaleUV(contourMapFrag.discreteNormalisedHeight));
 
 				fixed4 textColor_alt = (1 - contourMapFrag.textIntensity) * colorScaleSample +
 					contourMapFrag.textIntensity * BLACK_COLOUR;

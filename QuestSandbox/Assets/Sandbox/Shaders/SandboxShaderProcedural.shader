@@ -31,6 +31,7 @@ Shader "Unlit/SandboxShaderProcedural"
 		_MinorContours("Minor Contours", float) = 0
 		_MinDepth("Min Depth (mm)", float) = 1000
 		_MaxDepth("Max Depth (mm)", float) = 2000
+		_ColourScaleGamma("Colour Scale Gamma (0 = linear)", float) = 0
 	}
 	SubShader
 	{
@@ -74,7 +75,7 @@ Shader "Unlit/SandboxShaderProcedural"
 				int drawMajorContourLine = contourMapFrag.onMajorContourLine == 1 && onText == 0;
 				int drawMinorContourLine = contourMapFrag.onMinorContourLine == 1 && onText == 0;
 				
-				fixed4 colorScaleSample = tex2D(_ColorScaleTex, contourMapFrag.discreteNormalisedHeight);
+				fixed4 colorScaleSample = tex2D(_ColorScaleTex, ColourScaleUV(contourMapFrag.discreteNormalisedHeight));
 				fixed4 textColor = (1 - contourMapFrag.textIntensity) * colorScaleSample +
 					contourMapFrag.textIntensity * fixed4(0, 0, 0, 1);
 

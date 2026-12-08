@@ -53,6 +53,13 @@ float _ContourWidth;
 int _MinorContours;
 float _MinDepth;
 float _MaxDepth;
+// Colour scale curve: the colour for normalised height h is taken at h^_ColourScaleGamma. Below 1 spreads more of
+// the scale over low ground (VR: the height range is 4x what the terrain usually uses). Unset (0) = linear.
+float _ColourScaleGamma;
+float ColourScaleUV(float h)
+{
+	return _ColourScaleGamma > 0 ? pow(saturate(h), _ColourScaleGamma) : h;
+}
 int _DynamicLabelColouring;
 
 float GetGrayscaleValue(fixed3 colour) {
