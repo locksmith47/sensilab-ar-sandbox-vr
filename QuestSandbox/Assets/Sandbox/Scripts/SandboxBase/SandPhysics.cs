@@ -51,9 +51,13 @@ namespace ARSandbox
         // the top of the pusher by more than this, the sand spills over as flying clumps instead of building a
         // tall wall.
         public float SpillAboveMetres = 0.015f;
-        // How fast spilled sand is tossed up, and what share of the pusher's speed it keeps going forward.
-        public float SpillUpSpeed = 1.0f;
-        [Range(0, 1.5f)] public float SpillForwardShare = 0.9f;
+        // Spilled sand is lobbed over the crest of the pile ahead and lands this far past where the pile has
+        // dropped SpillClearMetres below its crest (searching at most SpillSearchMetres ahead).
+        public float SpillSearchMetres = 0.35f;
+        public float SpillClearMetres = 0.02f;
+        public float SpillLandBeyondMetres = 0.05f;
+        // How high above the crest the lob rises.
+        public float SpillArcMetres = 0.03f;
         private float spillUnits;
         private Vector3 spillPosition, spillVelocity;
 
@@ -132,7 +136,7 @@ namespace ARSandbox
 
         // Put `units` of sand down beside a dig at `world`: ahead of moveDir if moving, otherwise in a rim
         // around it.
-        // pushSpeed: how fast the pusher moves (m/s), for sand that spills over it.
+        // pushSpeed: how fast the pusher moves (m/s); kept for callers, spilled sand is now aimed past the pile.
         public void PushAside(Vector3 world, float radius, float units, Vector3 moveDir, bool relax = true, float pushSpeed = 0)
         {
             if (units <= 0) return;
@@ -150,20 +154,71 @@ namespace ARSandbox
                     float over = aheadSurface - (pusherAbove + radius + SpillAboveMetres);
                     if (over > 0)
                     {
-                        float share = Mathf.Clamp01(over / Mathf.Max(0.005f, radius * 2f));
+                        float share = Mathf.Clamp01(over / Mathf.Max(0.005f, radius));
                         float spill = units * share;
                         units -= spill;
-                        Vector3 top = ahead + Up * (aheadSurface - aheadAbove + 0.01f);
-                        Vector3 velocity = dir * Mathf.Max(0.3f, pushSpeed) * SpillForwardShare + Up * SpillUpSpeed * (0.6f + 0.4f * share);
-                        Spill(top, velocity, spill);
+                        Vector3 start, velocity;
+                        LobOverPile(ahead, aheadAbove, aheadSurface, dir, out start, out velocity);
+                        Spill(start, velocity, spill);
                     }
                 }
-                if (units > 0) DepositAt(ahead, radius * 1.2f, units, 0, relax);
+                if (units > 0) DepositAt(ahead, radius * 1.5f, units, 0, relax);
             }
             else
             {
                 DepositAt(world, radius * 2.2f, units, radius * 0.9f, relax);
             }
+        }
+
+        // Finds the crest of the pile ahead of `ahead` along `dir` and where it drops away again, and works out a
+        // lob from just above the crest that lands past it (so spilled sand clears the pile instead of falling
+        // back onto it).
+        private void LobOverPile(Vector3 ahead, float aheadAbove, float aheadSurface, Vector3 dir, out Vector3 start, out Vector3 velocity)
+        {
+            Vector3 up = Up;
+            Vector3 flat = Vector3.ProjectOnPlane(dir, up).normalized;
+            if (flat.sqrMagnitude < 0.5f) flat = dir;
+            // Points on the column at `p`, moved to the sand surface there.
+            Vector3 crest = ahead + up * (aheadSurface - aheadAbove);
+            float crestSurface = aheadSurface;
+            Vector3 land = crest;
+            bool found = false;
+            const float step = 0.01f;
+            Vector2 uv;
+            float above, surface;
+            for (float d = step; d <= SpillSearchMetres; d += step)
+            {
+                Vector3 p = ahead + flat * d;
+                if (!Probe(p, out uv, out above, out surface, 100f)) break; // off the pit: land at the last point
+                Vector3 onSurface = p + up * (surface - above);
+                land = onSurface;
+                if (surface >= crestSurface)
+                {
+                    crest = onSurface;
+                    crestSurface = surface;
+                }
+                else if (surface < crestSurface - SpillClearMetres)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (found)
+            {
+                Vector3 beyond = land + flat * SpillLandBeyondMetres;
+                if (Probe(beyond, out uv, out above, out surface, 100f)) land = beyond + up * (surface - above);
+            }
+            start = crest + up * 0.01f;
+            // Ballistic lob from start to land rising SpillArcMetres above the higher of the two.
+            float g = Mathf.Max(0.1f, Physics.gravity.magnitude);
+            float dy = Vector3.Dot(land - start, up);
+            float h = SpillArcMetres + Mathf.Max(0, dy);
+            float vy = Mathf.Sqrt(2f * g * h);
+            float flight = vy / g + Mathf.Sqrt(2f * Mathf.Max(0, h - dy) / g);
+            Vector3 across = Vector3.ProjectOnPlane(land - start, up);
+            // Make up for drag on the way (roughly).
+            float dragFix = 1f + DragPerSecond * flight * 0.5f;
+            velocity = across / Mathf.Max(0.05f, flight) * dragFix + up * vy;
         }
 
         // Drop `units` of sand onto the surface under `world`. Sand off the edge of the pit is lost.
@@ -218,7 +273,7 @@ namespace ARSandbox
             SpilledLitres += units / UnitsPerLitre;
             float clumpUnits = Mathf.Max(1f, ClumpLitres * UnitsPerLitre);
             if (spillUnits < clumpUnits) return;
-            Launch(spillPosition + Random.insideUnitSphere * 0.01f, spillVelocity + Random.insideUnitSphere * 0.15f, spillUnits);
+            Launch(spillPosition + Random.insideUnitSphere * 0.01f, spillVelocity + Random.insideUnitSphere * 0.05f, spillUnits);
             spillUnits = 0;
         }
 
