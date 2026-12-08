@@ -242,6 +242,135 @@ namespace ARSandbox
             DepthFromHeights(x0, y0, x1, y1);
         }
 
+        // ------ Volume-keeping sand edits (hand scooping, the spade, thrown sand) ------
+        // Volumes are in "height units": the sum of normalised height over the pixels changed.
+        // radius is in uv units along the frame's width, like ApplyBrush.
+
+        // Cut a spherical dent: lower the sand to floor01 at uv, rising to floor01 + radius01 at the edge of the
+        // radius (a bowl the shape of a ball of radius radius01). Each pixel drops at most maxStep01. Returns the
+        // volume removed, so the caller can carry it or put it down elsewhere.
+        public float Carve(Vector2 uv, float radius, float floor01, float radius01, float maxStep01)
+        {
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (!BrushBounds(uv, radius, 0, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return 0;
+            float removed = 0;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    float dx = (x + 0.5f - cx) / radiusPx;
+                    float dy = (y + 0.5f - cy) / radiusPx;
+                    float d2 = dx * dx + dy * dy;
+                    if (d2 >= 1) continue;
+                    float allowed = floor01 + (1 - Mathf.Sqrt(1 - d2)) * radius01;
+                    int i = y * FRAME_WIDTH + x;
+                    float cut = Mathf.Min(heights[i] - Mathf.Max(0, allowed), maxStep01);
+                    if (cut <= 0) continue;
+                    heights[i] -= cut;
+                    removed += cut;
+                }
+            }
+            if (removed > 0) DepthFromHeights(x0, y0, x1, y1);
+            return removed;
+        }
+
+        // Add `volume` of sand around uv in a smooth mound (or, with innerRadius > 0, a ring from innerRadius to
+        // radius, like the rim pushed up around a hand pressed into sand). Returns the volume that didn't fit
+        // (where the sand reached the top of the range).
+        public float Deposit(Vector2 uv, float radius, float volume, float innerRadius = 0)
+        {
+            if (volume <= 0) return 0;
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (!BrushBounds(uv, radius, 0, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return volume;
+            float inner = Mathf.Clamp01(innerRadius / Mathf.Max(1e-6f, radius));
+
+            float total = 0;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float scale = pass == 0 ? 0 : volume / total;
+                for (int y = y0; y < y1; y++)
+                {
+                    for (int x = x0; x < x1; x++)
+                    {
+                        float w = DepositWeight(x, y, cx, cy, radiusPx, inner);
+                        if (w <= 0) continue;
+                        if (pass == 0) { total += w; continue; }
+                        int i = y * FRAME_WIDTH + x;
+                        float before = heights[i];
+                        heights[i] = Mathf.Min(1, before + w * scale);
+                        volume -= heights[i] - before;
+                    }
+                }
+                if (pass == 0 && total <= 0) return volume;
+            }
+            DepthFromHeights(x0, y0, x1, y1);
+            return Mathf.Max(0, volume);
+        }
+
+        private static float DepositWeight(int x, int y, float cx, float cy, float radiusPx, float inner)
+        {
+            float dx = (x + 0.5f - cx) / radiusPx;
+            float dy = (y + 0.5f - cy) / radiusPx;
+            float d = Mathf.Sqrt(dx * dx + dy * dy);
+            if (d >= 1) return 0;
+            if (inner <= 0) { float d2 = d * d; return (1 - d2) * (1 - d2); }
+            // Ring: a bump peaking halfway between inner and outer.
+            if (d <= inner) return 0;
+            float t = (d - inner) / (1 - inner);
+            return Mathf.Sin(t * Mathf.PI);
+        }
+
+        // Let sand slide downhill around uv until no step between neighbouring pixels is more than maxStep01
+        // (the angle of repose). Moves sand, never adds or removes it. Runs over the radius plus a margin.
+        public void Relax(Vector2 uv, float radius, float maxStep01, int iterations)
+        {
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (iterations <= 0 || maxStep01 <= 0) return;
+            if (!BrushBounds(uv, radius, 4, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return;
+            bool changed = false;
+            for (int it = 0; it < iterations; it++)
+            {
+                for (int y = y0; y < y1; y++)
+                {
+                    for (int x = x0; x < x1; x++)
+                    {
+                        int i = y * FRAME_WIDTH + x;
+                        if (x + 1 < x1) changed |= Slide(i, i + 1, maxStep01);
+                        if (y + 1 < y1) changed |= Slide(i, i + FRAME_WIDTH, maxStep01);
+                    }
+                }
+            }
+            if (changed) DepthFromHeights(x0, y0, x1, y1);
+        }
+
+        private bool Slide(int a, int b, float maxStep01)
+        {
+            float diff = heights[a] - heights[b];
+            float excess = Mathf.Abs(diff) - maxStep01;
+            if (excess <= 0) return false;
+            // Move a quarter of the excess: stable with four neighbours each pulling at once.
+            float move = excess * 0.25f * Mathf.Sign(diff);
+            heights[a] -= move;
+            heights[b] += move;
+            return true;
+        }
+
+        private bool BrushBounds(Vector2 uv, float radius, int marginPx, out float cx, out float cy, out float radiusPx,
+                                 out int x0, out int y0, out int x1, out int y1)
+        {
+            radiusPx = Mathf.Max(1, radius * FRAME_WIDTH);
+            cx = uv.x * FRAME_WIDTH;
+            cy = uv.y * FRAME_HEIGHT;
+            x0 = Mathf.Max(0, Mathf.FloorToInt(cx - radiusPx) - marginPx);
+            x1 = Mathf.Min(FRAME_WIDTH, Mathf.CeilToInt(cx + radiusPx) + 1 + marginPx);
+            y0 = Mathf.Max(0, Mathf.FloorToInt(cy - radiusPx) - marginPx);
+            y1 = Mathf.Min(FRAME_HEIGHT, Mathf.CeilToInt(cy + radiusPx) + 1 + marginPx);
+            return x0 < x1 && y0 < y1;
+        }
+
         private void DepthFromHeights(int x0, int y0, int x1, int y1)
         {
             for (int y = y0; y < y1; y++)
