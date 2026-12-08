@@ -149,6 +149,41 @@ namespace ARSandbox
         private void OnEnable()
         {
             Refresh();
+            fitPending = true;
+        }
+
+        // The menu's green backing (MenuBG) is a fixed 628 tall, sized for the original rows, so the rows added
+        // here hung below it. Grow it (and the menu) down to cover the General page's lowest row, keeping the top.
+        private bool fitPending = true;
+
+        private void LateUpdate()
+        {
+            if (!fitPending || settings == null || settings.UI_GeneralSettings == null) return;
+            if (!settings.UI_GeneralSettings.activeInHierarchy) return;
+            fitPending = false;
+            var menu = transform as RectTransform;
+            Transform bgTransform = transform.Find("MenuBG");
+            var bg = bgTransform as RectTransform;
+            if (menu == null || bg == null) return;
+            Canvas.ForceUpdateCanvases();
+            float lowest = float.MaxValue;
+            var corners = new Vector3[4];
+            foreach (Transform row in settings.UI_GeneralSettings.transform)
+            {
+                var rt = row as RectTransform;
+                if (rt == null || !row.gameObject.activeSelf || rt.rect.height <= 0f || rt.rect.height > 2000f) continue;
+                rt.GetWorldCorners(corners);
+                lowest = Mathf.Min(lowest, bg.InverseTransformPoint(corners[0]).y);
+            }
+            if (lowest == float.MaxValue) return;
+            const float Padding = 15f;
+            float bottom = bg.rect.yMin;
+            float extra = Mathf.Max(0f, bottom - (lowest - Padding));
+            if (extra < 1f) return;
+            // MenuBG is centred on the menu, so growing both and moving the menu down by half keeps both tops put.
+            bg.sizeDelta += new Vector2(0f, extra);
+            menu.sizeDelta += new Vector2(0f, extra);
+            menu.anchoredPosition -= new Vector2(0f, extra * (1f - menu.pivot.y));
         }
 
         // Shows the current values (the menu's own Start/refresh doesn't know these rows).
