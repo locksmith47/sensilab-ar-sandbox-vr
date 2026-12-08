@@ -66,9 +66,12 @@ namespace ARSandbox
         // the sand does (or a simulation runs), so render them on demand.
         public bool ThrottleOffscreenCameras = true;
         public string[] ThrottledCameraNames = { "SandboxUICamera", "SandboxDataCamera", "SandboxLabelMaskCamera", "SandboxContourCamera" };
-        // While a simulation runs: renders a second. Otherwise they render after each sand change, and at least
-        // this often anyway.
-        public float SimulationRenderHz = 30f;
+        // While a simulation runs, the cameras that show it (the panel's preview) render this often; the others
+        // only show the terrain, so they wait for the sand to change. Otherwise all render after each sand change,
+        // and at least IdleRenderHz anyway.
+        public string[] SimulationCameraNames = { "SandboxUICamera" };
+        public float SimulationRenderHz = 15f;
+        private float lastSimulationRender = -100f;
         public float IdleRenderHz = 2f;
         // While the sand keeps changing (digging), at most this often: they are previews and label data.
         public float ChangingRenderHz = 15f;
@@ -249,16 +252,22 @@ namespace ARSandbox
             {
                 float now = Time.unscaledTime;
                 bool simRunning = AnySimulationRunning();
-                float interval = simRunning ? 1f / Mathf.Max(1f, SimulationRenderHz) : 1f / Mathf.Max(0.1f, IdleRenderHz);
-                bool due = now - lastOffscreenRender >= interval;
+                bool due = now - lastOffscreenRender >= 1f / Mathf.Max(0.1f, IdleRenderHz);
                 if (sandChanged && now - lastOffscreenRender >= 1f / Mathf.Max(1f, ChangingRenderHz)) due = true;
-                if (due)
+                bool simDue = !due && simRunning && now - lastSimulationRender >= 1f / Mathf.Max(1f, SimulationRenderHz)
+                              && now - lastOffscreenRender >= 1f / Mathf.Max(1f, SimulationRenderHz);
+                if (due || simDue)
                 {
-                    sandChanged = false;
-                    lastOffscreenRender = now;
+                    if (due)
+                    {
+                        sandChanged = false;
+                        lastOffscreenRender = now;
+                    }
+                    lastSimulationRender = now;
                     foreach (Camera c in throttled)
                     {
                         if (c == null || !c.gameObject.activeInHierarchy) continue;
+                        if (!due && System.Array.IndexOf(SimulationCameraNames, c.name) < 0) continue;
                         c.Render();
                         offscreenRenders++;
                     }
@@ -370,20 +379,15 @@ namespace ARSandbox
         }
 
         // App GPU time (ms) and GPU utilisation (%) from the Meta runtime's performance metrics.
-        private static bool metricsEnabled;
         private static bool TryGetMetaGpu(out float gpuMs, out float gpuBusyPercent)
         {
             gpuMs = gpuBusyPercent = 0f;
             try
             {
-                if (!metricsEnabled)
-                {
-                    OVRPlugin.SetPerfMetricsEnabled(true);
-                    metricsEnabled = true;
-                }
                 float? time = OVRPlugin.GetPerfMetricsFloat(OVRPlugin.PerfMetrics.App_GpuTime_Float);
-                float? busy = OVRPlugin.GetPerfMetricsFloat(OVRPlugin.PerfMetrics.Device_GpuUtilizationPercentage_Float);
-                if (time.HasValue) gpuMs = time.Value * 1000f;   // seconds
+                float? busy = OVRPlugin.GetPerfMetricsFloat(OVRPlugin.PerfMetrics.System_GpuUtilPercentage_Float);
+                if (!busy.HasValue && OVRPlugin.gpuUtilSupported) busy = OVRPlugin.gpuUtilLevel * 100f;
+                if (time.HasValue) gpuMs = time.Value < 1f ? time.Value * 1000f : time.Value;   // seconds (ms if it's already large)
                 if (busy.HasValue) gpuBusyPercent = busy.Value;
                 return gpuMs > 0f || gpuBusyPercent > 0f;
             }
