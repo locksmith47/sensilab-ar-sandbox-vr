@@ -78,10 +78,14 @@ namespace ARSandbox
         // Keep the height field on the GPU (GpuSandField): steep sand slumps there, several passes a frame, and
         // the depth frame goes straight to the sandbox. Off (or no compute support): all on the CPU, as before.
         public bool UseGpu = true;
-        public int SlumpIterationsPerFrame = 8;
-        [Range(0.05f, 0.25f)] public float SlumpRate = 0.2f;
-        // Keeps slumping this long after the last edit, then stops (nothing changes once settled).
-        public float SlumpSettleSeconds = 3f;
+        // Each pass moves sand one pixel, so a tall spike needs many passes to spread into a wide cone.
+        public int SlumpPassesPerFrame = 24;
+        // Share of the excess moved to each of the 8 neighbours per pass (stable up to 0.125).
+        [Range(0.02f, 0.125f)] public float SlumpFlowRate = 0.12f;
+        // Slumping runs after an edit until the GPU finds no step steeper than the angle of repose by more than
+        // this share of it, or for at least SlumpMinSeconds.
+        [Range(0.01f, 0.5f)] public float SlumpTolerance = 0.05f;
+        public float SlumpMinSeconds = 0.5f;
         // Largest step between neighbouring pixels (normalised height) that sand holds. Set by SandPhysics from
         // its angle of repose; 0 = no slumping.
         [System.NonSerialized] public float SlumpMaxStep01 = 0;
@@ -139,8 +143,8 @@ namespace ARSandbox
                 {
                     gpu = new GpuSandField(cs, FRAME_WIDTH, FRAME_HEIGHT);
                     gpu.ReplaceAll();
-                    slumpUntil = Time.time + SlumpSettleSeconds;
-                    gpu.Step(heights, false, 0, 0, SlumpRate, NearDepth, FarDepth);
+                    slumpUntil = Time.time + SlumpMinSeconds;
+                    gpu.Step(heights, false, 0, 0, SlumpFlowRate, 0, NearDepth, FarDepth);
                 }
                 else Debug.LogWarning("DepthSource: SandLook/SandSlump compute shader missing; sand stays on the CPU.");
             }
@@ -151,8 +155,9 @@ namespace ARSandbox
         private void LateUpdate()
         {
             if (gpu == null) return;
-            bool slump = Time.time < slumpUntil && SlumpMaxStep01 > 0;
-            if (gpu.Step(heights, slump, SlumpIterationsPerFrame, SlumpMaxStep01, SlumpRate, NearDepth, FarDepth))
+            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0;
+            if (gpu.Step(heights, slump, SlumpPassesPerFrame, SlumpMaxStep01, SlumpFlowRate,
+                         SlumpMaxStep01 * SlumpTolerance, NearDepth, FarDepth))
                 newData = true;
         }
 
@@ -458,7 +463,7 @@ namespace ARSandbox
                 // Edits reach the GPU through Add; a whole new terrain is uploaded as it is. Either way the
                 // sand settles from here.
                 if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll();
-                slumpUntil = Time.time + SlumpSettleSeconds;
+                slumpUntil = Time.time + SlumpMinSeconds;
                 return;
             }
             for (int y = y0; y < y1; y++)

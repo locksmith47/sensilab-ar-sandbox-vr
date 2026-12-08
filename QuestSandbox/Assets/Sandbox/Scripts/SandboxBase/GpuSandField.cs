@@ -22,9 +22,17 @@ namespace ARSandbox
 
         private readonly ComputeShader shader;
         private readonly int width, height;
-        private readonly int kAddDelta, kSetHeights, kFlux, kApply, kToDepth;
-        private RenderTexture heightsRT, fluxRT;
-        private ComputeBuffer deltaBuffer;
+        private readonly int kAddDelta, kSetHeights, kFlux, kApply, kToDepth, kClearUnsettled;
+        private RenderTexture heightsRT, fluxRT, fluxDiagRT;
+        private ComputeBuffer deltaBuffer, unsettledBuffer;
+        private bool unsettledPending;
+        private int unsettledFrame = -1;
+
+        // False until a check on the GPU finds no sand steeper than the angle of repose (beyond a tolerance)
+        // after the last edit.
+        public bool Settled { get; private set; }
+        // The largest excess step (normalised height) the last check found.
+        public float LastUnsettled { get; private set; }
 
         // Edits since the last upload, and the rows they touch.
         private readonly float[] delta;
@@ -58,8 +66,11 @@ namespace ARSandbox
             kFlux = shader.FindKernel("Flux");
             kApply = shader.FindKernel("Apply");
             kToDepth = shader.FindKernel("ToDepth");
+            kClearUnsettled = shader.FindKernel("ClearUnsettled");
             heightsRT = MakeRT(RenderTextureFormat.RFloat, "Sand Heights");
             fluxRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux");
+            fluxDiagRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux Diagonal");
+            unsettledBuffer = new ComputeBuffer(1, sizeof(uint));
             // RHalf like the sandbox's own depth textures: linear filtering of 32-bit float isn't guaranteed on
             // mobile GPUs.
             DepthTexture = MakeRT(RenderTextureFormat.RHalf, "Sand Depth Frame");
@@ -86,6 +97,10 @@ namespace ARSandbox
         {
             if (heightsRT != null) heightsRT.Release();
             if (fluxRT != null) fluxRT.Release();
+            if (fluxDiagRT != null) fluxDiagRT.Release();
+            if (unsettledBuffer != null) unsettledBuffer.Release();
+            fluxDiagRT = null;
+            unsettledBuffer = null;
             if (DepthTexture != null) DepthTexture.Release();
             if (deltaBuffer != null) deltaBuffer.Release();
             heightsRT = fluxRT = null;
@@ -97,6 +112,8 @@ namespace ARSandbox
         public void Record(int i, float d)
         {
             delta[i] += d;
+            Settled = false;
+            unsettledFrame = frame;
             int y = i / width;
             if (y < dirtyY0) dirtyY0 = y;
             if (y + 1 > dirtyY1) dirtyY1 = y + 1;
@@ -106,12 +123,14 @@ namespace ARSandbox
         public void ReplaceAll()
         {
             fullUpload = true;
+            Settled = false;
+            unsettledFrame = frame;
         }
 
         // Once a frame, after the edits: upload them, slump, write the depth frame, and read the heights back.
         // Returns true if the depth frame changed.
         public bool Step(float[] heights, bool slump, int iterations, float maxStep01, float rate,
-                         float nearDepth, float farDepth)
+                         float tolerance01, float nearDepth, float farDepth)
         {
             if (deltaBuffer == null) return false;
             int groupsX = (width + 7) / 8, groupsY = (height + 7) / 8;
@@ -154,15 +173,26 @@ namespace ARSandbox
             {
                 shader.SetFloat("MaxStep", maxStep01);
                 shader.SetFloat("Rate", rate);
+                shader.SetFloat("Tolerance", tolerance01);
                 shader.SetTexture(kFlux, "Heights", heightsRT);
                 shader.SetTexture(kFlux, "Fluxes", fluxRT);
+                shader.SetTexture(kFlux, "FluxesDiag", fluxDiagRT);
+                shader.SetBuffer(kFlux, "Unsettled", unsettledBuffer);
                 shader.SetTexture(kApply, "Heights", heightsRT);
                 shader.SetTexture(kApply, "Fluxes", fluxRT);
+                shader.SetTexture(kApply, "FluxesDiag", fluxDiagRT);
+                shader.SetBuffer(kClearUnsettled, "Unsettled", unsettledBuffer);
+                // Measure how unsettled it is on the last pass of the frame (if the last measurement is back).
+                bool measure = !unsettledPending;
                 for (int it = 0; it < iterations; it++)
                 {
+                    bool last = it == iterations - 1;
+                    if (last && measure) shader.Dispatch(kClearUnsettled, 1, 1, 1);
+                    shader.SetInt("TrackExcess", last && measure ? 1 : 0);
                     shader.Dispatch(kFlux, groupsX, groupsY, 1);
                     shader.Dispatch(kApply, groupsX, groupsY, 1);
                 }
+                if (measure) RequestUnsettled();
                 changed = true;
             }
 
@@ -177,6 +207,21 @@ namespace ARSandbox
             }
             frame++;
             return changed;
+        }
+
+        private void RequestUnsettled()
+        {
+            unsettledPending = true;
+            int taken = frame;
+            AsyncGPUReadback.Request(unsettledBuffer, request =>
+            {
+                unsettledPending = false;
+                if (request.hasError || unsettledBuffer == null) return;
+                uint bits = request.GetData<uint>()[0];
+                LastUnsettled = System.BitConverter.ToSingle(System.BitConverter.GetBytes(bits), 0);
+                // Only counts if nothing was edited after this measurement was taken.
+                if (taken >= unsettledFrame) Settled = bits == 0;
+            });
         }
 
         private void RequestReadback(float[] heights)
