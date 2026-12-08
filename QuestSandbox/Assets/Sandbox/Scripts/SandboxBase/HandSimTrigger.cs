@@ -34,7 +34,7 @@ namespace ARSandbox
 
         [Header("Effects")]
         public float RainRadiusMetres = 0.06f;
-        public float RainSpeed = 3f;
+        public float RainSpeed = 2f;
         public Color RainColour = new Color(0.65f, 0.8f, 1f, 0.7f);
         public Color BoltColour = new Color(0.75f, 0.85f, 1f, 1f);
         public Vector2 StrikeEverySeconds = new Vector2(0.25f, 0.6f);
@@ -342,7 +342,7 @@ namespace ARSandbox
         {
             var h = new HandState { Left = isLeft };
             string side = isLeft ? "Left" : "Right";
-            h.Rain = MakeParticles(side + " Rain", RainColour, 0.006f, RainSpeed, 3f, RainRadiusMetres, 220, true, 0, 0);
+            h.Rain = MakeParticles(side + " Rain", RainColour, 0.006f, RainSpeed, 3f, RainRadiusMetres, 700, true, 0, 0);
             h.Dust = MakeParticles(side + " Wind Dust", DustColour, 0.009f, DustSpeed, 30f, DustRadiusMetres * 0.6f, 90, false, 0, 0.25f);
             h.Sparks = MakeParticles(side + " Lightning Sparks", new Color(1f, 0.8f, 0.45f, 1f), 0.006f, 0.7f, 70f, 0.005f, 0, false, 1f, 0);
             var sparksMain = h.Sparks.main;
