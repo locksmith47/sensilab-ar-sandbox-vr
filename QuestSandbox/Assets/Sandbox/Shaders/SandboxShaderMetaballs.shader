@@ -102,8 +102,8 @@ Shader "Unlit/SandboxShaderMetaballs"
 				fixed4 colourSample_alt = _DynamicLabelColouring ? colorScaleSample : finalColor_alt;
 
 				float metaballValue = tex2D(_MetaballTex, i.uv_MetaballTex).r;
-				float waterSurfaceHeight = (float)tex2D(_WaterSurfaceTex, i.uv_WaterSurfaceTex * 5);
-				float waterSurfaceHeightLarge = (float)tex2D(_WaterSurfaceTex, i.uv_WaterSurfaceTex);
+				float waterSurfaceHeight = tex2D(_WaterSurfaceTex, i.uv_WaterSurfaceTex * 5).r;
+				float waterSurfaceHeightLarge = tex2D(_WaterSurfaceTex, i.uv_WaterSurfaceTex).r;
 
 				float clampHeight = clamp(waterSurfaceHeight, 0.35, 0.6);
 				float finalMetaballValue = metaballValue - 0.1 + (clampHeight - 0.35) * 2;

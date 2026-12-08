@@ -108,6 +108,19 @@ namespace ARSandbox
             return new Vector2(local.x / size.x + 0.5f, local.z / size.y + 0.5f);
         }
 
+        // Sandbox space -> room (world) space, for drawing sandbox-space objects (water droplets) on the tray.
+        public bool TryGetSandboxToWorld(out Matrix4x4 sandboxToWorld)
+        {
+            sandboxToWorld = Matrix4x4.identity;
+            if (Sandbox == null || !Sandbox.SandboxReady || Placement == null) return false;
+            sandboxToWorld = Placement.localToWorldMatrix * SandboxToPlacement();
+            return true;
+        }
+        public Camera Camera
+        {
+            get { return vrCamera != null ? vrCamera : GetComponent<Camera>(); }
+        }
+
         // Maps sandbox space (X/Y = data pixels * MESH_XY_STRIDE, Z = depth * MESH_Z_SCALE, larger Z = lower)
         // to Placement's local space in metres: centred on X/Z, sand bed (FarDepth) at Y = 0, up = +Y.
         private Matrix4x4 SandboxToPlacement()
