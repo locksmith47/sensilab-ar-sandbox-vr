@@ -23,7 +23,7 @@ namespace ARSandbox
         private readonly ComputeShader shader;
         private readonly int width, height;
         private readonly int kAddDelta, kSetHeights, kFlux, kApply, kToDepth, kClearUnsettled;
-        private RenderTexture heightsRT, fluxRT, fluxDiagRT;
+        private RenderTexture heightsRT, fluxRT, fluxDiagRT, movingRT;
         private ComputeBuffer deltaBuffer, unsettledBuffer;
         private bool unsettledPending;
         private int unsettledFrame = -1;
@@ -31,6 +31,8 @@ namespace ARSandbox
         // False until a check on the GPU finds no sand steeper than the angle of repose (beyond a tolerance)
         // after the last edit.
         public bool Settled { get; private set; }
+        // Share of the step undisturbed sand holds beyond the limit, and the per-spot spread of the limit.
+        public float Inertia, Variability;
         // The largest excess step (normalised height) the last check found.
         public float LastUnsettled { get; private set; }
 
@@ -70,6 +72,7 @@ namespace ARSandbox
             heightsRT = MakeRT(RenderTextureFormat.RFloat, "Sand Heights");
             fluxRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux");
             fluxDiagRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux Diagonal");
+            movingRT = MakeRT(RenderTextureFormat.RFloat, "Sand Moving");
             unsettledBuffer = new ComputeBuffer(1, sizeof(uint));
             // RHalf like the sandbox's own depth textures: linear filtering of 32-bit float isn't guaranteed on
             // mobile GPUs.
@@ -98,6 +101,8 @@ namespace ARSandbox
             if (heightsRT != null) heightsRT.Release();
             if (fluxRT != null) fluxRT.Release();
             if (fluxDiagRT != null) fluxDiagRT.Release();
+            if (movingRT != null) movingRT.Release();
+            movingRT = null;
             if (unsettledBuffer != null) unsettledBuffer.Release();
             fluxDiagRT = null;
             unsettledBuffer = null;
@@ -142,6 +147,7 @@ namespace ARSandbox
                 deltaBuffer.SetData(heights);
                 shader.SetBuffer(kSetHeights, "Delta", deltaBuffer);
                 shader.SetTexture(kSetHeights, "Heights", heightsRT);
+                shader.SetTexture(kSetHeights, "Moving", movingRT);
                 shader.Dispatch(kSetHeights, groupsX, groupsY, 1);
                 System.Array.Clear(delta, 0, delta.Length);
                 dirtyY0 = int.MaxValue;
@@ -158,6 +164,7 @@ namespace ARSandbox
                 shader.SetInt("RowCount", dirtyY1 - dirtyY0);
                 shader.SetBuffer(kAddDelta, "Delta", deltaBuffer);
                 shader.SetTexture(kAddDelta, "Heights", heightsRT);
+                shader.SetTexture(kAddDelta, "Moving", movingRT);
                 shader.Dispatch(kAddDelta, groupsX, (dirtyY1 - dirtyY0 + 7) / 8, 1);
                 // Kept until a readback taken after this upload arrives.
                 var rows = new float[count];
@@ -174,6 +181,10 @@ namespace ARSandbox
                 shader.SetFloat("MaxStep", maxStep01);
                 shader.SetFloat("Rate", rate);
                 shader.SetFloat("Tolerance", tolerance01);
+                shader.SetFloat("Inertia", Mathf.Max(0, Inertia));
+                shader.SetFloat("Variability", Mathf.Clamp(Variability, 0, 0.9f));
+                shader.SetTexture(kFlux, "Moving", movingRT);
+                shader.SetTexture(kApply, "Moving", movingRT);
                 shader.SetTexture(kFlux, "Heights", heightsRT);
                 shader.SetTexture(kFlux, "Fluxes", fluxRT);
                 shader.SetTexture(kFlux, "FluxesDiag", fluxDiagRT);

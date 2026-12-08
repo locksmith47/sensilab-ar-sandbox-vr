@@ -54,7 +54,7 @@ namespace ARSandbox.WaterSimulation
 
         // "Show particles" in VR: the droplets' physics spheres live in sandbox space (hundreds of units across,
         // far from the room), so the headset never sees them. Draw a copy of each one on the tray instead.
-        // Multiplies the drawn sphere size (1 = the physics sphere's true size on the tray, which looked too small).
+        // Multiplies the droplet size, drawn and physical (1 = the prefab's size, which looked too small on the tray).
         // Renamed from VRParticleScale so scenes saved with the old 1.0 pick up the new default.
         public float VRParticleSize = 2.5f;
         private SandboxVRCamera sandboxVRCamera;
@@ -203,7 +203,7 @@ namespace ARSandbox.WaterSimulation
                         float sandboxDepth = Sandbox.GetDepthFromWorldPos(droplet.transform.position);
                         if (droplet.transform.position.z > sandboxDepth)
                         {
-                            droplet.SetZPosition(sandboxDepth - WaterDroplet.DROPLET_RADIUS * 1.25f);
+                            droplet.SetZPosition(sandboxDepth - WaterDroplet.DROPLET_RADIUS * 1.25f * droplet.PhysicsScale);
                         }
                     }
                 }
@@ -222,9 +222,9 @@ namespace ARSandbox.WaterSimulation
                             WaterDroplet droplet = waterDroplets[i];
                             float sandboxDepth = Sandbox.GetDepthFromWorldPos(droplet.transform.position);
                             // Constant of 10 is a small buffer to allow stacked water to rest.
-                            if (droplet.transform.position.z > sandboxDepth - WaterDroplet.DROPLET_RADIUS + 10)
+                            if (droplet.transform.position.z > sandboxDepth - WaterDroplet.DROPLET_RADIUS * droplet.PhysicsScale + 10)
                             {
-                                droplet.SetZPosition(sandboxDepth - WaterDroplet.DROPLET_RADIUS);
+                                droplet.SetZPosition(sandboxDepth - WaterDroplet.DROPLET_RADIUS * droplet.PhysicsScale);
                             }
                         }
                     }
@@ -295,9 +295,11 @@ namespace ARSandbox.WaterSimulation
             {
                 if (!gesture.OutOfBounds)
                 {
-                    if (!Physics.CheckSphere(gesture.WorldPosition + new Vector3(0, 0, -5), 1.0f))
+                    if (!Physics.CheckSphere(gesture.WorldPosition + new Vector3(0, 0, -5), 1.0f * VRParticleSize))
                     {
                         WaterDroplet waterDroplet = Instantiate(WaterDroplet, gesture.WorldPosition, Quaternion.identity);
+                        // Collide at the size they're drawn at.
+                        waterDroplet.PhysicsScale = VRParticleSize;
                         waterDroplet.SetShowMesh(showParticles);
                         waterDroplets.Add(waterDroplet);
                     }
@@ -333,7 +335,7 @@ namespace ARSandbox.WaterSimulation
             foreach (WaterDroplet droplet in waterDroplets)
             {
                 if (droplet == null) continue;
-                Vector3 bottom = droplet.transform.position + new Vector3(0, 0, particleRadius);
+                Vector3 bottom = droplet.transform.position + new Vector3(0, 0, particleRadius * droplet.PhysicsScale);
                 Vector3 centre = sandboxToWorld.MultiplyPoint3x4(bottom) + up * worldRadius;
                 particleMatrices[count++] = Matrix4x4.TRS(centre, rotation, scale);
                 if (count == MaxInstancesPerDraw)

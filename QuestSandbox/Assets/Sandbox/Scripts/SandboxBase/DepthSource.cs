@@ -89,6 +89,10 @@ namespace ARSandbox
         // Largest step between neighbouring pixels (normalised height) that sand holds. Set by SandPhysics from
         // its angle of repose; 0 = no slumping.
         [System.NonSerialized] public float SlumpMaxStep01 = 0;
+        // Set by SandPhysics too: how much steeper than the limit undisturbed sand holds (share of the step), and
+        // how much the limit varies from spot to spot (GPU only).
+        [System.NonSerialized] public float SlumpInertia = 0;
+        [System.NonSerialized] public float SlumpVariability = 0;
         private GpuSandField gpu;
         private float slumpUntil;
         public float FarDepth = 1400;
@@ -156,6 +160,8 @@ namespace ARSandbox
         {
             if (gpu == null) return;
             bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0;
+            gpu.Inertia = SlumpInertia;
+            gpu.Variability = SlumpVariability;
             if (gpu.Step(heights, slump, SlumpPassesPerFrame, SlumpMaxStep01, SlumpFlowRate,
                          SlumpMaxStep01 * SlumpTolerance, NearDepth, FarDepth))
                 newData = true;

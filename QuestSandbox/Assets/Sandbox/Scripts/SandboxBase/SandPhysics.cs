@@ -26,8 +26,15 @@ namespace ARSandbox
         private bool clumpMaterialReady;
 
         [Header("Sand")]
-        // Steepest slope sand holds; steeper sand slides down after being dug, dropped or pushed.
-        [Range(10, 70)] public float AngleOfReposeDegrees = 35f;
+        // Steepest slope sand settles to once it slides (after being dug, dropped or pushed). Renamed from
+        // AngleOfReposeDegrees so scenes saved with the old 35 pick up the new default.
+        [Range(10, 70)] public float ReposeAngleDegrees = 40f;
+        // Inertia: sand that hasn't been disturbed holds until its slope is steeper than the repose angle by this
+        // share of it (in height step), so slopes near the limit stay put instead of always creeping down. Sand
+        // that is moving (dug, dropped on, or hit by a slide) settles all the way to the repose angle.
+        [Range(0, 1)] public float SlumpInertia = 0.3f;
+        // Each spot's limit varies by up to this share either way, so settled sand isn't perfectly even.
+        [Range(0, 0.5f)] public float SlumpVariability = 0.15f;
         public int RelaxIterations = 3;
         // Steep sand anywhere (spires from pinching, steep pours) slowly slumps to the angle of repose: one pass
         // over this many rows of the height map each frame, so the whole map is covered every few frames.
@@ -60,6 +67,10 @@ namespace ARSandbox
         // How high above the crest the lob rises, and how wide each spilled clump spreads when it lands.
         public float SpillArcMetres = 0.04f;
         public float SpillLandRadiusMetres = 0.03f;
+        // Spilled sand flies in fewer, bigger lots than thrown sand (so a push doesn't fill the air), drawn
+        // smaller than their true volume; each still lands with all of its sand.
+        public float SpillClumpLitres = 0.024f;
+        [Range(0.2f, 1f)] public float SpillVisualScale = 0.5f;
         private float spillUnits;
         private Vector3 spillPosition, spillDir;
 
@@ -99,7 +110,7 @@ namespace ARSandbox
         public float UnitsPerLitre { get { return 0.001f / (PixelMetres * PixelMetres * MetresPerUnit); } }
         public float MaxStep01
         {
-            get { return Mathf.Tan(AngleOfReposeDegrees * Mathf.Deg2Rad) * PixelMetres / MetresPerUnit; }
+            get { return Mathf.Tan(ReposeAngleDegrees * Mathf.Deg2Rad) * PixelMetres / MetresPerUnit; }
         }
         public Vector3 Up { get { return SandboxVRCamera.Placement.up; } }
 
@@ -265,7 +276,7 @@ namespace ARSandbox
             spillDir = Vector3.Lerp(spillDir, flatDir, units / total);
             spillUnits = total;
             SpilledLitres += units / UnitsPerLitre;
-            float clumpUnits = Mathf.Max(1f, ClumpLitres * UnitsPerLitre);
+            float clumpUnits = Mathf.Max(1f, SpillClumpLitres * UnitsPerLitre);
             if (spillUnits < clumpUnits) return;
             Vector3 forward = spillDir.sqrMagnitude > 1e-6f ? spillDir.normalized : Vector3.ProjectOnPlane(Vector3.forward, Up).normalized;
             Vector3 side = Vector3.Cross(Up, forward).normalized;
@@ -274,11 +285,11 @@ namespace ARSandbox
             Vector3 target = spillPosition
                 + forward * Random.Range(SpillForwardMetres.x, SpillForwardMetres.y)
                 + side * sideSign * Random.Range(SpillSideMetres.x, SpillSideMetres.y);
-            Launch(start, LobTo(start, target), spillUnits, 1f, SpillLandRadiusMetres);
+            Launch(start, LobTo(start, target), spillUnits, 1f, SpillLandRadiusMetres, SpillVisualScale);
             spillUnits = 0;
         }
 
-        public void Launch(Vector3 position, Vector3 velocity, float units, float landingScale = 1f, float landingRadius = 0)
+        public void Launch(Vector3 position, Vector3 velocity, float units, float landingScale = 1f, float landingRadius = 0, float visualScale = 1f)
         {
             if (units <= 0) return;
             if (clumps.Count >= MaxClumps)
@@ -289,7 +300,7 @@ namespace ARSandbox
             }
             var clump = new Clump { Position = position, Velocity = velocity, Units = units, LandingScale = landingScale, LandingRadius = landingRadius, Visual = TakeVisual() };
             float r = RadiusForUnits(units);
-            clump.Visual.localScale = Vector3.one * (2f * r);
+            clump.Visual.localScale = Vector3.one * (2f * r * visualScale);
             clump.Visual.position = position;
             clump.Visual.gameObject.SetActive(true);
             clumps.Add(clump);
@@ -301,6 +312,8 @@ namespace ARSandbox
             {
                 // On the GPU, DepthSource slumps the whole map every frame after an edit; on the CPU, a band here.
                 DepthSource.SlumpMaxStep01 = SlumpEverywhere ? MaxStep01 : 0;
+                DepthSource.SlumpInertia = SlumpInertia;
+                DepthSource.SlumpVariability = SlumpVariability;
                 if (SlumpEverywhere && !DepthSource.GpuSlump) Slump();
             }
             if (clumps.Count == 0) return;
