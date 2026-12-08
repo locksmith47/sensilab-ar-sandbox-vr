@@ -131,7 +131,7 @@ namespace ARSandbox
                     {
                         // Just past the blade, so the next frame's cut pushes it along again.
                         Vector3 at = pushing && pushDir != Vector3.zero ? p + pushDir * (size.z * 0.5f) : p;
-                        Sand.PushAside(at, radius, removed, pushDir, relax: false);
+                        Sand.PushAside(at, radius, removed, pushDir, relax: false, pushSpeed: velocity.magnitude);
                     }
                 }
             }

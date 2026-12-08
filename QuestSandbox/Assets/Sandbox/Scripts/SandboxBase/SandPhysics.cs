@@ -45,6 +45,22 @@ namespace ARSandbox
         // Clumps that miss the tray are removed once they fall this far below the sand bed, or after this long.
         public float LostBelowBedMetres = 1.5f;
         public float MaxLifetimeSeconds = 6f;
+
+        [Header("Spilling over a pusher")]
+        // Sand pushed along (by a hand or the trowel) piles up ahead; where the pile ahead is already higher than
+        // the top of the pusher by more than this, the sand spills over as flying clumps instead of building a
+        // tall wall.
+        public float SpillAboveMetres = 0.015f;
+        // How fast spilled sand is tossed up, and what share of the pusher's speed it keeps going forward.
+        public float SpillUpSpeed = 1.0f;
+        [Range(0, 1.5f)] public float SpillForwardShare = 0.9f;
+        private float spillUnits;
+        private Vector3 spillPosition, spillVelocity;
+
+        // Clumps in the air right now.
+        public int FlyingClumps { get { return clumps.Count; } }
+        // Sand spilled over pushers so far (litres), for checking.
+        public float SpilledLitres { get; private set; }
         // Thrown sand lands as this many times its volume, so a throw makes a bigger splash (and makes up for
         // sand lost while digging). Poured sand lands as it is.
         public float ThrownLandingScale = 1.5f;
@@ -116,12 +132,33 @@ namespace ARSandbox
 
         // Put `units` of sand down beside a dig at `world`: ahead of moveDir if moving, otherwise in a rim
         // around it.
-        public void PushAside(Vector3 world, float radius, float units, Vector3 moveDir, bool relax = true)
+        // pushSpeed: how fast the pusher moves (m/s), for sand that spills over it.
+        public void PushAside(Vector3 world, float radius, float units, Vector3 moveDir, bool relax = true, float pushSpeed = 0)
         {
             if (units <= 0) return;
             if (moveDir.sqrMagnitude > 0.01f)
             {
-                DepositAt(world + moveDir.normalized * radius * 1.8f, radius * 1.2f, units, 0, relax);
+                Vector3 dir = moveDir.normalized;
+                Vector3 ahead = world + dir * radius * 1.8f;
+                // Already piled higher than the pusher ahead: the share above it goes over the top.
+                Vector2 uv;
+                float aheadAbove, aheadSurface, pusherAbove;
+                SandboxVRCamera.WorldToSandpit(world, out pusherAbove);
+                if (Probe(ahead, out uv, out aheadAbove, out aheadSurface))
+                {
+                    // Measured from the top of the pushing ball (a finger or the palm is partly in the sand).
+                    float over = aheadSurface - (pusherAbove + radius + SpillAboveMetres);
+                    if (over > 0)
+                    {
+                        float share = Mathf.Clamp01(over / Mathf.Max(0.005f, radius * 2f));
+                        float spill = units * share;
+                        units -= spill;
+                        Vector3 top = ahead + Up * (aheadSurface - aheadAbove + 0.01f);
+                        Vector3 velocity = dir * Mathf.Max(0.3f, pushSpeed) * SpillForwardShare + Up * SpillUpSpeed * (0.6f + 0.4f * share);
+                        Spill(top, velocity, spill);
+                    }
+                }
+                if (units > 0) DepositAt(ahead, radius * 1.2f, units, 0, relax);
             }
             else
             {
@@ -167,6 +204,22 @@ namespace ARSandbox
                 Vector3 v = velocity * Random.Range(0.85f, 1.05f) + Random.insideUnitSphere * spread;
                 Launch(origin + Random.insideUnitSphere * 0.015f, v, each, landingScale);
             }
+        }
+
+        // Gathers spilled sand from many contact points into clumps of ClumpLitres (so a hand's ~30 contact points
+        // don't each launch a speck), launching each as soon as it's full.
+        private void Spill(Vector3 position, Vector3 velocity, float units)
+        {
+            if (units <= 0) return;
+            float total = spillUnits + units;
+            spillPosition = Vector3.Lerp(spillPosition, position, units / total);
+            spillVelocity = Vector3.Lerp(spillVelocity, velocity, units / total);
+            spillUnits = total;
+            SpilledLitres += units / UnitsPerLitre;
+            float clumpUnits = Mathf.Max(1f, ClumpLitres * UnitsPerLitre);
+            if (spillUnits < clumpUnits) return;
+            Launch(spillPosition + Random.insideUnitSphere * 0.01f, spillVelocity + Random.insideUnitSphere * 0.15f, spillUnits);
+            spillUnits = 0;
         }
 
         public void Launch(Vector3 position, Vector3 velocity, float units, float landingScale = 1f)

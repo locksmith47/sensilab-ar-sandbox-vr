@@ -256,6 +256,7 @@ namespace ARSandbox
             float maxStep = DigSpeedMetresPerSecond * Time.deltaTime;
             Vector3 move = Vector3.ProjectOnPlane(state.Load.Velocity, Sand.Up);
             Vector3 moveDir = move.magnitude > 0.05f ? move.normalized : Vector3.zero;
+            moveSpeed = move.magnitude;
             bool changed = Dig(state, palm, PalmRadiusMetres, maxStep, collect, moveDir);
             if (WholeHand)
             {
@@ -284,12 +285,14 @@ namespace ARSandbox
             if (changed) Sand.RelaxAround(palm, 0.14f);
         }
 
+        private float moveSpeed;   // the hand's sideways speed, for sand spilling over it
+
         private bool Dig(HandState state, Vector3 at, float radius, float maxStep, bool collect, Vector3 moveDir)
         {
             float removed = Sand.CarveAt(at, radius, maxStep, relax: false);
             if (removed <= 0) return false;
             if (collect) removed = state.Load.Add(removed);
-            Sand.PushAside(at, radius, removed, moveDir, relax: false);
+            Sand.PushAside(at, radius, removed, moveDir, relax: false, pushSpeed: moveSpeed);
             return true;
         }
 
