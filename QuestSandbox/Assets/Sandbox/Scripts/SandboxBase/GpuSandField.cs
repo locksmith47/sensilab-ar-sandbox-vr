@@ -46,6 +46,9 @@ namespace ARSandbox
         private RectInt slumpRect, depthRect, readbackRect, editRect;
         public RectInt SlumpRect { get { return slumpRect; } }
         private const int EditMargin = 3;
+        // How far the slump area grows each frame between GPU checks. A slide front moves far slower than one
+        // cell a pass; sand piling at the border shows up in the next check and widens the area from there.
+        private const int GrowPerFrame = 2;
 
         private static RectInt Union(RectInt a, RectInt b)
         {
@@ -248,14 +251,15 @@ namespace ARSandbox
                 changed = true;
             }
 
+            // Slumping stopped (settled, or DepthSource's time limit): forget the area; the next edit starts a new one.
+            if (!slump) slumpRect = new RectInt();
             // Nowhere left where sand could be sliding (and no check on its way): settled.
             if (slump && (slumpRect.width <= 0 || slumpRect.height <= 0) && !unsettledPending) Settled = true;
 
             if (slump && maxStep01 > 0 && slumpRect.width > 0 && slumpRect.height > 0)
             {
                 lastIterations = iterations;
-                // Room for every pass this frame to move sand one cell further.
-                slumpRect = Grow(slumpRect, iterations);
+                slumpRect = Grow(slumpRect, GrowPerFrame);
                 shader.SetInts("RectMin", slumpRect.xMin, slumpRect.yMin);
                 shader.SetInts("RectSize", slumpRect.width, slumpRect.height);
                 int fluxX = (slumpRect.width + 7) / 8, fluxY = (slumpRect.height + 7) / 8;
@@ -340,7 +344,7 @@ namespace ARSandbox
                 if (taken >= unsettledFrame) Settled = bits == 0;
                 // Where sand was still sliding then; it can have moved one cell a pass since (and edits since
                 // then are in editRect or were added to slumpRect after `taken`).
-                int lag = Mathf.Max(1, frame - taken + 1) * Mathf.Max(1, lastIterations) + EditMargin;
+                int lag = Mathf.Max(1, frame - taken + 1) * GrowPerFrame + EditMargin;
                 RectInt sliding = bits == 0 || data[1] > data[3] ? new RectInt()
                     : new RectInt((int)data[1], (int)data[2], (int)(data[3] - data[1] + 1), (int)(data[4] - data[2] + 1));
                 RectInt shrunk = Grow(sliding, lag);
