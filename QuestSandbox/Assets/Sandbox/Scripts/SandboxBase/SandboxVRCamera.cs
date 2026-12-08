@@ -59,6 +59,16 @@ namespace ARSandbox
         public Color SandTint = Color.white;
         [Range(0f, 1f)] public float SandAmbient = 0.42f;
 
+        // ------ Level of detail ------
+        // From further away, draw the terrain with a quarter of the points: once a mesh cell would be smaller
+        // than this many pixels in the headset, the extra triangles cost a lot on a mobile GPU (tiny triangles
+        // shade 2-4x the pixels) and add nothing you can see.
+        public bool DistanceLod = true;
+        public float LodMinCellPixels = 3f;
+        // Pixels per radian at the centre of the headset's view (Quest 3 eye buffer ~1832 px over ~105 degrees).
+        public float PixelsPerRadian = 1000f;
+        public bool UsingCoarseMesh { get; private set; }
+
         public const float DefaultMapOverlayOpacity = 0.9f;
         private const string SandShaderPath = "SandLook/SandSurface";
         private const string SandTexturePath = "SandLook/SandAlbedo";
@@ -141,7 +151,27 @@ namespace ARSandbox
             Sandbox.GetSandboxProceduralMaterials(out material, out totalVerts);
 
             Matrix4x4 object2World = Placement.localToWorldMatrix * SandboxToPlacement();
-            bool sand = ShowSand && EnsureSandMaterial() && Sandbox.ProceduralVertexBuffer != null;
+            ComputeBuffer meshVertices = Sandbox.ProceduralVertexBuffer, meshUVs = Sandbox.ProceduralUVBuffer;
+            int meshWidth = Sandbox.ProceduralMeshWidth;
+            UsingCoarseMesh = false;
+            ComputeBuffer coarseVertices, coarseUVs;
+            int coarseWidth, coarseVerts;
+            if (DistanceLod && meshWidth > 1 && WantCoarse(meshWidth)
+                && Sandbox.TryGetCoarseMesh(out coarseVertices, out coarseUVs, out coarseWidth, out coarseVerts))
+            {
+                meshVertices = coarseVertices;
+                meshUVs = coarseUVs;
+                meshWidth = coarseWidth;
+                totalVerts = coarseVerts;
+                UsingCoarseMesh = true;
+            }
+            if (meshVertices != null)
+            {
+                propertyBlock.SetBuffer("VertexBuffer", meshVertices);
+                propertyBlock.SetBuffer("UVBuffer", meshUVs);
+                propertyBlock.SetInt("MeshWidth", meshWidth);
+            }
+            bool sand = ShowSand && EnsureSandMaterial() && meshVertices != null;
             // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
             // half visible, since hiding them isn't what the slider is for.
             float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(MapOverlayOpacity, 0.5f) : MapOverlayOpacity;
@@ -154,7 +184,7 @@ namespace ARSandbox
             }
             if (!sand) return;
 
-            SetSandProperties(object2World, drawMap ? 1f - mapOpacity : 1f);
+            SetSandProperties(object2World, drawMap ? 1f - mapOpacity : 1f, meshVertices, meshUVs, meshWidth);
             if (!drawMap)
             {
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandOnlyPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
@@ -188,15 +218,32 @@ namespace ARSandbox
             return true;
         }
 
-        private void SetSandProperties(Matrix4x4 object2World, float sandAlpha)
+        // Whether a cell of the main mesh (meshWidth points across) would be under LodMinCellPixels where the
+        // tray is nearest the camera. A little hysteresis stops it flicking between the two at the threshold.
+        private bool WantCoarse(int meshWidth)
+        {
+            Vector3 eye = Camera.transform.position;
+            Vector3 local = Placement.InverseTransformPoint(eye);
+            Vector2 size = SandpitSizeMetres();
+            Vector3 nearest = new Vector3(Mathf.Clamp(local.x, -size.x / 2, size.x / 2), Mathf.Clamp(local.y, 0f, 0.15f),
+                                          Mathf.Clamp(local.z, -size.y / 2, size.y / 2));
+            float distance = Mathf.Max(0.05f, Vector3.Distance(local, nearest));
+            float cellPixels = size.x / (meshWidth - 1) / distance * PixelsPerRadian;
+            float threshold = UsingCoarseLast ? LodMinCellPixels * 1.2f : LodMinCellPixels;
+            UsingCoarseLast = cellPixels < threshold;
+            return UsingCoarseLast;
+        }
+        private bool UsingCoarseLast;
+
+        private void SetSandProperties(Matrix4x4 object2World, float sandAlpha, ComputeBuffer vertices, ComputeBuffer uvs, int meshWidth)
         {
             Vector2 size = SandpitSizeMetres();
             float fine = Mathf.Max(0.01f, SandTileMetres);
             float coarse = fine * 3.7f;
             sandBlock.SetMatrix("Mat_Object2World", object2World);
-            sandBlock.SetBuffer("VertexBuffer", Sandbox.ProceduralVertexBuffer);
-            sandBlock.SetBuffer("UVBuffer", Sandbox.ProceduralUVBuffer);
-            sandBlock.SetInt("MeshWidth", Sandbox.ProceduralMeshWidth);
+            sandBlock.SetBuffer("VertexBuffer", vertices);
+            sandBlock.SetBuffer("UVBuffer", uvs);
+            sandBlock.SetInt("MeshWidth", meshWidth);
             sandBlock.SetVector("_SandTiling", new Vector4(size.x / fine, size.y / fine, size.x / coarse, size.y / coarse));
             sandBlock.SetVector("_SandLightDir", LightDirection());
             sandBlock.SetColor("_SandTint", SandTint);

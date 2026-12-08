@@ -288,6 +288,8 @@ namespace ARSandbox
             text.Append("  sliding ").Append(depth != null && depth.Slumping ? "yes" : "no");
             text.Append("\npreview renders ").Append(((offscreenRenders - overlayRenders) / elapsed).ToString("F0")).Append("/s");
             text.Append("  sim ").Append(AnySimulationRunning() ? "on" : "off");
+            var vrCam = GetComponent<SandboxVRCamera>();
+            if (vrCam != null) text.Append("  mesh ").Append(vrCam.UsingCoarseMesh ? "coarse" : "fine");
             if (handState.Length > 0) text.Append("\n").Append(handState);
             overlay.text = text.ToString();
             overlayStart = Time.unscaledTime;
