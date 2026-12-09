@@ -11,7 +11,7 @@ namespace ARSandbox.Volcano
 {
     // Volcano mode's page on the panel, built at startup from a copy of the Wind Simulation page (its title, a
     // slider row and a toggle row) plus copies of the Water page's button: a status line (what the sand search
-    // found), Eruption Size, "Erupt when a volcano is found", and Build Volcano, Erupt Now and Clear Lava.
+    // found), Eruption Size, "Erupt by itself", and Build Volcano, Erupt Now and Clear Lava.
     // Exit Simulation (the panel's own button) leaves the mode.
     public class UI_VolcanoMenu : MonoBehaviour
     {
@@ -63,18 +63,27 @@ namespace ARSandbox.Volcano
                     Destroy(child.gameObject);
             int index = 0;
 
-            // Status: a copy of the title row.
-            GameObject status = Instantiate(title.gameObject, panel, false);
+            // Status: a copy of the toggle row with its tick box hidden (a wide, white row to read from).
+            GameObject status = Instantiate(toggleRow.gameObject, panel, false);
             status.name = "VolcanoStatus";
             status.transform.SetSiblingIndex(index++);
-            statusText = status.GetComponentInChildren<Text>(true);
+            Toggle statusToggle = status.GetComponentInChildren<Toggle>(true);
+            if (statusToggle != null)
+            {
+                statusToggle.onValueChanged = new Toggle.ToggleEvent();
+                statusToggle.interactable = false;
+                if (statusToggle.targetGraphic != null) statusToggle.targetGraphic.gameObject.SetActive(false);
+                if (statusToggle.graphic != null) statusToggle.graphic.gameObject.SetActive(false);
+            }
+            Transform description = VolcanoMode.FindDeep(status.transform, "Description");
+            statusText = description != null ? description.GetComponent<Text>() : status.GetComponentInChildren<Text>(true);
             if (statusText != null)
             {
-                statusText.fontStyle = FontStyle.Italic;
                 statusText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                statusText.verticalOverflow = VerticalWrapMode.Truncate;
                 statusText.resizeTextForBestFit = true;
-                statusText.resizeTextMinSize = Mathf.Max(8, statusText.fontSize / 2);
                 statusText.resizeTextMaxSize = statusText.fontSize;
+                statusText.resizeTextMinSize = Mathf.Max(10, Mathf.RoundToInt(statusText.fontSize * 0.6f));
                 statusText.text = "";
             }
 
@@ -117,7 +126,7 @@ namespace ARSandbox.Volcano
                 autoToggle.SetIsOnWithoutNotify(volcano.AutoErupt);
                 autoToggle.onValueChanged.AddListener(volcano.SetAutoErupt);
             }
-            SetText(toggleRow, "Description", "Erupt when a volcano is found");
+            SetText(toggleRow, "Description", "Erupt by itself");
 
             // Buttons: copies of the Water page's Reset Landscape button.
             Transform button = menus.UI_WaterSimulation != null
@@ -163,8 +172,8 @@ namespace ARSandbox.Volcano
 
         private void Update()
         {
-            if (statusText == null || volcano == null || Time.unscaledTime < nextStatus) return;
-            nextStatus = Time.unscaledTime + 0.25f;
+            if (statusText == null || volcano == null || Time.time < nextStatus) return;
+            nextStatus = Time.time + 0.25f;
             string s = volcano.isActiveAndEnabled ? volcano.Status : "";
             if (statusText.text != s) statusText.text = s;
         }

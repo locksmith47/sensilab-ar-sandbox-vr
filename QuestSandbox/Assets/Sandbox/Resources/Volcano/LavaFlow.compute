@@ -72,6 +72,19 @@ void Terrain(uint3 id : SV_DispatchThreadID)
 	TerrainOut[id.xy] = dot(HeightRow, float4(p, 1));
 }
 
+// Lava moving from p to its neighbour in direction dir this step (0 off the grid or uphill).
+float FluxTo(int2 p, int2 dir, float here, float yieldStep, float k)
+{
+	int2 n = p + dir;
+	if (!Inside(n)) return 0;
+	float d = here - Surface(n);
+	return d > yieldStep ? min((d - yieldStep) * k, d * 0.2) : 0;
+}
+
+// A neighbour's outgoing fluxes (0 off the grid), and its temperature.
+float4 Inflow(int2 n) { return Inside(n) ? max(FluxIn.Load(int3(n, 0)), 0) : 0; }
+float NeighbourTemp(int2 n) { return Inside(n) ? max(StateIn.Load(int3(n, 0)).g, 0) : 0; }
+
 [numthreads(8, 8, 1)]
 void Flux(uint3 id : SV_DispatchThreadID)
 {
@@ -85,15 +98,9 @@ void Flux(uint3 id : SV_DispatchThreadID)
 	float k = FlowRate * fluid * Dt;
 	float yieldStep = Yield * (1 + 2 * (1 - s.g));
 
-	float4 f = 0;
-	[unroll] for (int i = 0; i < 4; i++)
-	{
-		int2 n = p + Dirs[i];
-		if (!Inside(n)) continue;
-		float d = here - Surface(n);
-		if (d <= yieldStep) continue;
-		f[i] = min((d - yieldStep) * k, d * 0.2);
-	}
+	// Written out per direction: a float4 can't be indexed by a loop variable on every platform.
+	float4 f = float4(FluxTo(p, Dirs[0], here, yieldStep, k), FluxTo(p, Dirs[1], here, yieldStep, k),
+	                  FluxTo(p, Dirs[2], here, yieldStep, k), FluxTo(p, Dirs[3], here, yieldStep, k));
 	float total = f.x + f.y + f.z + f.w;
 	if (total > s.r) f *= s.r / total;
 	FluxOut[p] = f;
@@ -110,15 +117,11 @@ void Apply(uint3 id : SV_DispatchThreadID)
 	float heat = molten * max(s.g, 0);
 
 	// Inflow: the neighbour at -x sends its +x flux here, and so on.
-	[unroll] for (int i = 0; i < 4; i++)
-	{
-		int2 n = p + From[i];
-		if (!Inside(n)) continue;
-		float in1 = FluxIn.Load(int3(n, 0))[i];
-		if (in1 <= 0) continue;
-		molten += in1;
-		heat += in1 * max(StateIn.Load(int3(n, 0)).g, 0);
-	}
+	float4 inflow = float4(Inflow(p + From[0]).x, Inflow(p + From[1]).y, Inflow(p + From[2]).z, Inflow(p + From[3]).w);
+	float4 inTemp = float4(NeighbourTemp(p + From[0]), NeighbourTemp(p + From[1]),
+	                       NeighbourTemp(p + From[2]), NeighbourTemp(p + From[3]));
+	molten += inflow.x + inflow.y + inflow.z + inflow.w;
+	heat += dot(inflow, inTemp);
 
 	// Vents.
 	for (int v = 0; v < VentCount; v++)
