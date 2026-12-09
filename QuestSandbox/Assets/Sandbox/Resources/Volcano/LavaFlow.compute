@@ -1,0 +1,214 @@
+// LavaFlow.compute
+// Lava on the sand for volcano mode (Scripts/Volcano/LavaFlow.cs). A grid of nodes over the sandpit, each with:
+//   r  molten lava thickness (tray-local metres)
+//   g  its temperature (1 = fresh from the vent, 0 = solid)
+//   b  cooled rock thickness (metres), which later lava flows over like sand
+//   a  the rock's age (seconds)
+// Molten lava flows downhill between neighbours (a viscous pipe model: a height difference beyond a yield
+// step moves lava, slower as it cools and thins), carries its heat with it, cools (thin lava faster), and turns
+// to rock when cold. Rock fades away after a while so the pit doesn't fill up for good.
+// The ground is the rendered sand: Terrain samples the sandbox's procedural mesh each frame.
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+
+#pragma kernel Terrain
+#pragma kernel Flux
+#pragma kernel Apply
+#pragma kernel Gather
+#pragma kernel Display
+#pragma kernel Clear
+
+StructuredBuffer<float3> VertexBuffer;   // the sandbox's terrain mesh, sandbox space
+uint MeshWidth;
+uint MeshHeight;
+float4 HeightRow;                         // sandbox space -> tray-local height (row 1 of the matrix)
+
+RWTexture2D<float> TerrainOut;
+Texture2D<float> TerrainIn;
+Texture2D<float4> StateIn;
+RWTexture2D<float4> StateOut;
+RWTexture2D<float4> FluxOut;              // lava leaving each node towards +x, -x, +y, -y
+Texture2D<float4> FluxIn;
+AppendStructuredBuffer<uint> Cells;       // quads with lava or rock at or next to a corner, for drawing
+// For drawing, softened over 3 x 3 nodes so flow edges slope down to the sand instead of standing as steps:
+// x surface height (tray-local), y molten thickness, z rock thickness, w temperature (molten) or -age (rock).
+RWTexture2D<float4> DisplayOut;
+
+int2 Size;
+float Dt;
+float FlowRate;      // share of the excess step moved per second
+float Yield;         // step (metres) hot lava holds without flowing
+float ThickFlow;     // lava thinner than this (metres) flows proportionally slower
+float CoolRate;      // temperature lost per second
+float ThinCool;      // extra loss per second x metres (so thin lava cools faster)
+float RockSeconds;   // rock stays this long
+float RockFade;      // then thins by this many metres a second
+float MinShow;       // thinnest lava or rock drawn (metres)
+
+int VentCount;
+StructuredBuffer<float4> Vents;           // node x, node y, radius (nodes), metres a second added at the centre
+
+static const int2 Dirs[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+// The neighbour whose flux in direction i comes here.
+static const int2 From[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+
+bool Inside(int2 p) { return p.x >= 0 && p.y >= 0 && p.x < Size.x && p.y < Size.y; }
+
+float Surface(int2 p)
+{
+	float4 s = StateIn.Load(int3(p, 0));
+	return TerrainIn.Load(int3(p, 0)) + s.r + s.b;
+}
+
+[numthreads(8, 8, 1)]
+void Terrain(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x >= Size.x || (int)id.y >= Size.y) return;
+	float2 g = float2(id.xy) / float2(max(Size - 1, int2(1, 1)));
+	float fx = g.x * (MeshWidth - 1);
+	float fy = g.y * (MeshHeight - 1);
+	uint x0 = min((uint)fx, MeshWidth - 2);
+	uint y0 = min((uint)fy, MeshHeight - 2);
+	float tx = fx - x0, ty = fy - y0;
+	uint i00 = x0 + y0 * MeshWidth;
+	float3 p = lerp(lerp(VertexBuffer[i00], VertexBuffer[i00 + 1], tx),
+	                lerp(VertexBuffer[i00 + MeshWidth], VertexBuffer[i00 + MeshWidth + 1], tx), ty);
+	TerrainOut[id.xy] = dot(HeightRow, float4(p, 1));
+}
+
+// Lava moving from p to its neighbour in direction dir this step (0 off the grid or uphill).
+float FluxTo(int2 p, int2 dir, float here, float yieldStep, float k)
+{
+	int2 n = p + dir;
+	if (!Inside(n)) return 0;
+	float d = here - Surface(n);
+	return d > yieldStep ? min((d - yieldStep) * k, d * 0.2) : 0;
+}
+
+// A neighbour's outgoing fluxes (0 off the grid), and its temperature.
+float4 Inflow(int2 n) { return Inside(n) ? max(FluxIn.Load(int3(n, 0)), 0) : 0; }
+float NeighbourTemp(int2 n) { return Inside(n) ? max(StateIn.Load(int3(n, 0)).g, 0) : 0; }
+
+[numthreads(8, 8, 1)]
+void Flux(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (!Inside(p)) return;
+	float4 s = StateIn.Load(int3(p, 0));
+	if (s.r <= 0 || s.g <= 0) { FluxOut[p] = 0; return; }
+
+	float here = TerrainIn.Load(int3(p, 0)) + s.r + s.b;
+	float fluid = smoothstep(0.04, 0.5, s.g) * saturate(s.r / ThickFlow);
+	float k = FlowRate * fluid * Dt;
+	float yieldStep = Yield * (1 + 2 * (1 - s.g));
+
+	// Written out per direction: a float4 can't be indexed by a loop variable on every platform.
+	float4 f = float4(FluxTo(p, Dirs[0], here, yieldStep, k), FluxTo(p, Dirs[1], here, yieldStep, k),
+	                  FluxTo(p, Dirs[2], here, yieldStep, k), FluxTo(p, Dirs[3], here, yieldStep, k));
+	float total = f.x + f.y + f.z + f.w;
+	if (total > s.r) f *= s.r / total;
+	FluxOut[p] = f;
+}
+
+[numthreads(8, 8, 1)]
+void Apply(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (!Inside(p)) return;
+	float4 s = StateIn.Load(int3(p, 0));
+	float4 out4 = FluxIn.Load(int3(p, 0));
+	float molten = max(0, s.r - (out4.x + out4.y + out4.z + out4.w));
+	float heat = molten * max(s.g, 0);
+
+	// Inflow: the neighbour at -x sends its +x flux here, and so on.
+	float4 inflow = float4(Inflow(p + From[0]).x, Inflow(p + From[1]).y, Inflow(p + From[2]).z, Inflow(p + From[3]).w);
+	float4 inTemp = float4(NeighbourTemp(p + From[0]), NeighbourTemp(p + From[1]),
+	                       NeighbourTemp(p + From[2]), NeighbourTemp(p + From[3]));
+	molten += inflow.x + inflow.y + inflow.z + inflow.w;
+	heat += dot(inflow, inTemp);
+
+	// Vents.
+	for (int v = 0; v < VentCount; v++)
+	{
+		float4 vent = Vents[v];
+		float d = length(float2(p) - vent.xy) / max(vent.z, 0.5);
+		if (d >= 1) continue;
+		float add = vent.w * Dt * (1 - d * d);
+		molten += add;
+		heat += add;
+	}
+
+	float temp = molten > 1e-7 ? heat / molten : 0;
+	float rock = s.b, age = s.a;
+	if (molten > 0)
+	{
+		temp -= Dt * (CoolRate + ThinCool / max(molten, 0.0004));
+		if (temp <= 0 || molten < 2e-5)
+		{
+			// Solid: becomes rock, freshly made (so it glows a moment and stays its full time).
+			rock += molten;
+			age = 0;
+			molten = 0;
+			temp = 0;
+		}
+	}
+	if (rock > 0)
+	{
+		age += Dt;
+		if (age > RockSeconds) rock = max(0, rock - RockFade * Dt);
+		if (rock <= 1e-6) { rock = 0; age = 0; }
+	}
+	StateOut[p] = float4(molten, temp, rock, age);
+}
+
+[numthreads(8, 8, 1)]
+void Gather(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= Size.x - 1 || p.y >= Size.y - 1) return;
+	// The quad's corners are softened over their neighbours, so look one node further out.
+	float most = 0;
+	for (int y = -1; y <= 2; y++)
+		for (int x = -1; x <= 2; x++)
+		{
+			int2 n = clamp(p + int2(x, y), int2(0, 0), Size - 1);
+			float4 s = StateIn.Load(int3(n, 0));
+			most = max(most, s.r + s.b);
+		}
+	if (most > MinShow) Cells.Append((uint)(p.x + p.y * Size.x));
+}
+
+[numthreads(8, 8, 1)]
+void Display(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (!Inside(p)) return;
+	float molten = 0, rock = 0, heat = 0, age = 0, weight = 0;
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
+		{
+			int2 n = p + int2(x, y);
+			if (!Inside(n)) continue;
+			float w = (x == 0 ? 2 : 1) * (y == 0 ? 2 : 1);
+			float4 s = StateIn.Load(int3(n, 0));
+			molten += s.r * w;
+			rock += s.b * w;
+			heat += s.r * max(s.g, 0) * w;
+			age += s.b * s.a * w;
+			weight += w;
+		}
+	molten /= weight;
+	rock /= weight;
+	float temp = molten > 1e-6 ? heat / weight / molten : 0;
+	float rockAge = rock > 1e-6 ? age / weight / rock : 0;
+	float h = TerrainIn.Load(int3(p, 0)) + molten + rock;
+	DisplayOut[p] = float4(h, molten, rock, molten > 1e-6 ? temp : -rockAge);
+}
+
+[numthreads(8, 8, 1)]
+void Clear(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x >= Size.x || (int)id.y >= Size.y) return;
+	StateOut[id.xy] = 0;
+	FluxOut[id.xy] = 0;
+}
