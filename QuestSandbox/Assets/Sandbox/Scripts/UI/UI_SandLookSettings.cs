@@ -91,8 +91,10 @@ namespace ARSandbox
                     if (speedText == null) speedText = speedRow.GetComponentInChildren<UI_SliderText>(true);
                     if (speedText != null)
                     {
-                        speedText.TextPrefix = "Slide updates:";
+                        speedText.TextPrefix = "Slide:";
                         speedText.TextSuffix = "/s";
+                        Text label = speedText.UI_Text;
+                        if (label != null) label.horizontalOverflow = HorizontalWrapMode.Overflow;
                         speedText.ValueScale = 1;
                         speedText.DecimalsToShow = 0;
                         speedText.UseValueStrings = false;
@@ -215,7 +217,7 @@ namespace ARSandbox
                 layout.childAlignment = fromLayout.childAlignment;
                 layout.childControlWidth = fromLayout.childControlWidth; layout.childControlHeight = fromLayout.childControlHeight;
                 layout.childForceExpandWidth = fromLayout.childForceExpandWidth;
-                layout.childForceExpandHeight = false;
+                layout.childForceExpandHeight = fromLayout.childForceExpandHeight;
             }
             var pageElement = questPage.AddComponent<LayoutElement>();
             var generalElement = generalPanel.GetComponent<LayoutElement>();
@@ -224,17 +226,22 @@ namespace ARSandbox
                 pageElement.minWidth = generalElement.minWidth; pageElement.preferredWidth = generalElement.preferredWidth;
             }
             foreach (GameObject r in rows) if (r != null) r.transform.SetParent(questPage.transform, false);
-            // A spacer, then a copy of General's Close row at the bottom.
-            var spacer = new GameObject("Spacer", typeof(RectTransform));
-            spacer.transform.SetParent(questPage.transform, false);
-            spacer.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            // Copies of General's ExtraFill (its huge preferred height makes the page take the menu's spare height,
+            // as General does, instead of the tab bar) and Close row at the bottom.
+            Transform fill = generalPanel.Find("ExtraFill");
+            if (fill != null) Instantiate(fill.gameObject, questPage.transform, false).name = fill.name;
             Transform close = generalPanel.Find("CloseButtonRightAligned");
             if (close != null)
             {
                 GameObject closeCopy = Instantiate(close.gameObject, questPage.transform, false);
                 closeCopy.name = close.name;
+                // The email button is gone from the VR menu but keeps its space, so Close stays right-aligned.
                 Transform email = closeCopy.transform.Find("SendEmailBtn");
-                if (email != null) email.gameObject.SetActive(false);
+                if (email != null)
+                {
+                    foreach (var g in email.GetComponentsInChildren<Graphic>(true)) g.enabled = false;
+                    foreach (var sel in email.GetComponentsInChildren<Selectable>(true)) sel.interactable = false;
+                }
             }
             questPage.SetActive(false);
 
