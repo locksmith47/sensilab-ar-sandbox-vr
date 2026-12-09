@@ -299,14 +299,22 @@ namespace ARSandbox.WaterSimulation
                 {
                     if (!Physics.CheckSphere(gesture.WorldPosition + new Vector3(0, 0, -5), 1.0f * VRParticleSize))
                     {
-                        WaterDroplet waterDroplet = Instantiate(WaterDroplet, gesture.WorldPosition, Quaternion.identity);
-                        // Collide at the size they're drawn at.
-                        waterDroplet.PhysicsScale = VRParticleSize;
-                        waterDroplet.SetShowMesh(showParticles);
-                        waterDroplets.Add(waterDroplet);
+                        SpawnDroplet(gesture.WorldPosition);
                     }
                 }
             }
+        }
+
+        // Adds one droplet at a sandbox-space point (rain from a hand, or a scripted check pouring a pool).
+        public WaterDroplet SpawnDroplet(Vector3 sandboxPosition)
+        {
+            if (waterDroplets == null) return null;
+            WaterDroplet waterDroplet = Instantiate(WaterDroplet, sandboxPosition, Quaternion.identity);
+            // Collide at the size they're drawn at.
+            waterDroplet.PhysicsScale = VRParticleSize;
+            waterDroplet.SetShowMesh(showParticles);
+            waterDroplets.Add(waterDroplet);
+            return waterDroplet;
         }
 
         private void LateUpdate()
