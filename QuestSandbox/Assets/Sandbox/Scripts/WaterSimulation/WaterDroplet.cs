@@ -79,5 +79,15 @@ namespace ARSandbox.WaterSimulation
             transform.position = newPosition;
             waterDropletPhysics.transform.position = newPosition;
         }
+
+        // Size of this droplet's metaball sprite (what the water colour is drawn from), relative to the prefab.
+        // At 1 a lone droplet only just crosses the water threshold at its centre, so on the tray it showed as a
+        // tiny blue dot. Bigger sprites make single drops read as small puddles; pools also spread a little wider.
+        public float MetaballSpriteScale = 2.25f;
+
+        void Awake()
+        {
+            transform.localScale = Vector3.Scale(transform.localScale, new Vector3(MetaballSpriteScale, MetaballSpriteScale, 1));
+        }
     }
 }
