@@ -249,6 +249,22 @@ namespace ARSandbox
             GameObject tab = Instantiate(settings.UI_GeneralSettingsBtn.gameObject, settings.UI_GeneralSettingsBtn.transform.parent, false);
             tab.name = "QuestBtn";
             tab.transform.SetAsLastSibling();
+            // Widen the tab bar's background to take the new tab (it was sized for two).
+            var bar = tab.transform.parent as RectTransform;
+            var tabRect = (RectTransform)tab.transform;
+            var barLayout = bar != null ? bar.GetComponent<HorizontalLayoutGroup>() : null;
+            float extra = tabRect.rect.width + (barLayout != null ? barLayout.spacing : 0f);
+            if (bar != null && extra > 0f)
+            {
+                bar.sizeDelta += new Vector2(extra, 0f);
+                bar.anchoredPosition += new Vector2(extra * bar.pivot.x, 0f);   // keep its left edge
+                var barElement = bar.GetComponent<LayoutElement>();
+                if (barElement != null)
+                {
+                    if (barElement.preferredWidth > 0f) barElement.preferredWidth += extra;
+                    if (barElement.minWidth > 0f) barElement.minWidth += extra;
+                }
+            }
             questTabImage = tab.GetComponent<Image>();
             if (questTabImage != null) questTabImage.color = Color.white;
             var tabText = tab.GetComponentInChildren<Text>(true);
