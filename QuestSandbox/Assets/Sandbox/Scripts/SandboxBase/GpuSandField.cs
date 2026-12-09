@@ -22,8 +22,8 @@ namespace ARSandbox
 
         private readonly ComputeShader shader;
         private readonly int width, height;
-        private readonly int kAddDelta, kSetHeights, kFlux, kApply, kToDepth, kClearUnsettled;
-        private RenderTexture heightsRT, fluxRT, fluxDiagRT, movingRT;
+        private readonly int kAddDelta, kSetHeights, kFlux, kApply, kToDepth, kClearUnsettled, kPack;
+        private RenderTexture heightsRT, fluxRT, fluxDiagRT, movingRT, firmRT;
         private ComputeBuffer deltaBuffer, unsettledBuffer;
         private bool unsettledPending;
         private int unsettledFrame = -1;
@@ -69,6 +69,19 @@ namespace ARSandbox
         }
 
         private RectInt Full { get { return new RectInt(0, 0, width, height); } }
+
+        // Packed sand (Pack): where it is and until when, so slumping keeps running there while it softens.
+        private struct Packed { public RectInt Rect; public float Until; }
+        private readonly List<Packed> packed = new List<Packed>();
+        // Seconds over which packed sand softens back to loose (the last stretch before its time is up), loose
+        // sand's angle of repose, and the steepest angle packed sand holds before it starts to soften.
+        public float FirmRampSeconds = 40f;
+        public float FirmLooseDegrees = 40f;
+        public float FirmMaxDegrees = 88f;
+        // Seconds slumping carries on after packed sand is loose again, for the last of it to settle.
+        private const float AfterPackSeconds = 4f;
+        // True while packed sand is softening somewhere (slumping has to keep running).
+        public bool Packing { get { return packed.Count > 0; } }
 
         // Edits since the last upload, and the rows they touch.
         private readonly float[] delta;
@@ -135,10 +148,13 @@ namespace ARSandbox
             kApply = shader.FindKernel("Apply");
             kToDepth = shader.FindKernel("ToDepth");
             kClearUnsettled = shader.FindKernel("ClearUnsettled");
+            kPack = shader.FindKernel("Pack");
             heightsRT = MakeRT(RenderTextureFormat.RFloat, "Sand Heights");
             fluxRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux");
             fluxDiagRT = MakeRT(RenderTextureFormat.ARGBFloat, "Sand Flux Diagonal");
             movingRT = MakeRT(RenderTextureFormat.RFloat, "Sand Moving");
+            firmRT = MakeRT(RenderTextureFormat.RFloat, "Sand Packed Until");
+            ClearPacked();
             unsettledBuffer = new ComputeBuffer(5, sizeof(uint));
             // RHalf like the sandbox's own depth textures: linear filtering of 32-bit float isn't guaranteed on
             // mobile GPUs.
@@ -169,6 +185,8 @@ namespace ARSandbox
             if (fluxDiagRT != null) fluxDiagRT.Release();
             if (movingRT != null) movingRT.Release();
             movingRT = null;
+            if (firmRT != null) firmRT.Release();
+            firmRT = null;
             if (unsettledBuffer != null) unsettledBuffer.Release();
             fluxDiagRT = null;
             unsettledBuffer = null;
@@ -200,6 +218,39 @@ namespace ARSandbox
             unsettledFrame = frame;
         }
 
+        // Nothing packed (a new render texture's contents aren't guaranteed to be zero).
+        private void ClearPacked()
+        {
+            packed.Clear();
+            if (firmRT == null) return;
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = firmRT;
+            GL.Clear(false, true, Color.clear);
+            RenderTexture.active = previous;
+        }
+
+        // Pack the sand within radiusCells of (cx, cy) (cells): it holds steep, up to vertical, until `until`
+        // (Time.time), softening over the last FirmRampSeconds before that, then it's loose sand again.
+        public void Pack(float cx, float cy, float radiusCells, float until)
+        {
+            if (firmRT == null) return;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - radiusCells)), y0 = Mathf.Max(0, Mathf.FloorToInt(cy - radiusCells));
+            int x1 = Mathf.Min(width, Mathf.CeilToInt(cx + radiusCells) + 1), y1 = Mathf.Min(height, Mathf.CeilToInt(cy + radiusCells) + 1);
+            if (x1 <= x0 || y1 <= y0) return;
+            var rect = new RectInt(x0, y0, x1 - x0, y1 - y0);
+            shader.SetInts("RectMin", rect.xMin, rect.yMin);
+            shader.SetInts("RectSize", rect.width, rect.height);
+            shader.SetFloats("PackCentre", cx, cy);
+            shader.SetFloat("PackRadius", radiusCells);
+            shader.SetFloat("PackUntil", until);
+            shader.SetTexture(kPack, "FirmUntil", firmRT);
+            shader.Dispatch(kPack, (rect.width + 7) / 8, (rect.height + 7) / 8, 1);
+            // Slides off it spread a little way round it.
+            packed.Add(new Packed { Rect = Grow(rect, 12), Until = until });
+            Settled = false;
+            unsettledFrame = frame;
+        }
+
         // Once a frame, after the edits: upload them, slump, write the depth frame, and read the heights back.
         // Returns true if the depth frame changed.
         public bool Step(float[] heights, bool slump, int iterations, float maxStep01, float rate,
@@ -225,6 +276,7 @@ namespace ARSandbox
                 foreach (Upload u in history) ReturnRows(u);
                 history.Clear();
                 ignoreReadbacksBefore = frame + 1;   // older readbacks hold the old terrain
+                ClearPacked();   // a new terrain has no sandcastles
                 slumpRect = depthRect = readbackRect = editsSinceMeasure = Full;
                 editRect = new RectInt();
                 changed = true;
@@ -254,6 +306,12 @@ namespace ARSandbox
                 changed = true;
             }
 
+            // Packed sand that's softening: keep slumping over it (it can start to slide any time).
+            for (int i = packed.Count - 1; i >= 0; i--)
+            {
+                if (Time.time > packed[i].Until + AfterPackSeconds) { packed.RemoveAt(i); continue; }
+                if (slump) slumpRect = Union(slumpRect, packed[i].Rect);
+            }
             // Slumping stopped (settled, or DepthSource's time limit): forget the area; the next edit starts a new one.
             if (!slump) slumpRect = new RectInt();
             // Nowhere left where sand could be sliding (and no check on its way): settled.
@@ -277,6 +335,11 @@ namespace ARSandbox
                 shader.SetFloat("Tolerance", tolerance01);
                 shader.SetFloat("Inertia", Mathf.Max(0, Inertia));
                 shader.SetFloat("Variability", Mathf.Clamp(Variability, 0, 0.9f));
+                shader.SetFloat("Now", Time.time);
+                shader.SetFloat("FirmRamp", Mathf.Max(0.01f, FirmRampSeconds));
+                shader.SetFloat("FirmLooseTan", Mathf.Tan(Mathf.Clamp(FirmLooseDegrees, 5f, 85f) * Mathf.Deg2Rad));
+                shader.SetFloat("FirmMaxTan", Mathf.Tan(Mathf.Clamp(FirmMaxDegrees, FirmLooseDegrees, 89.5f) * Mathf.Deg2Rad));
+                shader.SetTexture(kFlux, "FirmUntil", firmRT);
                 shader.SetTexture(kFlux, "Moving", movingRT);
                 shader.SetTexture(kApply, "Moving", movingRT);
                 shader.SetTexture(kFlux, "Heights", heightsRT);
