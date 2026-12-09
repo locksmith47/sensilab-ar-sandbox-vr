@@ -75,6 +75,12 @@ namespace ARSandbox.WaterSimulation
             }
         }
 
+        // The physics sphere's velocity in sandbox units per second (zero until it exists).
+        public Vector3 Velocity
+        {
+            get { return physicsBody != null ? physicsBody.linearVelocity : Vector3.zero; }
+        }
+
         public void SetZPosition(float z)
         {
             Vector3 newPosition = transform.position;

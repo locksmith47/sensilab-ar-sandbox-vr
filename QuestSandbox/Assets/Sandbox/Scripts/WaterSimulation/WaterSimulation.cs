@@ -95,6 +95,8 @@ namespace ARSandbox.WaterSimulation
 
         void OnEnable()
         {
+            // Boats and jumping fish on the water (added at runtime, so the scene needn't change).
+            if (GetComponent<WaterCritters>() == null) gameObject.AddComponent<WaterCritters>().Water = this;
             InitialiseSimulation();
             Sandbox.SetColliderNeeded(this, true);   // droplets and panel touches hit the sand collider
 
@@ -381,6 +383,27 @@ namespace ARSandbox.WaterSimulation
                 for (int i = 0; i < count; i++)
                     Graphics.DrawMesh(particleMesh, particleMatrices[i], particleMaterial, 0, camera, 0, null, false, false);
             }
+        }
+
+        // The live droplets (sandbox space), for WaterCritters to find where the water is and how it flows.
+        public List<WaterDroplet> Droplets { get { return waterDroplets; } }
+
+        // A ripple in the water's surface shimmer at a sandbox-space point (a fish splashing in or out).
+        public void AddRipple(Vector3 sandboxPosition, float power)
+        {
+            if (waterBufferRT0 == null || waterBufferRT1 == null || sandboxDescriptor == null) return;
+            float width = sandboxDescriptor.MeshEnd.x - sandboxDescriptor.MeshStart.x;
+            float height = sandboxDescriptor.MeshEnd.y - sandboxDescriptor.MeshStart.y;
+            if (width <= 0 || height <= 0) return;
+            // The surface texture is laid over the sand scaled by (aspect, 1) and wraps (see SetUpMetaballCamera).
+            float aspect = (float)sandboxDescriptor.DataSize.x / sandboxDescriptor.DataSize.y;
+            float u = (sandboxPosition.x - sandboxDescriptor.MeshStart.x) / width * aspect;
+            float v = (sandboxPosition.y - sandboxDescriptor.MeshStart.y) / height;
+            Vector2 pixel = new Vector2((u - Mathf.Floor(u)) * waterBufferRT0.width, (v - Mathf.Floor(v)) * waterBufferRT0.height);
+            Vector2[] centres = new Vector2[4] { pixel, pixel, pixel, pixel };
+            float[] radii = new float[4] { 6, 6, 6, 6 };
+            float[] powers = new float[4] { power, 0, 0, 0 };
+            WaterSurfaceCSHelper.Run_DisplaceWater(WaterSurfaceComputeShader, waterBufferRT0, waterBufferRT1, centres, radii, powers, 1);
         }
 
         private void DestroyWaterDroplets()
