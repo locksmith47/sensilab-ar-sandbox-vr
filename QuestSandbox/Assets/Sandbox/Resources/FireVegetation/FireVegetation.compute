@@ -1,0 +1,126 @@
+// FireVegetation.compute
+// Places the fire simulation's plants, flames and smoke on the sand, once a frame, from the fire landscape
+// (r = burning, g = material index / 255, a = fuel left) and the terrain mesh the headset draws. One thread per
+// cell of a jittered grid over the sandpit; each cell holds one plant whose kind follows the landscape's
+// material (0 = forest ... 3 = grass). Visible things are appended to per-kind buffers that are then drawn with
+// DrawMeshInstancedIndirect, so nothing is read back to the CPU.
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+
+#pragma kernel CS_PlaceVegetation
+
+struct Instance
+{
+	float3 Position;   // sandbox space, on the sand
+	float Scale;       // metres (plant height, flame height, smoke puff size)
+	float Rotation;    // radians about the tray's up
+	float Burnt;       // 0 fresh .. 1 burnt out
+	float Fire;        // plants: glow (burning or embers); flames: intensity; smoke: heat left
+	float Seed;        // 0..1, per cell
+};
+
+StructuredBuffer<float3> VertexBuffer;
+StructuredBuffer<float2> UVBuffer;
+uint MeshWidth;
+uint MeshHeight;
+
+Texture2D<float4> FireLandscape;
+uint FireSizeX;
+uint FireSizeY;
+
+uint GridX;
+uint GridY;
+uint SeedOffset;
+float HeatFade;          // heat lost per frame after a cell stops burning (1 / frames of smoke)
+float PlantHeight;       // tree height in metres; shrubs and grass are fractions of it
+float SmokeChance;       // share of hot cells that give off smoke
+float FlameChance;       // share of burning grass and shrub cells with a flame (trees always)
+
+RWStructuredBuffer<float> Heat;
+AppendStructuredBuffer<Instance> Trees;
+AppendStructuredBuffer<Instance> Shrubs;
+AppendStructuredBuffer<Instance> Grass;
+AppendStructuredBuffer<Instance> Flames;
+AppendStructuredBuffer<Instance> Smoke;
+
+uint HashU(uint x)
+{
+	x ^= x >> 16; x *= 0x7feb352dU;
+	x ^= x >> 15; x *= 0x846ca68bU;
+	x ^= x >> 16;
+	return x;
+}
+float Hash(uint x) { return (HashU(x) & 0xffffff) / 16777216.0; }
+
+[numthreads(64, 1, 1)]
+void CS_PlaceVegetation(uint3 id : SV_DispatchThreadID)
+{
+	uint index = id.x;
+	if (index >= GridX * GridY) return;
+	uint gx = index % GridX;
+	uint gy = index / GridX;
+	uint key = HashU(index * 7u + SeedOffset);
+
+	// Jittered point inside the cell, as a fractional position on the terrain mesh's grid.
+	float2 g = (float2(gx, gy) + float2(0.15, 0.15) + 0.7 * float2(Hash(key + 1u), Hash(key + 2u))) / float2(GridX, GridY);
+	float fx = g.x * (MeshWidth - 1);
+	float fy = g.y * (MeshHeight - 1);
+	uint x0 = min((uint)fx, MeshWidth - 2);
+	uint y0 = min((uint)fy, MeshHeight - 2);
+	float tx = fx - x0, ty = fy - y0;
+	uint i00 = x0 + y0 * MeshWidth;
+	float3 p = lerp(lerp(VertexBuffer[i00], VertexBuffer[i00 + 1], tx),
+	                lerp(VertexBuffer[i00 + MeshWidth], VertexBuffer[i00 + MeshWidth + 1], tx), ty);
+	float2 uv = lerp(lerp(UVBuffer[i00], UVBuffer[i00 + 1], tx),
+	                 lerp(UVBuffer[i00 + MeshWidth], UVBuffer[i00 + MeshWidth + 1], tx), ty);
+
+	int2 cell = clamp(int2(uv * float2(FireSizeX, FireSizeY)), int2(0, 0), int2(FireSizeX - 1, FireSizeY - 1));
+	float4 f = FireLandscape.Load(int3(cell, 0));
+	int material = clamp((int)(f.g * 255.0 + 0.5), 0, 3);
+	bool burning = f.r > 0.05 && f.a > 0.0;
+	float burnt = saturate(1.0 - f.a);
+
+	// Heat: 1 while burning, then fades, for smoke and embers after the flames pass.
+	float heat = Heat[index];
+	heat = burning ? 1.0 : max(0.0, heat - HeatFade);
+	if (burnt <= 0.0 && !burning) heat = 0.0;   // landscape reset or regenerated
+	Heat[index] = heat;
+
+	// Kind of plant: forest is mostly trees, grassland mostly grass.
+	float pick = Hash(key + 3u);
+	int kind;   // 0 tree, 1 shrub, 2 grass
+	if (material == 0)      kind = pick < 0.55 ? 0 : (pick < 0.85 ? 1 : 2);
+	else if (material == 1) kind = pick < 0.22 ? 0 : (pick < 0.6 ? 1 : 2);
+	else if (material == 2) kind = pick < 0.04 ? 0 : (pick < 0.35 ? 1 : 2);
+	else                    kind = pick < 0.08 ? 1 : 2;
+
+	float seed = Hash(key + 4u);
+	Instance o;
+	o.Position = p;
+	o.Rotation = Hash(key + 5u) * 6.2831853;
+	o.Burnt = burnt;
+	o.Seed = seed;
+	o.Fire = max(burning ? f.r : 0.0, heat * 0.6);
+	float size = 0.75 + 0.5 * Hash(key + 6u);
+	float kindHeight = kind == 0 ? 1.0 : (kind == 1 ? 0.38 : 0.26);
+	o.Scale = PlantHeight * kindHeight * size;
+	if (kind == 0) Trees.Append(o);
+	else if (kind == 1) Shrubs.Append(o);
+	else Grass.Append(o);
+
+	if (burning && (kind == 0 || Hash(key + 7u) < FlameChance))
+	{
+		Instance fl = o;
+		// Flames are taller than what's burning: about 1.3x a tree, 2x a shrub or tuft.
+		fl.Scale = PlantHeight * (kind == 0 ? 1.3 : (kind == 1 ? 0.75 : 0.5)) * size;
+		fl.Fire = smoothstep(0.0, 0.6, f.r) * (0.45 + 0.55 * saturate(f.a * 1.5));
+		Flames.Append(fl);
+	}
+	if (heat > 0.02 && Hash(key + 8u) < SmokeChance)
+	{
+		Instance sm = o;
+		sm.Scale = PlantHeight * (kind == 0 ? 0.9 : 0.6);
+		sm.Fire = heat;
+		Smoke.Append(sm);
+	}
+}
