@@ -155,7 +155,10 @@ namespace ARSandbox
                 halfResToggle.onValueChanged.AddListener(SimQuality.SetHalfResolution);
             }
             SetText(halfCopy, "Description", "Half resolution");
-            built = new[] { title, row, speedRow, handCopy, perfCopy, hzCopy, halfCopy };
+            // The General page ran off the bottom of the panel, and there's no room for a second column beside the
+            // map preview, so the Quest rows get their own tab ("Quest") next to General and Contour Labels.
+            GameObject questTab = BuildQuestPage(generalPanel, new[] { speedRow, perfCopy, hzCopy, halfCopy });
+            built = new[] { title, row, speedRow, handCopy, perfCopy, hzCopy, halfCopy, questPage, questTab };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -182,6 +185,101 @@ namespace ARSandbox
             return true;
         }
 
+        // ------ The "Quest" tab ------
+        private GameObject questPage;
+        private Image questTabImage;
+        private static readonly Color TabOnColour = new Color(0.5f, 1f, 0f);   // as UI_SandboxSettings colours its tabs
+
+        private GameObject BuildQuestPage(Transform generalPanel, GameObject[] rows)
+        {
+            if (settings.UI_GeneralSettingsBtn == null) return null;
+            // An empty page laid out like General: same place, size, background and vertical layout.
+            questPage = new GameObject("QuestSettings", typeof(RectTransform));
+            questPage.transform.SetParent(generalPanel.parent, false);
+            questPage.transform.SetSiblingIndex(generalPanel.GetSiblingIndex() + 1);
+            var from = (RectTransform)generalPanel;
+            var to = (RectTransform)questPage.transform;
+            to.anchorMin = from.anchorMin; to.anchorMax = from.anchorMax; to.pivot = from.pivot;
+            to.anchoredPosition = from.anchoredPosition; to.sizeDelta = from.sizeDelta;
+            var fromImage = generalPanel.GetComponent<Image>();
+            if (fromImage != null)
+            {
+                var image = questPage.AddComponent<Image>();
+                image.sprite = fromImage.sprite; image.type = fromImage.type; image.color = fromImage.color;
+            }
+            var fromLayout = generalPanel.GetComponent<VerticalLayoutGroup>();
+            var layout = questPage.AddComponent<VerticalLayoutGroup>();
+            if (fromLayout != null)
+            {
+                layout.padding = fromLayout.padding; layout.spacing = fromLayout.spacing;
+                layout.childAlignment = fromLayout.childAlignment;
+                layout.childControlWidth = fromLayout.childControlWidth; layout.childControlHeight = fromLayout.childControlHeight;
+                layout.childForceExpandWidth = fromLayout.childForceExpandWidth;
+                layout.childForceExpandHeight = false;
+            }
+            var pageElement = questPage.AddComponent<LayoutElement>();
+            var generalElement = generalPanel.GetComponent<LayoutElement>();
+            if (generalElement != null)
+            {
+                pageElement.minWidth = generalElement.minWidth; pageElement.preferredWidth = generalElement.preferredWidth;
+            }
+            foreach (GameObject r in rows) if (r != null) r.transform.SetParent(questPage.transform, false);
+            // A spacer, then a copy of General's Close row at the bottom.
+            var spacer = new GameObject("Spacer", typeof(RectTransform));
+            spacer.transform.SetParent(questPage.transform, false);
+            spacer.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            Transform close = generalPanel.Find("CloseButtonRightAligned");
+            if (close != null)
+            {
+                GameObject closeCopy = Instantiate(close.gameObject, questPage.transform, false);
+                closeCopy.name = close.name;
+                Transform email = closeCopy.transform.Find("SendEmailBtn");
+                if (email != null) email.gameObject.SetActive(false);
+            }
+            questPage.SetActive(false);
+
+            // The tab: a copy of the General tab button.
+            GameObject tab = Instantiate(settings.UI_GeneralSettingsBtn.gameObject, settings.UI_GeneralSettingsBtn.transform.parent, false);
+            tab.name = "QuestBtn";
+            tab.transform.SetAsLastSibling();
+            questTabImage = tab.GetComponent<Image>();
+            if (questTabImage != null) questTabImage.color = Color.white;
+            var tabText = tab.GetComponentInChildren<Text>(true);
+            if (tabText != null) tabText.text = "Quest";
+            var tabButton = tab.GetComponent<Button>();
+            if (tabButton != null)
+            {
+                tabButton.onClick = new Button.ButtonClickedEvent();
+                tabButton.onClick.AddListener(OpenQuestPage);
+            }
+            return tab;
+        }
+
+        public void OpenQuestPage()
+        {
+            if (questPage == null) return;
+            settings.UI_GeneralSettings.SetActive(false);
+            if (settings.UI_LabelSettings != null) settings.UI_LabelSettings.SetActive(false);
+            settings.UI_GeneralSettingsBtn.color = Color.white;
+            if (settings.UI_LabelSettingsBtn != null) settings.UI_LabelSettingsBtn.color = Color.white;
+            questPage.SetActive(true);
+            if (questTabImage != null) questTabImage.color = TabOnColour;
+            Refresh();
+            fitPending = true;
+        }
+
+        // The menu's own tabs (and opening the menu) show General or Contour Labels: hide the Quest page then.
+        private void HideQuestPageIfOtherShown()
+        {
+            if (questPage == null || !questPage.activeSelf) return;
+            bool otherShown = settings.UI_GeneralSettings.activeSelf
+                              || (settings.UI_LabelSettings != null && settings.UI_LabelSettings.activeSelf);
+            if (!otherShown) return;
+            questPage.SetActive(false);
+            if (questTabImage != null) questTabImage.color = Color.white;
+            fitPending = true;
+        }
+
         private void OnEnable()
         {
             Refresh();
@@ -192,19 +290,40 @@ namespace ARSandbox
         // here hung below it. Grow it (and the menu) down to cover the General page's lowest row, keeping the top.
         private bool fitPending = true;
 
+        private bool baseSaved;
+        private Vector2 bgBaseSize, menuBaseSize, menuBasePos;
+        private bool wasGeneral, wasLabels;
+
         private void LateUpdate()
         {
-            if (!fitPending || settings == null || settings.UI_GeneralSettings == null) return;
-            if (!settings.UI_GeneralSettings.activeInHierarchy) return;
+            if (settings == null || settings.UI_GeneralSettings == null) return;
+            bool general = settings.UI_GeneralSettings.activeSelf;
+            bool labels = settings.UI_LabelSettings != null && settings.UI_LabelSettings.activeSelf;
+            if (general != wasGeneral || labels != wasLabels) fitPending = true;
+            wasGeneral = general;
+            wasLabels = labels;
+            HideQuestPageIfOtherShown();
+            if (!fitPending) return;
+            GameObject page = general ? settings.UI_GeneralSettings
+                            : questPage != null && questPage.activeInHierarchy ? questPage
+                            : labels ? settings.UI_LabelSettings : null;
+            if (page == null || !page.activeInHierarchy) return;
             fitPending = false;
             var menu = transform as RectTransform;
             Transform bgTransform = transform.Find("MenuBG");
             var bg = bgTransform as RectTransform;
             if (menu == null || bg == null) return;
+            // Start from the scene's size each time, so a shorter page shrinks it back.
+            if (!baseSaved)
+            {
+                baseSaved = true;
+                bgBaseSize = bg.sizeDelta; menuBaseSize = menu.sizeDelta; menuBasePos = menu.anchoredPosition;
+            }
+            bg.sizeDelta = bgBaseSize; menu.sizeDelta = menuBaseSize; menu.anchoredPosition = menuBasePos;
             Canvas.ForceUpdateCanvases();
             float lowest = float.MaxValue;
             var corners = new Vector3[4];
-            foreach (Transform row in settings.UI_GeneralSettings.transform)
+            foreach (Transform row in page.transform)
             {
                 var rt = row as RectTransform;
                 if (rt == null || !row.gameObject.activeSelf || rt.rect.height <= 0f || rt.rect.height > 2000f) continue;
