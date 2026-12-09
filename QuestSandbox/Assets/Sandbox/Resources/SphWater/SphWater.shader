@@ -88,20 +88,6 @@ Shader "Hidden/Sandbox/SphWater"
 				return o;
 			}
 
-			float Hash(float2 p)
-			{
-				p = frac(p * float2(123.34, 456.21));
-				p += dot(p, p + 45.32);
-				return frac(p.x * p.y);
-			}
-
-			float Noise(float2 p)
-			{
-				float2 i = floor(p), f = frac(p);
-				f = f * f * (3 - 2 * f);
-				return lerp(lerp(Hash(i), Hash(i + float2(1, 0)), f.x), lerp(Hash(i + float2(0, 1)), Hash(i + float2(1, 1)), f.x), f.y);
-			}
-
 			fixed4 frag(v2f i) : SV_Target
 			{
 				float depth = i.water.x;
@@ -109,11 +95,12 @@ Shader "Hidden/Sandbox/SphWater"
 				float2 flow = i.water.yz;
 				float speed = i.water.w;
 
-				// Ripples: small waves drifting with the flow (tray-local), stronger where it moves.
+				// Ripples: small waves drifting with the flow (tray-local), stronger where it moves. A few sines (cheap:
+				// this runs for every water pixel of both eyes).
 				float t = _Time.y;
 				float2 p = i.local * 90 - flow * t * 60;
 				float2 ripple = float2(sin(p.x * 1.3 + t * 3.1 + sin(p.y * 0.7)), sin(p.y * 1.1 - t * 2.7 + sin(p.x * 0.9)));
-				ripple += (float2(Noise(p * 0.6 + t), Noise(p * 0.6 - t + 7.3)) - 0.5) * 2;
+				ripple += float2(sin(p.y * 2.3 + p.x * 0.6 - t * 4.1), sin(p.x * 2.1 - p.y * 0.8 + t * 3.7)) * 0.5;
 				float rippleAmount = 0.05 + saturate(speed * 1.5) * 0.12;
 				float3 right = normalize(mul((float3x3)_TrayToWorld, float3(1, 0, 0)));
 				float3 fwd = normalize(mul((float3x3)_TrayToWorld, float3(0, 0, 1)));
@@ -122,15 +109,19 @@ Shader "Hidden/Sandbox/SphWater"
 				float3 toCam = normalize(_WorldSpaceCameraPos - i.world);
 				float3 toLight = normalize(_LightDir.xyz);
 				float ndl = saturate(dot(n, toLight));
-				float fresnel = 0.04 + 0.96 * pow(1 - saturate(dot(n, toCam)), 5);
-				float glint = pow(saturate(dot(n, normalize(toLight + toCam))), 120) * 1.4;
+				float f1 = 1 - saturate(dot(n, toCam));
+				float f2 = f1 * f1;
+				float fresnel = 0.04 + 0.96 * f2 * f2 * f1;
+				float spec = saturate(dot(n, normalize(toLight + toCam)));
+				spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec;   // ^128
+				float glint = spec * 1.4;
 
 				float deep = 1 - exp(-depth / 0.025);
 				float3 body = lerp(_Shallow.rgb, _Deep.rgb, deep) * (_Ambient + (1 - _Ambient) * ndl);
 				float3 c = lerp(body, _Sky.rgb, fresnel * 0.6) + glint;
 
 				// Foam where it runs fast, in moving patches.
-				float foam = saturate((speed - 0.18) * 4) * smoothstep(0.45, 0.75, Noise(p * 0.35 + t * 0.5));
+				float foam = saturate((speed - 0.18) * 4) * smoothstep(0.2, 0.9, sin(p.x * 0.45 + t) * sin(p.y * 0.4 - t * 0.7));
 				c = lerp(c, float3(0.95, 0.97, 1.0), foam * 0.8);
 
 				// Thin at the edges, more opaque with depth; foam and glints are solid.

@@ -14,6 +14,8 @@ namespace ARSandbox.SphWater
     // thousand SPH particles on the GPU (SphFluid) that run downhill over the rendered sand, pool in hollows and
     // splash, drawn as one smooth water surface with drops for spray. Rain on it with an open hand held palm down
     // over the sand (HandSimTrigger), or by touching the panel's sandbox view; Flood drops a block of water.
+    // Tracked hands push the water about, and a cupped hand (palm up, fingers a little curled) holds it: scoop
+    // some up, carry it, tip the hand to pour it out.
     //
     // Built at startup like volcano mode (a main-menu button, under Water, and a page copied from the wind
     // simulation's), so the scene doesn't change. Exit Simulation turns it off and drains the water.
@@ -41,6 +43,26 @@ namespace ARSandbox.SphWater
         public float RainStartMetres = 0.08f;
         public float TouchRainRadiusMetres = 0.04f;
 
+        [Header("Hands")]
+        // A hand holds water when its palm faces at least this much up (1 = straight up) and it isn't a fist.
+        [Range(-1, 1)] public float CupPalmUp = 0.45f;
+        public float CupMinOpenness = 0.045f;
+        // The bowl: a sphere this big whose bottom is at the palm; it holds water up to RimFraction of its radius
+        // below its centre (so it is 1 - RimFraction radii deep).
+        public float CupRadiusMetres = 0.055f;
+        [Range(0, 1)] public float CupRimFraction = 0.4f;
+        // The palm joint sits inside the hand; the skin is about this far towards the palm side.
+        public float PalmSkinMetres = 0.012f;
+        public float JointRadiusMetres = 0.011f;
+        public float PalmRadiusMetres = 0.03f;
+        // Tracking jumps aren't passed on to the water faster than this.
+        public float MaxHandSpeed = 2.5f;
+
+        [Header("Testing")]
+        // A cupped right hand at DebugCupPalmWorld (palm up), for scripted checks without a headset.
+        public bool DebugCup;
+        public Vector3 DebugCupPalmWorld;
+
         [Header("Flood")]
         public float FloodWidthMetres = 0.22f;
         public int FloodLayers = 12;
@@ -56,6 +78,16 @@ namespace ARSandbox.SphWater
         private HandInput handInput;
         private Light keyLight;
         private UI_MenuManager menuManager;
+        private HandSculpt hands;
+        private float nextHandFind;
+        private readonly System.Collections.Generic.List<Vector3> joints = new System.Collections.Generic.List<Vector3>();
+        private readonly System.Collections.Generic.List<Vector4> sphereList = new System.Collections.Generic.List<Vector4>();
+        private readonly System.Collections.Generic.List<Vector4> cupList = new System.Collections.Generic.List<Vector4>();
+        private readonly Vector3[][] prevJoints = { new Vector3[32], new Vector3[32] };
+        private readonly int[] prevJointCount = new int[2];
+        private readonly Vector3[] prevPalm = new Vector3[2];
+        private readonly bool[] hadPalm = new bool[2];
+        public bool[] Cupped { get; private set; }
         private ModeSelector modeSelector;
         private GameObject optionsMenu;
 
@@ -131,12 +163,20 @@ namespace ARSandbox.SphWater
             Instance = this;
             SandboxVRCamera.DrawOnTray += DrawWater;
             HandInput.OnGesturesReady += OnGesturesReady;
+            Sandbox.OnNewProcessedData += OnSandChanged;
+            if (Cupped == null) Cupped = new bool[2];
+        }
+
+        private void OnSandChanged()
+        {
+            if (fluid != null) fluid.MarkTerrainDirty();
         }
 
         private void OnDisable()
         {
             SandboxVRCamera.DrawOnTray -= DrawWater;
             HandInput.OnGesturesReady -= OnGesturesReady;
+            Sandbox.OnNewProcessedData -= OnSandChanged;
             if (fluid != null) fluid.Clear();
         }
 
@@ -144,6 +184,7 @@ namespace ARSandbox.SphWater
         {
             SandboxVRCamera.DrawOnTray -= DrawWater;
             HandInput.OnGesturesReady -= OnGesturesReady;
+            Sandbox.OnNewProcessedData -= OnSandChanged;
             ReleaseFluid();
             if (Instance == this) Instance = null;
         }
@@ -193,6 +234,7 @@ namespace ARSandbox.SphWater
             Matrix4x4 sandboxToWorld;
             if (!EnsureFluid() || !VRCamera.TryGetSandboxToWorld(out sandboxToWorld)) return;
             Matrix4x4 sandboxToLocal = VRCamera.Placement.worldToLocalMatrix * sandboxToWorld;
+            UpdateHands(Mathf.Max(Time.deltaTime, 1e-3f));
             fluid.Step(VRCamera.Sandbox, sandboxToLocal, Mathf.Min(Time.deltaTime, 1f / 30f));
             Status = string.Format("{0:F1} L of water ({1} of {2} particles){3}", fluid.Litres, fluid.Count, fluid.MaxParticles,
                                    fluid.Count >= fluid.MaxParticles ? ": full, old water is reused" : "");
@@ -214,6 +256,95 @@ namespace ARSandbox.SphWater
             Vector3 toLight = keyLight != null ? -keyLight.transform.forward
                                                : (Quaternion.Euler(VRRoomLayout.DefaultKeyLightEuler) * Vector3.back);
             return toLight.normalized;
+        }
+
+        // ------ Hands ------
+        // Spheres on each tracked hand's joints push water aside; a cupped hand (palm up, not a fist) is a bowl
+        // that holds water instead (its own spheres are left out so they don't push the water out of it).
+        private void UpdateHands(float dt)
+        {
+            if (Cupped == null) Cupped = new bool[2];
+            if (hands == null && Time.unscaledTime >= nextHandFind)
+            {
+                nextHandFind = Time.unscaledTime + 2f;
+                hands = FindFirstObjectByType<HandSculpt>();
+            }
+            Transform tray = VRCamera.Placement;
+            sphereList.Clear();
+            cupList.Clear();
+            int leftCount = 0, rightCount = 0;
+            for (int h = 0; h < 2; h++)
+            {
+                bool left = h == 0;
+                bool cupped = false;
+                Vector3 palmW = Vector3.zero, normalW = Vector3.up;
+                bool tracked;
+                joints.Clear();
+                if (DebugCup && !left)
+                {
+                    tracked = true;
+                    cupped = true;
+                    palmW = DebugCupPalmWorld;
+                    normalW = tray.up;
+                }
+                else if (hands != null && !hands.IsHoldingTool(left) && hands.TryGetPalm(left, out palmW, out normalW))
+                {
+                    tracked = hands.TryGetJoints(left, joints);
+                    float openness;
+                    bool pinching;
+                    cupped = tracked && hands.TryGetGripState(left, out openness, out pinching) && !pinching
+                             && openness >= CupMinOpenness && Vector3.Dot(normalW, tray.up) >= CupPalmUp;
+                }
+                else tracked = false;
+                Cupped[h] = cupped;
+                if (!tracked)
+                {
+                    hadPalm[h] = false;
+                    prevJointCount[h] = 0;
+                    continue;
+                }
+
+                Vector3 palm = tray.InverseTransformPoint(palmW);
+                Vector3 normal = tray.InverseTransformDirection(normalW).normalized;
+                Vector3 palmVel = hadPalm[h] ? Vector3.ClampMagnitude((palm - prevPalm[h]) / dt, MaxHandSpeed) : Vector3.zero;
+                prevPalm[h] = palm;
+                hadPalm[h] = true;
+
+                if (cupped)
+                {
+                    float r = CupRadiusMetres;
+                    Vector3 centre = palm + normal * (PalmSkinMetres + r);
+                    cupList.Add(new Vector4(centre.x, centre.y, centre.z, r));
+                    cupList.Add(new Vector4(normal.x, normal.y, normal.z, -CupRimFraction * r));
+                    cupList.Add(palmVel);
+                    prevJointCount[h] = 0;
+                    continue;
+                }
+
+                // Spheres: the palm and every joint, moving as the hand moved since last frame.
+                int count = 0;
+                AddSphere(palm + normal * (PalmSkinMetres * 0.5f), PalmRadiusMetres, palmVel);
+                count++;
+                Vector3[] prev = prevJoints[h];
+                int n = Mathf.Min(joints.Count, Mathf.Min(prev.Length, SphFluid.SpheresPerHand - 1));
+                for (int k = 0; k < n; k++)
+                {
+                    Vector3 j = tray.InverseTransformPoint(joints[k]);
+                    Vector3 v = prevJointCount[h] == joints.Count ? Vector3.ClampMagnitude((j - prev[k]) / dt, MaxHandSpeed) : palmVel;
+                    prev[k] = j;
+                    AddSphere(j, JointRadiusMetres, v);
+                    count++;
+                }
+                prevJointCount[h] = joints.Count;
+                if (left) leftCount = count; else rightCount = count;
+            }
+            fluid.SetHands(sphereList, leftCount, rightCount, cupList);
+        }
+
+        private void AddSphere(Vector3 centre, float radius, Vector3 velocity)
+        {
+            sphereList.Add(new Vector4(centre.x, centre.y, centre.z, radius));
+            sphereList.Add(velocity);
         }
 
         // ------ Adding water ------

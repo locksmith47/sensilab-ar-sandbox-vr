@@ -1,24 +1,26 @@
 // SphFluid.compute
 // The SPH water mode's fluid (Scripts/SphWater/SphFluid.cs): smoothed particle hydrodynamics on the GPU, in the
 // tray's local space (metres, up = +Y, the sand bed at Y = 0).
-//   Bin        particles into a uniform grid of cells one smoothing radius across (fixed slots per cell)
+//   Bin        particles into a uniform grid of cells one smoothing radius across (fixed slots per cell; each
+//              cell's count carries the substep's stamp, so the grid never needs clearing)
 //   Density    each particle's density from its neighbours (poly6 kernel) and its pressure (Tait, never negative)
 //   Integrate  pressure (spiky kernel), Monaghan artificial viscosity, XSPH smoothing and gravity; then the
-//              particle moves and is pushed out of the sand (the rendered sand: Terrain samples the sandbox's
-//              procedural mesh) and kept inside the pit's walls
+//              particle moves; tracked hands push it (spheres on the joints), a cupped hand holds it (a bowl),
+//              and it is pushed out of the sand (the rendered sand: Terrain samples the sandbox's procedural
+//              mesh) and kept inside the pit's walls
 // For drawing, the particles that are pooled (on the sand, or in water already there) are splatted into a 2D
 // grid of water depth and flow (Splat), which is smoothed in space and time (Display) into a continuous water
 // surface; Gather lists the grid quads that have water. Particles in the air are flagged as spray drops.
+// Display also zeroes the other splat buffer for the next frame, so the splat never needs a clearing pass.
+// Kept to few dispatches a frame: on the Quest each dispatch costs a barrier.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
 #pragma kernel Terrain
 #pragma kernel Spawn
-#pragma kernel ClearGrid
 #pragma kernel Bin
 #pragma kernel Density
 #pragma kernel Integrate
-#pragma kernel ClearSplat
 #pragma kernel Splat
 #pragma kernel Display
 #pragma kernel Gather
@@ -52,8 +54,9 @@ uint MaxParticles;
 uint Count;
 
 // ------ The neighbour grid ------
-RWStructuredBuffer<uint> CellCount;
+RWStructuredBuffer<uint> CellCount;       // stamp << 12 | count (a count from an older stamp is 0)
 RWStructuredBuffer<uint> CellItems;
+uint Stamp;          // this substep's, 1..0xFFFFF
 int3 GridDim;
 float3 GridMin;
 float CellSize;
@@ -77,8 +80,19 @@ float Friction;      // share of the sliding speed lost per step on the sand
 float MaxSpeed;
 float GroundBias;    // the rendered sand sits this far above the mesh
 
+// ------ Hands (tray-local) ------
+StructuredBuffer<float4> Spheres;         // pairs: centre + radius, velocity
+uint SphereCount;
+uint SpheresPerHand;
+float4 HandBounds[2];                     // per hand: centre + radius around all its spheres (radius 0: none)
+StructuredBuffer<float4> Cups;            // threes: centre + radius, opening direction + rim height, velocity
+uint CupCount;
+float CupShell;      // how far outside the bowl a particle is still caught by it
+float CupFriction;
+
 // ------ Splatting ------
 RWStructuredBuffer<int> SplatBuf;        // per node: depth (micrometres), flow x, flow z (depth um x cm/s)
+RWStructuredBuffer<int> SplatClear;      // the other frame's buffer, zeroed by Display
 float SplatRadius;
 float SplatNorm;     // 3 / (pi R^2): the kernel (1 - d^2/R^2)^2 over the disc integrates to 1
 float ParticleVolume;
@@ -145,11 +159,10 @@ int3 CellOf(float3 p)
 
 uint CellIndex(int3 c) { return (uint)(c.x + GridDim.x * (c.y + GridDim.y * c.z)); }
 
-[numthreads(64, 1, 1)]
-void ClearGrid(uint3 id : SV_DispatchThreadID)
+uint CellCountAt(uint cell)
 {
-	if (id.x >= (uint)(GridDim.x * GridDim.y * GridDim.z)) return;
-	CellCount[id.x] = 0;
+	uint v = CellCount[cell];
+	return (v >> 12) == Stamp ? min(v & 0xFFF, MaxPerCell) : 0;
 }
 
 [numthreads(64, 1, 1)]
@@ -158,8 +171,18 @@ void Bin(uint3 id : SV_DispatchThreadID)
 	uint i = id.x;
 	if (i >= Count) return;
 	uint c = CellIndex(CellOf(Pos[i].xyz));
-	uint slot;
-	InterlockedAdd(CellCount[c], 1, slot);
+	// Count up in this substep's stamp; the first particle in a cell this substep restarts its count.
+	uint cur = CellCount[c];
+	uint slot = 0xFFFFFFFF;
+	[allow_uav_condition]
+	for (uint tries = 0; tries < 64; tries++)
+	{
+		uint want = (cur >> 12) == Stamp ? cur + 1 : ((Stamp << 12) | 1);
+		uint orig;
+		InterlockedCompareExchange(CellCount[c], cur, want, orig);
+		if (orig == cur) { slot = (want & 0xFFF) - 1; break; }
+		cur = orig;
+	}
 	if (slot < MaxPerCell) CellItems[c * MaxPerCell + slot] = i;
 }
 
@@ -178,7 +201,7 @@ void Density(uint3 id : SV_DispatchThreadID)
 		int3 n = c + int3(x, y, z);
 		if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= GridDim.x || n.y >= GridDim.y || n.z >= GridDim.z) continue;
 		uint cell = CellIndex(n);
-		uint count = min(CellCount[cell], MaxPerCell);
+		uint count = CellCountAt(cell);
 		for (uint k = 0; k < count; k++)
 		{
 			float3 d = pi - Pos[CellItems[cell * MaxPerCell + k]].xyz;
@@ -218,7 +241,7 @@ void Integrate(uint3 id : SV_DispatchThreadID)
 		int3 n = c + int3(x, y, z);
 		if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= GridDim.x || n.y >= GridDim.y || n.z >= GridDim.z) continue;
 		uint cell = CellIndex(n);
-		uint count = min(CellCount[cell], MaxPerCell);
+		uint count = CellCountAt(cell);
 		for (uint k = 0; k < count; k++)
 		{
 			uint j = CellItems[cell * MaxPerCell + k];
@@ -257,6 +280,50 @@ void Integrate(uint3 id : SV_DispatchThreadID)
 	if (speed > MaxSpeed) vi *= MaxSpeed / speed;
 	pi += vi * Dt;
 
+	// Hands: spheres on the joints push water aside, moving with the hand.
+	for (uint hand = 0; hand < 2; hand++)
+	{
+		float4 bound = HandBounds[hand];
+		float3 toHand = pi - bound.xyz;
+		float reach = bound.w + ParticleRadius;
+		if (bound.w <= 0 || dot(toHand, toHand) > reach * reach) continue;
+		uint first = hand * SpheresPerHand;
+		uint last = min(first + SpheresPerHand, SphereCount);
+		for (uint k = first; k < last; k++)
+		{
+			float4 sphere = Spheres[k * 2];
+			float3 q = pi - sphere.xyz;
+			float r = sphere.w + ParticleRadius;
+			float d2 = dot(q, q);
+			if (sphere.w <= 0 || d2 >= r * r) continue;
+			float d = sqrt(d2);
+			float3 nrm = d > 1e-6 ? q / d : float3(0, 1, 0);
+			pi = sphere.xyz + nrm * r;
+			float3 sv = Spheres[k * 2 + 1].xyz;
+			float3 vr = vi - sv;
+			float vn = dot(vr, nrm);
+			if (vn < 0) vr -= vn * nrm;
+			vi = sv + vr;
+		}
+	}
+	// Cupped hands: a bowl (the part of a sphere below the rim) that holds water in and carries it along.
+	for (uint cup = 0; cup < CupCount; cup++)
+	{
+		float4 a = Cups[cup * 3];
+		float4 b = Cups[cup * 3 + 1];
+		float3 q = pi - a.xyz;
+		float d = length(q);
+		float inner = a.w - ParticleRadius;
+		if (dot(q, b.xyz) >= b.w || d <= inner || d >= a.w + CupShell) continue;
+		float3 nrm = q / max(d, 1e-6);
+		pi = a.xyz + nrm * inner;
+		float3 cv = Cups[cup * 3 + 2].xyz;
+		float3 vr = vi - cv;
+		float vn = dot(vr, nrm);
+		if (vn > 0) vr -= vn * nrm;
+		vi = cv + vr * (1 - CupFriction);
+	}
+
 	// The sand.
 	float ground = GroundAt(pi.xz);
 	float floorY = ground + ParticleRadius;
@@ -282,13 +349,6 @@ void Integrate(uint3 id : SV_DispatchThreadID)
 }
 
 // ------ Drawing ------
-[numthreads(64, 1, 1)]
-void ClearSplat(uint3 id : SV_DispatchThreadID)
-{
-	if (id.x >= (uint)(Size.x * Size.y * 3)) return;
-	SplatBuf[id.x] = 0;
-}
-
 [numthreads(64, 1, 1)]
 void Splat(uint3 id : SV_DispatchThreadID)
 {
@@ -343,6 +403,10 @@ void Display(uint3 id : SV_DispatchThreadID)
 	}
 	depth = depth / weight * 1e-6;
 	float2 flow = depth > 1e-5 ? float2(fx, fz) / weight * 1e-8 / depth : float2(0, 0);
+	uint own = (uint)(p.x + p.y * Size.x) * 3;
+	SplatClear[own] = 0;
+	SplatClear[own + 1] = 0;
+	SplatClear[own + 2] = 0;
 	float4 prev = PrevDisplay.Load(int3(p, 0));
 	depth = lerp(prev.y, depth, TimeBlend);
 	if (depth < 1e-5) depth = 0;

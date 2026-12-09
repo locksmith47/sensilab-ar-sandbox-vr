@@ -1,9 +1,10 @@
 // SphWaterCheck.cs - a driver for AutoCheck runs of the SPH water mode. NOT part of the project: copy it into the
 // checked copy's Assets (e.g. Assets/_SphWaterCheck/SphWaterCheck.cs) and set SANDBOX_SPHWATERCHECK=1, then run
 //   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 1300
-// It turns SPH water on, drops a Flood block at uv (0.3, 0.5) (where AutoCheck's close-up looks), rains on a
-// second spot for a while, logs the fluid (particles, wet nodes, depth, step time) and saves its own screenshots
-// (close-ups at several times, a "Show particles" one and the panel's page) to SANDBOX_SPHWATERCHECK_OUT.
+// It turns SPH water on, puts a cupped debug hand on the sand at uv (0.3, 0.5), floods over it, lifts the hand
+// 30 cm (it should carry water up), opens it (the water pours out), rains on a second spot, logs the fluid
+// (particles, wet nodes, depth, particles held up, step time) and saves its own screenshots to
+// SANDBOX_SPHWATERCHECK_OUT.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 using System.IO;
@@ -21,17 +22,27 @@ namespace ARSandbox.SphWater
         }
 
         static readonly Vector2 Uv = new Vector2(0.3f, 0.5f);
-        static readonly int[] ShotFrames = { 90, 140, 220, 400, 700, 1000 };
         int frame;
         SphWaterMode water;
         string outDir;
         float maxStepMs;
+        float cupHeight;
+        float shotHeight = 0.08f;
 
         void Start()
         {
             outDir = System.Environment.GetEnvironmentVariable("SANDBOX_SPHWATERCHECK_OUT");
             if (string.IsNullOrEmpty(outDir)) outDir = Directory.GetCurrentDirectory();
             Directory.CreateDirectory(outDir);
+        }
+
+        // The cupped debug hand's palm at Uv, `height` above the sand there (world).
+        Vector3 CupPalm(float height)
+        {
+            var vr = water.VRCamera;
+            Vector2 size = vr.SandpitSizeMetres();
+            float ground = water.DepthSource.GetHeight(Uv) * vr.HeightToMetres(1f);
+            return vr.Placement.TransformPoint(new Vector3((Uv.x - 0.5f) * size.x, ground + height, (Uv.y - 0.5f) * size.y));
         }
 
         void Update()
@@ -46,17 +57,27 @@ namespace ARSandbox.SphWater
                           + "; main-menu button " + FindInactive("SphWaterBtn") + "; page " + FindInactive("SphWaterMenu"));
             }
             if (water == null) return;
+            if (water.Fluid != null) water.Fluid.StatsEnabled = true;
+            // A cupped hand resting on the sand, then a flood on top of it.
+            if (frame == 60) { water.DebugCup = true; cupHeight = 0.004f; Debug.Log("[SphWaterCheck] cupped hand down at uv " + Uv); }
+            if (water.DebugCup) water.DebugCupPalmWorld = CupPalm(cupHeight);
             if (frame == 80) water.Flood(Uv);
-            // Rain on the far side for 5 s, as a hand would (72 frames a second).
-            if (frame >= 300 && frame < 660 && water.Fluid != null)
+            // Lift it 30 cm over 2 s, hold, then open it (the water pours out).
+            if (frame > 300 && frame <= 444) cupHeight = Mathf.Lerp(0.004f, 0.3f, (frame - 300) / 144f);
+            if (frame == 700) { water.DebugCup = false; Debug.Log("[SphWaterCheck] hand opened"); }
+            // Rain on the far side for 2 s, as a hand would (72 frames a second).
+            if (frame >= 760 && frame < 904 && water.Fluid != null)
             {
                 Vector2 size = water.Fluid.SizeLocal;
                 water.AddRainLocal(new Vector2(0.2f * size.x, 0.1f * size.y), 0.036f, 0.06f, 1f / 72f, 0);
             }
             if (water.Fluid != null) maxStepMs = Mathf.Max(maxStepMs, water.Fluid.LastStepMs);
             if (frame % 36 == 0) Log();
-            foreach (int f in ShotFrames)
-                if (frame == f) Shots("s" + f.ToString("0000"), f == ShotFrames[3]);
+            if (frame == 200) { shotHeight = 0.06f; Shots("s0200_cup_in_flood", false); }
+            if (frame == 400) { shotHeight = 0.08f; Shots("s0400", true); }
+            if (frame == 560) { shotHeight = 0.25f; Shots("s0560_lifted", false); }
+            if (frame == 712) { shotHeight = 0.15f; Shots("s0712_pouring", false); }
+            if (frame == 1000) { shotHeight = 0.08f; Shots("s1000", false); }
             if (frame == 1100) water.SetShowParticles(true);
             if (frame == 1110) { Shots("s1110_particles", false); water.SetShowParticles(false); }
             if (frame == 1150) { water.Drain(); Debug.Log("[SphWaterCheck] drained"); }
@@ -73,8 +94,8 @@ namespace ARSandbox.SphWater
         void Log()
         {
             var f = water.Fluid;
-            string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, substeps {6}, step {7:F2} ms (max {8:F2})",
-                f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.LastSubsteps, f.LastStepMs, maxStepMs);
+            string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, held up {6}, cup {7} at {8:F2} m, substeps {9}, step {10:F2} ms (max {11:F2})",
+                f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.HeldParticles, water.DebugCup, cupHeight, f.LastSubsteps, f.LastStepMs, maxStepMs);
             Debug.Log(string.Format("[SphWaterCheck] frame {0} t={1:F1}s: \"{2}\"; {3}", frame, Time.time, water.Status, text));
         }
 
@@ -86,7 +107,7 @@ namespace ARSandbox.SphWater
             if (cam == null || vr == null || vr.Placement == null) { Debug.LogWarning("[SphWaterCheck] no capture camera"); return; }
             Transform p = vr.Placement;
             Vector2 size = vr.SandpitSizeMetres();
-            Vector3 c = p.TransformPoint(new Vector3((Uv.x - 0.5f) * size.x, 0.08f, (Uv.y - 0.5f) * size.y));
+            Vector3 c = p.TransformPoint(new Vector3((Uv.x - 0.5f) * size.x, shotHeight, (Uv.y - 0.5f) * size.y));
             Vector3 up = p.up, fwd = p.forward, right = p.right;
             bool wasOrtho = cam.orthographic;
             float fov = cam.fieldOfView;

@@ -392,6 +392,19 @@ namespace ARSandbox
             return true;
         }
 
+        // Every bone this script tracks on a hand (wrist, knuckles, finger joints and tips), world, for things the
+        // hand pushes (the SPH water). False (and empty) if the hand isn't tracked.
+        public bool TryGetJoints(bool left, System.Collections.Generic.List<Vector3> joints)
+        {
+            joints.Clear();
+            OVRHand hand = left ? LeftHand : RightHand;
+            OVRSkeleton skeleton = left ? LeftSkeleton : RightSkeleton;
+            if (hand == null || skeleton == null || !hand.IsTracked || !skeleton.IsDataValid || !FindBones(skeleton)) return false;
+            foreach (Transform bone in bones)
+                if (bone != null) joints.Add(bone.position);
+            return true;
+        }
+
         public bool IsHoldingTool(bool left)
         {
             return HoldingTool(left);
