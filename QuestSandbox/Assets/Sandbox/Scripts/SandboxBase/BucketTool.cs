@@ -33,10 +33,146 @@ namespace ARSandbox
         // Height of the arch above the rim, as a share of the rim radius.
         [Range(0.3f, 1.5f)] public float HandleRise = 0.95f;
 
+        [Header("Body")]
+        // The body is rebuilt at startup as one round, tapered shell with a rolled rim (VRSetup made it from a
+        // ring of flat panels, which looked blocky).
+        public bool SmoothBody = true;
+        public int BodySegments = 48;
+        public float WallMetres = 0.004f;
+        // Bottom radius as a share of the rim radius.
+        [Range(0.5f, 1f)] public float BottomScale = 0.8f;
+
         protected override void Start()
         {
             if (SmoothHandle) BuildSmoothHandle();
+            if (SmoothBody) BuildSmoothBody();
             base.Start();
+        }
+
+        private bool smoothBodyBuilt;
+
+        private void BuildSmoothBody()
+        {
+            if (Mouth == null || transform.Find("BucketBody") != null) return;
+            Material plastic = null, sandMaterial = null;
+            foreach (Transform child in transform)
+            {
+                bool panel = child.name.StartsWith("BucketWall") || child.name == "BucketBase";
+                bool fill = child.name == "BucketSand";
+                if (!panel && !fill) continue;
+                var r = child.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    if (panel && plastic == null) plastic = r.sharedMaterial;
+                    if (fill) sandMaterial = r.sharedMaterial;
+                }
+                child.gameObject.SetActive(false);   // kept (not destroyed) in case anything looks them up
+            }
+            if (plastic == null) return;
+            float h = Mouth.localPosition.y, rt = RimRadiusMetres, rb = rt * BottomScale, w = WallMetres;
+            // Profile (radius, height): outside from the bottom centre up to a rolled rim, then down the inside.
+            Vector2[] profile =
+            {
+                new Vector2(0f, 0f),
+                new Vector2(rb - 0.004f, 0f),
+                new Vector2(rb, 0.004f),
+                new Vector2(rt, h - 0.008f),
+                new Vector2(rt + 0.003f, h - 0.005f),
+                new Vector2(rt + 0.003f, h - 0.001f),
+                new Vector2(rt - w * 0.5f, h + 0.001f),
+                new Vector2(rt - w, h - 0.004f),
+                new Vector2(rb - w, w + 0.002f),
+                new Vector2(0f, w + 0.002f),
+            };
+            MakePart("BucketBody", Lathe(profile, BodySegments, "Bucket Body"), plastic);
+            // The sand inside, 1.5 cm under the rim: a round disc.
+            if (sandMaterial != null)
+            {
+                float y = h - 0.015f;
+                float r = Mathf.Lerp(rb, rt, y / h) - w;
+                MakePart("BucketSandDisc", Lathe(new[] { new Vector2(r, y), new Vector2(0f, y + 0.0001f) }, BodySegments, "Bucket Sand"),
+                         sandMaterial);
+            }
+            smoothBodyBuilt = true;
+        }
+
+        private void MakePart(string name, Mesh mesh, Material material)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        // Spins a (radius, height) profile round the Y axis. Each profile segment gets its own normals (crisp
+        // edges along the profile), smooth all the way round.
+        private static Mesh Lathe(Vector2[] profile, int segments, string name)
+        {
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            var normals = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            for (int k = 0; k < profile.Length - 1; k++)
+            {
+                Vector2 a = profile[k], b = profile[k + 1];
+                Vector2 d = b - a;
+                Vector2 n2 = new Vector2(d.y, -d.x).normalized;   // (radial, up), outward for this profile order
+                int start = vertices.Count;
+                for (int s = 0; s <= segments; s++)
+                {
+                    float angle = s * Mathf.PI * 2f / segments;
+                    Vector3 radial = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                    Vector3 n = (radial * n2.x + Vector3.up * n2.y).normalized;
+                    vertices.Add(radial * a.x + Vector3.up * a.y);
+                    normals.Add(n);
+                    vertices.Add(radial * b.x + Vector3.up * b.y);
+                    normals.Add(n);
+                }
+                for (int s = 0; s < segments; s++)
+                {
+                    int i0 = start + s * 2, i1 = i0 + 1, i2 = i0 + 2, i3 = i0 + 3;
+                    // Wind each quad so it faces along its normal.
+                    Vector3 face = Vector3.Cross(vertices[i1] - vertices[i0], vertices[i2] - vertices[i0]);
+                    Vector3 mid = (normals[i0] + normals[i2]) * 0.5f;
+                    if (Vector3.Dot(face, mid) >= 0f)
+                    {
+                        triangles.Add(i0); triangles.Add(i1); triangles.Add(i2);
+                        triangles.Add(i2); triangles.Add(i1); triangles.Add(i3);
+                    }
+                    else
+                    {
+                        triangles.Add(i0); triangles.Add(i2); triangles.Add(i1);
+                        triangles.Add(i2); triangles.Add(i3); triangles.Add(i1);
+                    }
+                }
+            }
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        // Round contact points (the default box corners would stand it on corners outside its round base): rings at
+        // the base and the rim, plus the top of the handle.
+        protected override Vector3[] BuildContactPoints()
+        {
+            if (!smoothBodyBuilt || Mouth == null) return base.BuildContactPoints();
+            float h = Mouth.localPosition.y, rt = RimRadiusMetres + 0.003f, rb = RimRadiusMetres * BottomScale;
+            var points = new System.Collections.Generic.List<Vector3>();
+            const int ring = 12;
+            for (int i = 0; i < ring; i++)
+            {
+                float a = i * Mathf.PI * 2f / ring;
+                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                points.Add(dir * rb);
+                points.Add(dir * rt + Vector3.up * h);
+            }
+            points.Add(Vector3.zero);
+            points.Add(Vector3.up * (h + RimRadiusMetres * HandleRise));
+            return points.ToArray();
         }
 
         private void BuildSmoothHandle()

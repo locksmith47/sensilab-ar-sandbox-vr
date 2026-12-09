@@ -58,6 +58,10 @@ namespace ARSandbox
         [Range(0, 2)] public float Friction = 0.7f;
         // Penetration allowed before it is pushed back out.
         public float ContactSlopMetres = 0.002f;
+        // Sinking deeper than the slop is undone by a push-out speed (this share of the depth per step, at most
+        // MaxPushOutSpeed), not by moving it: moving the body each step broke its interpolation and it jittered.
+        [Range(0, 1)] public float PushOutRate = 0.2f;
+        public float MaxPushOutSpeed = 0.3f;
         // On the sand (two or more points touching): extra spin and slide damping (per second), and it stops
         // dead once slower than these for 0.4 s.
         public float RestingSpinDamping = 6f;
@@ -379,7 +383,7 @@ namespace ARSandbox
         }
 
         // Points round the tool's shape (corners and face middles of its rendered bounds), in local space.
-        private Vector3[] BuildContactPoints()
+        protected virtual Vector3[] BuildContactPoints()
         {
             bool any = false;
             Bounds bounds = new Bounds();
@@ -444,8 +448,10 @@ namespace ARSandbox
                     Vector3 v = body.linearVelocity + Vector3.Cross(body.angularVelocity, r);
                     // Speed into the surface after this step's gravity, which the engine adds next.
                     float vn = Vector3.Dot(v + gravityStep, n);
-                    if (vn >= 0) continue;
-                    float target = vn < -0.5f ? -Bounce * vn : 0f;
+                    float pushOut = depth > ContactSlopMetres
+                        ? Mathf.Min(MaxPushOutSpeed, (depth - ContactSlopMetres) * PushOutRate / dt) : 0f;
+                    if (vn >= pushOut) continue;
+                    float target = Mathf.Max(vn < -0.5f ? -Bounce * vn : 0f, pushOut);
                     float jn = (target - vn) / EffectiveInverseMass(r, n);
                     ApplyImpulse(n * jn, r);
                     // Friction: stop sliding, up to Friction x the push.
@@ -458,8 +464,8 @@ namespace ARSandbox
                     ApplyImpulse(-t * jt, r);
                 }
             }
-            // Push it back out of the sand if it sank in.
-            if (deepest > ContactSlopMetres) body.position += deepestNormal * (deepest - ContactSlopMetres) * 0.3f;
+            // Only if it's badly buried (sand poured on it), move it out directly.
+            if (deepest > 0.02f) body.position += deepestNormal * (deepest - 0.02f);
 
             // Lying on the sand: rolling resistance, so it doesn't rock on its corners for ever.
             if (touching >= 2)
