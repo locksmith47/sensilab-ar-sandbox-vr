@@ -228,6 +228,18 @@ namespace ARSandbox.FireSimulation
             }
         }
 
+        // For checks: how many trees, shrubs, grass tufts, flames and smoke puffs were placed last frame. Reads back
+        // from the GPU, so not for every frame.
+        public int[] ReadCounts()
+        {
+            if (args == null) return null;
+            var data = new uint[Kinds * 5];
+            args.GetData(data);
+            var counts = new int[Kinds];
+            for (int i = 0; i < Kinds; i++) counts[i] = (int)data[i * 5 + 1];
+            return counts;
+        }
+
         // Towards the room's key light, like the sand's lighting.
         private Vector4 LightDirection()
         {
