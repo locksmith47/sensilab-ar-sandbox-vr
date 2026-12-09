@@ -15,6 +15,7 @@
 #pragma kernel Flux
 #pragma kernel Apply
 #pragma kernel Gather
+#pragma kernel Display
 #pragma kernel Clear
 
 StructuredBuffer<float3> VertexBuffer;   // the sandbox's terrain mesh, sandbox space
@@ -28,7 +29,10 @@ Texture2D<float4> StateIn;
 RWTexture2D<float4> StateOut;
 RWTexture2D<float4> FluxOut;              // lava leaving each node towards +x, -x, +y, -y
 Texture2D<float4> FluxIn;
-AppendStructuredBuffer<uint> Cells;       // quads with lava or rock at a corner, for drawing
+AppendStructuredBuffer<uint> Cells;       // quads with lava or rock at or next to a corner, for drawing
+// For drawing, softened over 3 x 3 nodes so flow edges slope down to the sand instead of standing as steps:
+// x surface height (tray-local), y molten thickness, z rock thickness, w temperature (molten) or -age (rock).
+RWTexture2D<float4> DisplayOut;
 
 int2 Size;
 float Dt;
@@ -162,12 +166,43 @@ void Gather(uint3 id : SV_DispatchThreadID)
 {
 	int2 p = int2(id.xy);
 	if (p.x >= Size.x - 1 || p.y >= Size.y - 1) return;
-	float4 a = StateIn.Load(int3(p, 0));
-	float4 b = StateIn.Load(int3(p + int2(1, 0), 0));
-	float4 c = StateIn.Load(int3(p + int2(0, 1), 0));
-	float4 d = StateIn.Load(int3(p + int2(1, 1), 0));
-	float most = max(max(a.r + a.b, b.r + b.b), max(c.r + c.b, d.r + d.b));
+	// The quad's corners are softened over their neighbours, so look one node further out.
+	float most = 0;
+	for (int y = -1; y <= 2; y++)
+		for (int x = -1; x <= 2; x++)
+		{
+			int2 n = clamp(p + int2(x, y), int2(0, 0), Size - 1);
+			float4 s = StateIn.Load(int3(n, 0));
+			most = max(most, s.r + s.b);
+		}
 	if (most > MinShow) Cells.Append((uint)(p.x + p.y * Size.x));
+}
+
+[numthreads(8, 8, 1)]
+void Display(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (!Inside(p)) return;
+	float molten = 0, rock = 0, heat = 0, age = 0, weight = 0;
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
+		{
+			int2 n = p + int2(x, y);
+			if (!Inside(n)) continue;
+			float w = (x == 0 ? 2 : 1) * (y == 0 ? 2 : 1);
+			float4 s = StateIn.Load(int3(n, 0));
+			molten += s.r * w;
+			rock += s.b * w;
+			heat += s.r * max(s.g, 0) * w;
+			age += s.b * s.a * w;
+			weight += w;
+		}
+	molten /= weight;
+	rock /= weight;
+	float temp = molten > 1e-6 ? heat / weight / molten : 0;
+	float rockAge = rock > 1e-6 ? age / weight / rock : 0;
+	float h = TerrainIn.Load(int3(p, 0)) + molten + rock;
+	DisplayOut[p] = float4(h, molten, rock, molten > 1e-6 ? temp : -rockAge);
 }
 
 [numthreads(8, 8, 1)]

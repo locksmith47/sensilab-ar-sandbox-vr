@@ -29,14 +29,14 @@ namespace ARSandbox.Volcano
         public int Height { get; private set; }
 
         // Tuning (see LavaFlow.compute).
-        public float FlowRate = 14f;
-        public float YieldMetres = 0.0007f;
-        public float ThickFlowMetres = 0.004f;
-        public float CoolRate = 0.035f;
-        public float ThinCool = 0.00002f;
+        public float FlowRate = 20f;
+        public float YieldMetres = 0.0004f;
+        public float ThickFlowMetres = 0.0025f;
+        public float CoolRate = 0.045f;
+        public float ThinCool = 0.00008f;
         public float RockSeconds = 45f;
         public float RockFadeMetresPerSecond = 0.0004f;
-        public float MinShowMetres = 0.0003f;
+        public float MinShowMetres = 0.0006f;
         public float BiasMetres = 0.0015f;
 
         // From the last readback (about once a second): what's on the grid.
@@ -50,8 +50,8 @@ namespace ARSandbox.Volcano
         private readonly ComputeShader shader;
         private readonly Material material;
         private readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
-        private readonly int kTerrain, kFlux, kApply, kGather, kClear;
-        private RenderTexture terrain, stateA, stateB, flux;
+        private readonly int kTerrain, kFlux, kApply, kGather, kDisplay, kClear;
+        private RenderTexture terrain, stateA, stateB, flux, display;
         private ComputeBuffer cells, args, vents;
         private readonly Vector4[] ventData = new Vector4[MaxVents];
         private bool hasTerrain;
@@ -73,11 +73,13 @@ namespace ARSandbox.Volcano
             kFlux = shader.FindKernel("Flux");
             kApply = shader.FindKernel("Apply");
             kGather = shader.FindKernel("Gather");
+            kDisplay = shader.FindKernel("Display");
             kClear = shader.FindKernel("Clear");
             terrain = MakeRT(RenderTextureFormat.RFloat, "Lava Terrain");
             stateA = MakeRT(RenderTextureFormat.ARGBFloat, "Lava State A");
             stateB = MakeRT(RenderTextureFormat.ARGBFloat, "Lava State B");
             flux = MakeRT(RenderTextureFormat.ARGBFloat, "Lava Flux");
+            display = MakeRT(RenderTextureFormat.ARGBFloat, "Lava Display");
             cells = new ComputeBuffer(Width * Height, sizeof(uint), ComputeBufferType.Append);
             args = new ComputeBuffer(4, sizeof(uint), ComputeBufferType.IndirectArguments);
             args.SetData(new uint[] { 6, 0, 0, 0 });
@@ -115,6 +117,7 @@ namespace ARSandbox.Volcano
             }
             cells.SetCounterValue(0);
             ComputeBuffer.CopyCount(cells, args, sizeof(uint));
+            hasTerrain = false;   // the display texture is redrawn on the next Step
             MoltenNodes = RockNodes = 0;
             MaxMoltenMetres = MoltenLitres = 0;
         }
@@ -187,6 +190,10 @@ namespace ARSandbox.Volcano
             shader.SetBuffer(kGather, "Cells", cells);
             shader.Dispatch(kGather, GroupsX, GroupsY, 1);
             ComputeBuffer.CopyCount(cells, args, sizeof(uint));
+            shader.SetTexture(kDisplay, "StateIn", stateA);
+            shader.SetTexture(kDisplay, "TerrainIn", terrain);
+            shader.SetTexture(kDisplay, "DisplayOut", display);
+            shader.Dispatch(kDisplay, GroupsX, GroupsY, 1);
 
             if (Time.unscaledTime >= nextStats && !readbackPending)
             {
@@ -221,8 +228,7 @@ namespace ARSandbox.Volcano
         {
             if (!hasTerrain || material == null) return;
             block.SetBuffer("_Cells", cells);
-            block.SetTexture("_Terrain", terrain);
-            block.SetTexture("_State", stateA);
+            block.SetTexture("_Display", display);
             block.SetVector("_Size", new Vector4(Width, Height, 0, 0));
             block.SetMatrix("_TrayToWorld", trayToWorld);
             block.SetVector("_Grid", new Vector4(nodeSpacing.x, nodeSpacing.y, halfSize.x, halfSize.y));
@@ -234,9 +240,9 @@ namespace ARSandbox.Volcano
 
         public void Release()
         {
-            foreach (RenderTexture rt in new[] { terrain, stateA, stateB, flux })
+            foreach (RenderTexture rt in new[] { terrain, stateA, stateB, flux, display })
                 if (rt != null) rt.Release();
-            terrain = stateA = stateB = flux = null;
+            terrain = stateA = stateB = flux = display = null;
             if (cells != null) cells.Release();
             if (args != null) args.Release();
             if (vents != null) vents.Release();

@@ -30,8 +30,7 @@ Shader "Hidden/Sandbox/Lava"
 			#include "UnityCG.cginc"
 
 			StructuredBuffer<uint> _Cells;
-			Texture2D<float> _Terrain;
-			Texture2D<float4> _State;
+			Texture2D<float4> _Display;   // surface height, molten, rock, temperature or -rock age (LavaFlow.compute)
 			float4 _Size;        // nodes across x, y
 			float4x4 _TrayToWorld;
 			float4 _Grid;        // node spacing x, y (tray-local), half the pit's size x, y
@@ -52,8 +51,7 @@ Shader "Hidden/Sandbox/Lava"
 			float SurfaceAt(int2 n)
 			{
 				n = clamp(n, int2(0, 0), int2(_Size.xy) - 1);
-				float4 s = _State.Load(int3(n, 0));
-				return _Terrain.Load(int3(n, 0)) + s.r + s.b;
+				return _Display.Load(int3(n, 0)).x;
 			}
 
 			v2f vert(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -65,8 +63,8 @@ Shader "Hidden/Sandbox/Lava"
 				uint k = vid % 6;
 				int2 corner = int2(k == 1 || k == 2 || k == 4 ? 1 : 0, k == 2 || k == 4 || k == 5 ? 1 : 0);
 				int2 n = c + corner;
-				float4 s = _State.Load(int3(n, 0));
-				float height = _Terrain.Load(int3(n, 0)) + s.r + s.b;
+				float4 d = _Display.Load(int3(n, 0));
+				float height = d.x;
 
 				float dx = (SurfaceAt(n + int2(1, 0)) - SurfaceAt(n - int2(1, 0))) / (2 * _Grid.x);
 				float dz = (SurfaceAt(n + int2(0, 1)) - SurfaceAt(n - int2(0, 1))) / (2 * _Grid.y);
@@ -76,7 +74,7 @@ Shader "Hidden/Sandbox/Lava"
 				float4 world = mul(_TrayToWorld, float4(local.x, height + _Bias, local.y, 1));
 				v2f o;
 				o.vertex = mul(UNITY_MATRIX_VP, world);
-				o.state = s;
+				o.state = float4(d.y, max(d.w, 0), d.z, max(-d.w, 0));
 				o.normal = normalize(mul((float3x3)_TrayToWorld, normalLocal));
 				o.local = local;
 				return o;
@@ -109,9 +107,9 @@ Shader "Hidden/Sandbox/Lava"
 
 			float3 HotColour(float t)
 			{
-				float3 c = lerp(float3(0.30, 0.02, 0.0), float3(0.85, 0.10, 0.01), saturate(t / 0.35));
-				c = lerp(c, float3(1.0, 0.42, 0.05), saturate((t - 0.35) / 0.3));
-				c = lerp(c, float3(1.0, 0.86, 0.38), saturate((t - 0.7) / 0.3));
+				float3 c = lerp(float3(0.30, 0.02, 0.0), float3(0.80, 0.09, 0.01), saturate(t / 0.35));
+				c = lerp(c, float3(1.0, 0.36, 0.03), saturate((t - 0.35) / 0.3));
+				c = lerp(c, float3(1.0, 0.68, 0.20), saturate((t - 0.7) / 0.3));
 				return c;
 			}
 
@@ -128,10 +126,11 @@ Shader "Hidden/Sandbox/Lava"
 				// Crust plates: as the lava cools, plates (cells) cover more of it; their cracks stay hot.
 				float2 cells = Cells2(i.local * 70 + _Time.y * float2(0.05, 0.03));
 				float crack = saturate((cells.y - cells.x) * 6);          // 0 on the cracks, 1 in the plates
-				float crustCover = saturate(1.2 - temp * 1.6);             // hot lava: none; cooling: most
-				float crust = smoothstep(0.1, 0.35, crack) * crustCover;
+				float crustCover = saturate(1.35 - temp * 1.5);            // fresh lava: a few rafts; cooling: most
+				float edge = saturate(1 - molten / 0.004);                  // thin edges of a flow crust first
+				float crust = smoothstep(0.1, 0.35, crack) * saturate(crustCover + edge * 0.6);
 				float flicker = 0.9 + 0.1 * sin(_Time.y * 7 + i.local.x * 90 + i.local.y * 60);
-				float3 hot = HotColour(temp) * (1.15 + 0.35 * temp) * flicker;
+				float3 hot = HotColour(temp) * flicker;
 				float3 crustLit = lerp(_RockColour.rgb * 1.3, float3(0.25, 0.08, 0.04), 0.3) * light;
 				float3 lava = lerp(hot, crustLit, crust);
 
