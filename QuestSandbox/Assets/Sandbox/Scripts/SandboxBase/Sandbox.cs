@@ -76,10 +76,12 @@ namespace ARSandbox
         // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
         public bool SmoothInput = false;
         public float NoiseTolerance = 5.0f;
-        // A second Kinect-era blur on the downsampled meshes (the one drawn, and the coarse one). With the blur on
-        // the full-size data before it, it flattened anything finer than ~3 cm (rake grooves lost three quarters
-        // of their depth). Noise-free DepthSource data doesn't need it.
-        public bool BlurDownsampled = false;
+        // Smoothing of the height data before it becomes the sand mesh: a Gaussian on the full-size data, then a
+        // second one on the half-size data that is drawn (and the coarse mesh). Sigma in pixels of each; 0 = off.
+        // The Kinect-era values (1.53 both) flattened anything finer than ~3 cm: rake grooves kept only a quarter of
+        // their depth. Lighter now; turning the second off entirely left the contour lines noisy.
+        [Range(0, 2)] public float BlurSigma = 1f;
+        [Range(0, 2)] public float DownsampledBlurSigma = 0.7f;
 
         [Range(0, 60)]
         public float LowPassHoldTime = 30.0f;
@@ -862,16 +864,19 @@ namespace ARSandbox
                                                      calibrationDescriptor.MinDepth, calibrationDescriptor.MaxDepth,
                                                      SmoothInput ? NoiseTolerance : 0f, SmoothInput ? LowPassHoldTime : -1f);
 
-                SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, lowPassDataRT, blurredDataTempRT, processedDepthsRT);
+                if (BlurSigma > 0.01f)
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, lowPassDataRT, blurredDataTempRT, processedDepthsRT, BlurSigma);
+                else
+                    Graphics.CopyTexture(lowPassDataRT, processedDepthsRT);
 
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT, processedDepthsRT_DS);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT_DS, processedDepthsRT_DS2);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT_DS2, processedDepthsRT_DS3);
 
-                if (BlurDownsampled)
+                if (DownsampledBlurSigma > 0.01f)
                 {
-                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS);
-                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2);
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS, DownsampledBlurSigma);
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2, DownsampledBlurSigma);
                 }
 
                 switch(SandboxResolution)

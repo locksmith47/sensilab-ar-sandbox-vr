@@ -86,8 +86,24 @@ namespace ARSandbox
             sandboxCS.Dispatch(kernelHandle, threadsToRun.x, threadsToRun.y, 1);
         }
 
-        public static void Run_BlurRT(ComputeShader sandboxCS, Texture unblurredDataRT, Texture tempRT, Texture blurredDataRT)
+        // The original Kinect blur: a 9-tap Gaussian with sigma ~1.53 pixels.
+        public const float DefaultBlurSigma = 1.527f;
+
+        // Separable 9-tap Gaussian blur of `sigma` pixels (weights normalised over the 9 taps).
+        public static void Run_BlurRT(ComputeShader sandboxCS, Texture unblurredDataRT, Texture tempRT, Texture blurredDataRT,
+                                      float sigma = DefaultBlurSigma)
         {
+            float[] w = new float[5];
+            float sum = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                w[i] = Mathf.Exp(-i * i / (2f * Mathf.Max(0.05f, sigma) * Mathf.Max(0.05f, sigma)));
+                sum += i == 0 ? w[i] : 2f * w[i];
+            }
+            for (int i = 0; i < 5; i++) w[i] /= sum;
+            sandboxCS.SetVector("BlurWeights", new Vector4(w[0], w[1], w[2], w[3]));
+            sandboxCS.SetFloat("BlurWeight4", w[4]);
+
             // Horizontal Pass
             int kernelHandle = sandboxCS.FindKernel(CS_GAUSSIAN_HORI);
             sandboxCS.SetTexture(kernelHandle, "UnblurredDataRT", unblurredDataRT);
