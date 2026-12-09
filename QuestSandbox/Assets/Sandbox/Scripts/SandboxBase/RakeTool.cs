@@ -23,8 +23,8 @@ namespace ARSandbox
     public class RakeTool : HeldTool
     {
         [Header("Shape (built at startup)")]
-        public int Tines = 8;
-        public float TineSpacingMetres = 0.02f;
+        public int Tines = 7;
+        public float TineSpacingMetres = 0.025f;
         public float TineLengthMetres = 0.03f;
         public float HandleLengthMetres = 0.26f;
         // How far the handle slopes down from your hand to the crossbar.
