@@ -93,6 +93,11 @@ namespace ARSandbox
 
         private Camera vrCamera;
         private CommandBuffer drawSandboxBuffer;
+        // Things standing on the sand (the fire simulation's plants, flames and smoke), drawn after the terrain
+        // so see-through effects blend over it. Handlers add draws to the buffer; tray mapping comes from the
+        // camera (TryGetSandboxToWorld). Static, so every view of the sand (a check's capture camera too) has them.
+        public static event System.Action<SandboxVRCamera, CommandBuffer> DrawOnTray;
+        private CommandBuffer drawOnTrayBuffer;
         private MaterialPropertyBlock propertyBlock;
 
         private void Start()
@@ -102,6 +107,8 @@ namespace ARSandbox
             drawSandboxBuffer = new CommandBuffer();
             drawSandboxBuffer.name = "Draw Sandbox (VR)";
             vrCamera.AddCommandBuffer(CameraEvent.AfterForwardOpaque, drawSandboxBuffer);
+            drawOnTrayBuffer = new CommandBuffer { name = "Draw On Tray (VR)" };
+            vrCamera.AddCommandBuffer(CameraEvent.AfterForwardOpaque, drawOnTrayBuffer);
             propertyBlock = new MaterialPropertyBlock();
             sandBlock = new MaterialPropertyBlock();
             ShowSand = PlayerPrefs.GetInt(ShowSandKey, ShowSand ? 1 : 0) == 1;
@@ -144,6 +151,8 @@ namespace ARSandbox
         {
             if (vrCamera != null && drawSandboxBuffer != null)
                 vrCamera.RemoveCommandBuffer(CameraEvent.AfterForwardOpaque, drawSandboxBuffer);
+            if (vrCamera != null && drawOnTrayBuffer != null)
+                vrCamera.RemoveCommandBuffer(CameraEvent.AfterForwardOpaque, drawOnTrayBuffer);
             if (sandMaterial != null) Destroy(sandMaterial);
         }
 
@@ -153,7 +162,9 @@ namespace ARSandbox
         {
             if (drawSandboxBuffer == null) return;
             drawSandboxBuffer.Clear();
+            if (drawOnTrayBuffer != null) drawOnTrayBuffer.Clear();
             if (Sandbox == null || !Sandbox.SandboxReady || Placement == null) return;
+            if (DrawOnTray != null && drawOnTrayBuffer != null) DrawOnTray(this, drawOnTrayBuffer);
 
             // Every sandbox camera shares the Sandbox's material state, and the data/contour cameras switch it
             // to their own data materials. Select ours explicitly, or the headset view flickers between them.

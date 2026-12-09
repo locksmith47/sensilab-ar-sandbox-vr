@@ -51,6 +51,11 @@ namespace ARSandbox.FireSimulation
         private bool FirstRun = true;
 
         private IEnumerator RunSimulationCoroutine;
+
+        // The landscape state the last step wrote (r = burning, g = material index / 255, a = fuel left), and the
+        // material table, for FireVegetation's plants, flames and smoke.
+        public RenderTexture CurrentLandscape { get { return swapBuffers ? fireLandscapeRT_1 : fireLandscapeRT_0; } }
+        public float RandomSeed { get { return randomSeed; } }
         private void InitialiseSimulation()
         {
             sandboxDescriptor = Sandbox.GetSandboxDescriptor();
@@ -90,6 +95,7 @@ namespace ARSandbox.FireSimulation
         }
         private void OnEnable()
         {
+            if (GetComponent<FireVegetation>() == null) gameObject.AddComponent<FireVegetation>().Fire = this;
             Sandbox.SetColliderNeeded(this, true);   // panel touches raycast against the sand collider
             HandInput.OnGesturesReady += OnGesturesReady;
             CalibrationManager.OnCalibration += OnCalibration;
@@ -125,20 +131,24 @@ namespace ARSandbox.FireSimulation
         }
         private void OnGesturesReady()
         {
-            List<CSS_FireStartPoint> firePoints = new List<CSS_FireStartPoint>();
+            List<Vector2> points = new List<Vector2>();
             foreach (HandInputGesture gesture in HandInput.GetCurrentGestures())
             {
-                if (!gesture.OutOfBounds)
-                {
-                    CSS_FireStartPoint fireStartPoint;
-                    Vector2 gestureNormPos = gesture.NormalisedPosition;
-                    Point startPoint = new Point(Mathf.FloorToInt(gestureNormPos.x * fireSimSize.x), 
-                                                    Mathf.FloorToInt(gestureNormPos.y * fireSimSize.y));
-                    fireStartPoint.Position = startPoint;
-                    fireStartPoint.Radius = 1;
-
-                    firePoints.Add(fireStartPoint);
-                }
+                if (!gesture.OutOfBounds) points.Add(gesture.NormalisedPosition);
+            }
+            Ignite(points, 1);
+        }
+        // Sets the landscape alight at these normalised sandbox positions (0..1), radius in simulation cells.
+        public void Ignite(List<Vector2> normalisedPositions, int radius)
+        {
+            if (fireLandscapeRT_0 == null || normalisedPositions == null) return;
+            List<CSS_FireStartPoint> firePoints = new List<CSS_FireStartPoint>();
+            foreach (Vector2 pos in normalisedPositions)
+            {
+                CSS_FireStartPoint fireStartPoint;
+                fireStartPoint.Position = new Point(Mathf.FloorToInt(pos.x * fireSimSize.x), Mathf.FloorToInt(pos.y * fireSimSize.y));
+                fireStartPoint.Radius = radius;
+                firePoints.Add(fireStartPoint);
             }
             if (firePoints.Count > 0)
             {
