@@ -232,8 +232,10 @@ namespace ARSandbox
             if (tipLocal == null || Sand == null || !Sand.Ready) return 0;
             Vector3 up = Sand.Up;
             Vector3 dir = Vector3.ProjectOnPlane(to - from, up).normalized;
-            // Crossbar across the stroke, tines down, pulled: the handle points the way it's going.
-            Quaternion rotation = Quaternion.LookRotation(-dir, up);
+            // Crossbar across the stroke, tines down, pulled: the handle points the way it's going. Tilted
+            // sideways to follow the slope under the crossbar, as a hand would.
+            Quaternion level = Quaternion.LookRotation(-dir, up);
+            Vector3 crossbar = level * Vector3.right;
             Vector3 tipsMid = Vector3.zero;
             foreach (Vector3 t in tipLocal) tipsMid += t;
             tipsMid /= tipLocal.Length;
@@ -245,6 +247,14 @@ namespace ARSandbox
                 Vector2 uv;
                 float above, surface;
                 if (Sand.Probe(p, out uv, out above, out surface, 100f)) p += up * (surface - above - depth);
+                float left, right, a;
+                Quaternion rotation = level;
+                if (Sand.Probe(p - crossbar * headHalfWidth, out uv, out a, out left, 100f)
+                    && Sand.Probe(p + crossbar * headHalfWidth, out uv, out a, out right, 100f))
+                {
+                    Vector3 tilted = (crossbar * (2f * headHalfWidth) + up * (right - left)).normalized;
+                    rotation = Quaternion.LookRotation(-dir, Vector3.Cross(-dir, tilted));
+                }
                 transform.SetPositionAndRotation(p - rotation * tipsMid, rotation);
                 if (Rake(up)) moved++;
                 for (int i = 0; i < tipLocal.Length; i++) lastTips[i] = transform.TransformPoint(tipLocal[i]);

@@ -76,6 +76,10 @@ namespace ARSandbox
         // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
         public bool SmoothInput = false;
         public float NoiseTolerance = 5.0f;
+        // A second Kinect-era blur on the downsampled meshes (the one drawn, and the coarse one). With the blur on
+        // the full-size data before it, it flattened anything finer than ~3 cm (rake grooves lost three quarters
+        // of their depth). Noise-free DepthSource data doesn't need it.
+        public bool BlurDownsampled = false;
 
         [Range(0, 60)]
         public float LowPassHoldTime = 30.0f;
@@ -864,8 +868,11 @@ namespace ARSandbox
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT_DS, processedDepthsRT_DS2);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT_DS2, processedDepthsRT_DS3);
 
-                SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS);
-                SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2);
+                if (BlurDownsampled)
+                {
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS);
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2);
+                }
 
                 switch(SandboxResolution)
                 {
