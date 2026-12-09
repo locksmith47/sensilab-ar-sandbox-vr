@@ -30,7 +30,7 @@ int Height;
 int RowStart;
 int RowCount;
 float MaxStep;   // largest height difference between neighbours that sand holds (angle of repose)
-float Rate;      // share of the excess moved to each neighbour per iteration (stable up to 1/8 with 8 neighbours)
+float Rate;      // share of the excess moved to each neighbour per iteration (total capped at half the largest excess)
 int TrackExcess;
 int TrackSpill;
 // Flux, Apply and ToDepth only run over this rectangle (cells RectMin .. RectMin + RectSize - 1): the part of
@@ -106,7 +106,10 @@ void Flux(uint3 id : SV_DispatchThreadID)
 		sent += out8[j];
 	}
 	Moving[p] = (moving && sent > 0) ? 1 : 0;
-	float scale = sent > h ? h / sent : 1;
+	// Never send more in total than half the largest excess (that alone evens out the steepest step), so a
+	// high Rate settles in a few passes without overshooting into a pit.
+	float scale = sent > 0.5 * worst ? 0.5 * worst / sent : 1;
+	if (sent * scale > h) scale = h / sent;
 	Fluxes[p] = float4(out8[0], out8[1], out8[2], out8[3]) * scale;
 	FluxesDiag[p] = float4(out8[4], out8[5], out8[6], out8[7]) * scale;
 	// How unsettled the sand still is (largest excess anywhere), read back to know when to stop.

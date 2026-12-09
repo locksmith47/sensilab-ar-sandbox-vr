@@ -198,7 +198,7 @@ namespace ARSandbox
             {
                 opacitySlider.SetValueWithoutNotify(Mathf.Round(vrCamera.MapOverlayOpacity * 100f));
                 if (opacityText != null) opacityText.UpdateText(opacitySlider.value);
-                opacitySlider.interactable = vrCamera.ShowSand;
+                opacitySlider.interactable = vrCamera.ShowSand && !vrCamera.SandOnly;
             }
         }
 

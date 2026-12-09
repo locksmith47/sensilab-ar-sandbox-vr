@@ -416,6 +416,7 @@ namespace ARSandbox
             clumpMaterialReady = true;
             ClumpMaterial = ClumpMaterial != null ? new Material(ClumpMaterial) : new Material(Shader.Find("Standard"));
             ClumpMaterial.name = "Sand Clump (textured)";
+            ClumpMaterial.enableInstancing = true;   // many clumps fly at once: batch them into few draws
             var texture = Resources.Load<Texture2D>("SandLook/SandAlbedo");
             if (texture != null)
             {
