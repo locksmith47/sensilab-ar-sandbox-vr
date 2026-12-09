@@ -247,6 +247,24 @@ namespace ARSandbox.AutoCheck
             ds.ApplyBrush(moundUv, EditRadius * 0.4f, 0.4f);
             for (int i = 0; i < 3; i++) ds.ApplyBrush(pitUv, EditRadius, -0.35f);
             result.notes.Add(string.Format("Edits: mound at uv {0}, pit at uv {1}, radius {2} (uv of width)", moundUv, pitUv, EditRadius));
+            RakeStrokes();
+        }
+
+        // On branches with the rake (found by name, so this still compiles without it): two strokes near the
+        // front of the pit, 1 cm deep, so the screenshots show its grooves.
+        static void RakeStrokes()
+        {
+            Type type = Type.GetType("ARSandbox.RakeTool, Assembly-CSharp");
+            var vr = SceneVRCamera();
+            if (type == null || vr == null || vr.Placement == null) return;
+            var rake = UnityEngine.Object.FindFirstObjectByType(type, FindObjectsInactive.Include);
+            var stroke = type.GetMethod("SimulateStroke");
+            if (rake == null || stroke == null) { result.notes.Add("RakeTool type found but no rake in the scene"); return; }
+            Vector2 size = vr.SandpitSizeMetres();
+            Func<float, float, Vector3> at = (u, v) => vr.Placement.TransformPoint(new Vector3((u - 0.5f) * size.x, 0.3f, (v - 0.5f) * size.y));
+            object a = stroke.Invoke(rake, new object[] { at(0.15f, 0.2f), at(0.85f, 0.2f), 60, 0.01f });
+            object b = stroke.Invoke(rake, new object[] { at(0.15f, 0.3f), at(0.85f, 0.32f), 60, 0.01f });
+            result.notes.Add("Rake strokes at v 0.2 and 0.3, 1 cm deep: " + a + " and " + b + " of 61 steps cut sand");
         }
 
         static void RecordSlopes(string when)
