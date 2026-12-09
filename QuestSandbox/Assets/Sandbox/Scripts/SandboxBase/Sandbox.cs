@@ -563,7 +563,6 @@ namespace ARSandbox
             ResizeBoxColliders();
 
             SandboxReady = true;
-            if (SandboxResolution == SandboxResolution.Downsampled_2x) SandboxDataCamera.UpdateSandboxResolution(SandboxResolution);
             if (OnSandboxReady != null) OnSandboxReady();
         }
         // Settings > General > Half resolution changed (SimQuality): draw the sand from the half-size mesh (or back).
