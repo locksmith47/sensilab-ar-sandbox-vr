@@ -64,6 +64,8 @@ namespace ARSandbox.Gardening
                     Frozen(g, new Vector2(0.35f, 0.47f), 4.7f, 0.0f, 0.7f, 0.35f, 1f, 1);
                     Frozen(g, new Vector2(0.5f, 0.47f), 5f, 1f, 0.8f, 1f, 0f, 2);
                     Frozen(g, new Vector2(0.65f, 0.47f), 5f, 1f, 0.03f, 1f, 0f, 3);
+                    // One to throw.
+                    Frozen(g, new Vector2(0.85f, 0.6f), 5f, 1f, 0.8f, 1f, 0f, 0);
                     // Seeds onto a dry patch at the back; they're watered below.
                     for (int i = 0; i < 5; i++) g.Seeds.Drop(at(0.3f + 0.1f * i, 0.78f, 0.12f), Vector3.zero);
                     break;
@@ -115,14 +117,14 @@ namespace ARSandbox.Gardening
             // Throw one: pick it up, swing it up and to the right, let go.
             if (frame == 290)
             {
-                thrown = Find(g, new Vector2(0.5f, 0.47f));
+                thrown = Find(g, new Vector2(0.85f, 0.6f));
                 if (thrown != null) { thrown.DebugPickUp(false); throwStart = thrown.transform.position + up * 0.05f; threw = true; }
                 else Notes.Add("No flower found to throw");
             }
             if (thrown != null && frame >= 290 && frame <= 302)
             {
                 float t = (frame - 290) / 72f;
-                thrown.transform.SetPositionAndRotation(throwStart + (tray.right * 1.2f + up * 1.0f) * t, tray.rotation * Quaternion.Euler(0f, 0f, -frame * 4f));
+                thrown.transform.SetPositionAndRotation(throwStart + (-tray.right * 1.2f + up * 1.0f) * t, tray.rotation * Quaternion.Euler(0f, 0f, -frame * 4f));
                 if (frame == 302) thrown.DebugLetGo();
             }
             if (threw && (frame == 303 || frame == 330 || frame == 400 || frame == 460))
@@ -169,12 +171,12 @@ namespace ARSandbox.Gardening
             {
                 case 705:
                     shot = "6_lineup";
-                    eye = at(0.5f, 0.3f, 0f) - tray.forward * 0.42f + up * 0.13f;
-                    target = at(0.5f, 0.3f, 0.04f);
+                    eye = at(0.5f, 0.3f, 0f) - tray.forward * 0.38f + up * 0.3f;
+                    target = at(0.5f, 0.3f, 0.03f);
                     break;
                 case 706:
                     shot = "6_compare";
-                    eye = at(0.5f, 0.47f, 0f) - tray.forward * 0.3f + up * 0.12f;
+                    eye = at(0.5f, 0.47f, 0f) - tray.forward * 0.32f + up * 0.22f;
                     target = at(0.5f, 0.47f, 0.06f);
                     break;
                 case 707:

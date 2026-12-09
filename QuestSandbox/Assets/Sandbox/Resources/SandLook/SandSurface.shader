@@ -131,7 +131,7 @@ Shader "Hidden/Sandbox/SandSurface"
 		if (_SandWetAmount > 0)
 		{
 			float wet = tex2D(_SandWetTex, i.wetUV).r * _SandWetAmount;
-			colour *= lerp(1, float3(0.55, 0.5, 0.47), saturate(wet));
+			colour *= lerp(1, float3(0.42, 0.37, 0.34), saturate(wet));
 		}
 		return fixed4(colour, _SandAlpha);   // SandOnly is drawn with _SandAlpha = 1
 	}
