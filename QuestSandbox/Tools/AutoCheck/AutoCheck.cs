@@ -164,12 +164,14 @@ namespace ARSandbox.AutoCheck
                     // A few frames on, so the edit has reached the GPU and the rendered mesh.
                     capturedEdit = true;
                     RecordSlopes("just after edits (" + EditedDelay + " frames)");
+                    if (rakeDone) result.notes.Add("Rake profile " + EditedDelay + " frames later: " + RakeProfile());
                     CaptureAll("2_edited");
                 }
                 else if (edited && !captured1 && playFrame >= editFrame + config.settle)
                 {
                     captured1 = true;
                     RecordSlopes("settled (" + config.settle + " frames later)");
+                    if (rakeDone) result.notes.Add("Rake profile settled: " + RakeProfile());
                     CaptureAll("3_settled");
                     Done();
                 }
@@ -262,9 +264,26 @@ namespace ARSandbox.AutoCheck
             if (rake == null || stroke == null) { result.notes.Add("RakeTool type found but no rake in the scene"); return; }
             Vector2 size = vr.SandpitSizeMetres();
             Func<float, float, Vector3> at = (u, v) => vr.Placement.TransformPoint(new Vector3((u - 0.5f) * size.x, 0.3f, (v - 0.5f) * size.y));
+            result.notes.Add("Rake profile before: " + RakeProfile());
             object a = stroke.Invoke(rake, new object[] { at(0.15f, 0.2f), at(0.85f, 0.2f), 60, 0.01f });
-            object b = stroke.Invoke(rake, new object[] { at(0.15f, 0.3f), at(0.85f, 0.32f), 60, 0.01f });
-            result.notes.Add("Rake strokes at v 0.2 and 0.3, 1 cm deep: " + a + " and " + b + " of 61 steps cut sand");
+            object b = stroke.Invoke(rake, new object[] { at(0.15f, 0.36f), at(0.85f, 0.38f), 60, 0.01f });
+            result.notes.Add("Rake strokes at v 0.2 and 0.36, 1 cm deep: " + a + " and " + b + " of 61 steps cut sand");
+            result.notes.Add("Rake profile just after: " + RakeProfile());
+            rakeDone = true;
+        }
+        static bool rakeDone;
+
+        // Sand height (mm) across the first stroke at u 0.5, one height-map cell apart, v 0.13 to 0.27.
+        static string RakeProfile()
+        {
+            var ds = UnityEngine.Object.FindFirstObjectByType<DepthSource>();
+            var vr = SceneVRCamera();
+            if (ds == null || vr == null) return "-";
+            int h = ds.GetFrameSize().y;
+            var sb = new StringBuilder();
+            for (int y = Mathf.FloorToInt(0.13f * h); y <= Mathf.CeilToInt(0.27f * h); y++)
+                sb.Append(Mathf.RoundToInt(vr.HeightToMetres(ds.GetHeight(new Vector2(0.5f, (y + 0.5f) / h))) * 1000f)).Append(' ');
+            return sb.ToString().TrimEnd();
         }
 
         static void RecordSlopes(string when)
