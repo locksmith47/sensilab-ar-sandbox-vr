@@ -46,6 +46,8 @@ namespace ARSandbox.AutoCheck
             public int settle = 300;
             public bool edits = true;
             public bool xr;
+            public bool garden;
+            public bool setUpVR;
             public int width = 1600, height = 900;
         }
 
@@ -110,6 +112,9 @@ namespace ARSandbox.AutoCheck
                     Finish(3);
                     return;
                 }
+                // The committed VR scene lacks what Sandbox > Set Up VR adds on the PC (sand physics, trowel,
+                // bucket): build it in the shadow copy, as the editor would have it.
+                if (config.setUpVR) SetUpVR();
                 EditorSceneManager.OpenScene(config.scene, OpenSceneMode.Single);
                 if (!config.xr) DisableXRInitOnStart();
 
@@ -151,7 +156,12 @@ namespace ARSandbox.AutoCheck
                     captured0 = true;
                     RecordSlopes("before edits");
                     CaptureAll("1_start");
+                    if (config.garden) { captured1 = true; edited = true; gardenFrame = 0; return; }
                     if (!config.edits) { captured1 = true; edited = true; Done(); return; }
+                }
+                else if (gardenFrame >= 0)
+                {
+                    if (!GardenStep(gardenFrame++)) { Done(); return; }
                 }
                 else if (captured0 && !edited)
                 {
@@ -183,7 +193,7 @@ namespace ARSandbox.AutoCheck
                     Done();
                 }
                 // Hard stop, in case something never becomes ready.
-                if (playFrame > config.warmup + config.settle + 2000) { result.notes.Add("Frame limit hit"); Done(); }
+                if (playFrame > config.warmup + config.settle + 2000 + (config.garden ? 2000 : 0)) { result.notes.Add("Frame limit hit"); Done(); }
             }
             catch (Exception e)
             {
@@ -191,6 +201,46 @@ namespace ARSandbox.AutoCheck
             }
         }
         static int editFrame;
+        static int gardenFrame = -1;
+
+        static void SetUpVR()
+        {
+            Type type = null;
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                type = asm.GetType("ARSandbox.EditorTools.VRSetup") ?? asm.GetType("ARSandbox.VRSetup");
+                if (type != null) break;
+            }
+            var run = type != null ? type.GetMethod("RunBatch") : null;
+            if (run == null) { result.notes.Add("No VRSetup.RunBatch; the scene is used as committed"); return; }
+            run.Invoke(null, null);
+            result.notes.Add("Ran Sandbox > Set Up VR in the shadow copy first");
+        }
+
+        // Gardening mode (found by name, so this still compiles on branches without it): its own script decides
+        // what happens each frame and when to take screenshots.
+        static bool GardenStep(int frame)
+        {
+            Type type = Type.GetType("ARSandbox.Gardening.GardenScenario, Assembly-CSharp");
+            if (type == null) { result.notes.Add("No GardenScenario on this branch"); return false; }
+            var step = type.GetMethod("Step");
+            object[] args = { frame, null, Vector3.zero, Vector3.zero };
+            bool more = (bool)step.Invoke(null, args);
+            string shot = args[1] as string;
+            if (!string.IsNullOrEmpty(shot) && captureCam != null)
+            {
+                captureCam.orthographic = false;
+                captureCam.fieldOfView = shot.EndsWith("standing") ? 90f : 50f;
+                var vr = SceneVRCamera();
+                Shot(shot, (Vector3)args[2], (Vector3)args[3], vr != null && vr.Placement != null ? vr.Placement.up : Vector3.up);
+            }
+            if (!more)
+            {
+                var notes = type.GetField("Notes").GetValue(null) as System.Collections.IList;
+                if (notes != null) foreach (object n in notes) result.notes.Add("Garden: " + n);
+            }
+            return more;
+        }
 
         static void Done()
         {
@@ -535,6 +585,8 @@ namespace ARSandbox.AutoCheck
                     case "-autocheckSettle": c.settle = int.Parse(next); break;
                     case "-autocheckNoEdits": c.edits = false; break;
                     case "-autocheckXR": c.xr = true; break;
+                    case "-autocheckGarden": c.garden = true; c.edits = false; c.setUpVR = true; break;
+                    case "-autocheckSetUpVR": c.setUpVR = true; break;
                     case "-autocheckSize":
                         var wh = next.Split('x');
                         c.width = int.Parse(wh[0]); c.height = int.Parse(wh[1]);

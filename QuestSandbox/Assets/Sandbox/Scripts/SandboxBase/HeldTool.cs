@@ -43,6 +43,10 @@ namespace ARSandbox
         public float FistGrabDistance = 0.07f;
         // How far a held grip sits off the palm, inside the closed fist.
         public float FistDepthMetres = 0.025f;
+        // Also pick it up by starting a pinch with the pinch point this close to the grip (for things built at
+        // runtime without the Interaction SDK grab, such as the garden's flowers).
+        public bool PinchGrab = false;
+        public float PinchGrabDistance = 0.03f;
 
         [Header("Physics when let go")]
         public bool PhysicsWhenFree = true;
@@ -75,6 +79,14 @@ namespace ARSandbox
         public int Respawns { get; private set; }
         // Which hand holds it (valid while IsHeld).
         public bool HeldByLeft { get; private set; }
+        // At its resting place (or, for a flower, planted).
+        public bool IsDocked { get { return docked; } }
+
+        // The tools in the scene that are active, for HandSculpt (a pinch at one is a grab, not a brush). Kept here
+        // because flowers come and go at runtime.
+        public static readonly List<HeldTool> Active = new List<HeldTool>();
+        protected virtual void OnEnable() { if (!Active.Contains(this)) Active.Add(this); }
+        protected virtual void OnDisable() { Active.Remove(this); }
 
         protected Transform Tray
         {
@@ -87,6 +99,7 @@ namespace ARSandbox
         private float handLostAt = -1f;
         private float releasedAt = -10f;
         private bool leftWasFist, rightWasFist;
+        private bool leftWasPinching, rightWasPinching;
         // The tool's pose in the hand's frame, for tools that keep the pose they were picked up in.
         private Vector3 heldOffset;
         private Quaternion heldRotation = Quaternion.identity;
@@ -129,7 +142,7 @@ namespace ARSandbox
         // Moves the tool with the hand that holds it, docks it when let go, then calls ToolUpdate.
         private void LateUpdate()
         {
-            bool justPicked = UpdateHold();
+            bool justPicked = debugHeld ? false : UpdateHold();
             Transform tray = Tray;
             if (IsHeld)
             {
@@ -142,7 +155,7 @@ namespace ARSandbox
                     RememberPoseInHand();
                     poseCount = 0;
                 }
-                PlaceInHand();
+                if (!debugHeld) PlaceInHand();
                 RecordPose();
             }
             if (wasHeld && !IsHeld)
@@ -151,18 +164,13 @@ namespace ARSandbox
                 Vector3 velocity, spin;
                 ReleaseVelocity(out velocity, out spin);
                 bool redock = !PhysicsWhenFree;
-                if (tray != null)
-                {
-                    float fromHome = Vector3.Distance(transform.position, tray.TransformPoint(DockPosition));
-                    if (fromHome < RedockDistanceMetres && velocity.magnitude < RedockBelowSpeed) redock = true;
-                    if (fromHome > 4f) redock = true;
-                }
+                if (tray != null) redock |= DockOnRelease(tray, velocity);
                 if (redock || tray == null) docked = true;
                 else SetFree(velocity * ThrowScale, spin);
             }
             wasHeld = IsHeld;
 
-            if (IsFree && tray != null && OutOfReach(tray)) Respawn();
+            if (IsFree && tray != null && OutOfReach(tray)) OnOutOfReach();
 
             if (docked && tray != null)
             {
@@ -177,6 +185,42 @@ namespace ARSandbox
         protected abstract void ToolUpdate();
         // Just let go of.
         protected virtual void OnLetGo() { }
+
+        // Let go (at `velocity`): true to go back to its resting place instead of flying. Default: let go gently
+        // near the resting place, or very far from it. A subclass may move DockPosition here (the sun stays where
+        // it's let go; a flower is replanted where it's put down).
+        protected virtual bool DockOnRelease(Transform tray, Vector3 velocity)
+        {
+            float fromHome = Vector3.Distance(transform.position, tray.TransformPoint(DockPosition));
+            if (fromHome < RedockDistanceMetres && velocity.magnitude < RedockBelowSpeed) return true;
+            return fromHome > 4f;
+        }
+
+        // Fell off the tray or went too far: back to its resting place by default.
+        protected virtual void OnOutOfReach() { Respawn(); }
+
+        // Knocked loose from its resting place (a flower dug up): flies from where it is at `velocity`.
+        protected void Free(Vector3 velocity, Vector3 spin)
+        {
+            if (IsHeld) return;
+            contactPoints = BuildContactPoints();
+            SetFree(velocity, spin);
+        }
+
+        // Back to the resting place now (a flower planted, or tools reset from the panel).
+        protected void Dock()
+        {
+            IsFree = false;
+            IsResting = false;
+            docked = true;
+            SetKinematic(true);
+        }
+
+        // The contact points again, after the shape has changed (a flower that has grown).
+        protected void RefreshContactPoints()
+        {
+            contactPoints = BuildContactPoints();
+        }
 
         // A hand frame: position at the fist, axes from the hand (forward = towards the fingers, up = back of
         // the hand).
@@ -230,6 +274,7 @@ namespace ARSandbox
 
             bool picked = false;
             bool leftFist = IsFist(true), rightFist = IsFist(false);
+            bool leftPinch = PinchGrab && IsPinching(true), rightPinch = PinchGrab && IsPinching(false);
             if (!IsHeld)
             {
                 if (grabbed)
@@ -242,6 +287,12 @@ namespace ARSandbox
                     // A hand that has just closed with the grip in it.
                     if (leftFist && !leftWasFist && FistAtGrip(true)) { IsHeld = picked = true; HeldByLeft = true; }
                     else if (rightFist && !rightWasFist && FistAtGrip(false)) { IsHeld = picked = true; HeldByLeft = false; }
+                }
+                if (!IsHeld && PinchGrab && Time.time - releasedAt > 0.4f)
+                {
+                    // A pinch that has just started at the grip.
+                    if (leftPinch && !leftWasPinching && PinchAtGrip(true)) { IsHeld = picked = true; HeldByLeft = true; }
+                    else if (rightPinch && !rightWasPinching && PinchAtGrip(false)) { IsHeld = picked = true; HeldByLeft = false; }
                 }
                 handLostAt = -1f;
             }
@@ -262,7 +313,41 @@ namespace ARSandbox
             }
             leftWasFist = leftFist;
             rightWasFist = rightFist;
+            leftWasPinching = leftPinch;
+            rightWasPinching = rightPinch;
             return picked;
+        }
+
+        private bool IsPinching(bool left)
+        {
+            float openness;
+            bool pinching;
+            return Hands.TryGetGripState(left, out openness, out pinching) && pinching;
+        }
+
+        private bool PinchAtGrip(bool left)
+        {
+            Vector3 pinch, fist, palmNormal, thumbSide;
+            if (!Hands.TryGetHandFrame(left, out pinch, out fist, out palmNormal, out thumbSide)) return false;
+            return IsNearGrip(pinch, PinchGrabDistance);
+        }
+
+        // For scripted checks without hands: held as if grabbed, but left where the script puts it (its throw
+        // speed comes from how the script moves it).
+        private bool debugHeld;
+        public void DebugPickUp(bool left)
+        {
+            if (IsHeld) return;
+            IsHeld = true;
+            HeldByLeft = left;
+            debugHeld = true;
+        }
+
+        // Lets go as if the hand opened (for scripted checks).
+        public void DebugLetGo()
+        {
+            debugHeld = false;
+            if (IsHeld) Release();
         }
 
         private void Release()

@@ -74,6 +74,12 @@ namespace ARSandbox
         public bool UsingCoarseMesh { get; private set; }
 
         public const float DefaultMapOverlayOpacity = 0.9f;
+        // Set by a mode (gardening) that wants plain sand while it runs, without changing the saved choice. Static,
+        // so every view of the sand (the headset's, a check's capture camera) follows it.
+        public static bool ForceSandOnly;
+        // When set (non-zero), the sand is lit from this direction (world, towards the light) instead of the
+        // room's key light: the garden's sun.
+        public static Vector3 LightDirectionOverride;
         private const string SandShaderPath = "SandLook/SandSurface";
         private const string SandTexturePath = "SandLook/SandAlbedo";
         private const string ShowSandKey = "SandLook/ShowSand";
@@ -187,7 +193,7 @@ namespace ARSandbox
             bool sand = ShowSand && EnsureSandMaterial() && meshVertices != null;
             // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
             // half visible, since hiding them isn't what the slider is for.
-            float chosenOpacity = SandOnly && sand ? 0f : MapOverlayOpacity;
+            float chosenOpacity = (SandOnly || ForceSandOnly) && sand ? 0f : MapOverlayOpacity;
             float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(chosenOpacity, 0.5f) : chosenOpacity;
             bool drawMap = !sand || mapOpacity > 0f;
 
@@ -269,6 +275,7 @@ namespace ARSandbox
         // Towards the room's key light (the one that lights the tray), so the sand matches the tray.
         private Vector4 LightDirection()
         {
+            if (LightDirectionOverride.sqrMagnitude > 1e-6f) return LightDirectionOverride.normalized;
             if (keyLight == null)
             {
                 var go = GameObject.Find(VRRoomLayout.KeyLightName);
