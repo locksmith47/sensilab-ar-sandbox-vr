@@ -1,6 +1,6 @@
 // SandToggleButton.cs
-// "Show sand" button on the left of the settings panel's move bar (the lock button is on the right). Turns the
-// sand look on and off (off = the map alone). Made at runtime by VRRoomLayout as a copy of the lock button, so
+// Sand button on the left of the settings panel's move bar (the lock button is on the right). Switches between
+// plain sand (no map over it) and the map over the sand. Made at runtime by VRRoomLayout as a copy of the lock button, so
 // the scene doesn't change.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -46,17 +46,17 @@ namespace ARSandbox
         public void Toggle()
         {
             if (VRCam == null) return;
-            VRCam.SetShowSand(!VRCam.ShowSand);
+            VRCam.SetSandOnly(!VRCam.SandOnly);
             Refresh();
-            // The Map Over Sand slider is only usable with sand on.
+            // The Map Over Sand slider is only usable with the map showing.
             var settings = FindFirstObjectByType<UI_SandLookSettings>(FindObjectsInactive.Include);
             if (settings != null) settings.Refresh();
         }
 
         private void Refresh()
         {
-            bool on = VRCam != null && VRCam.ShowSand;
-            if (Label != null) Label.text = on ? "Sand on" : "Sand off";
+            bool on = VRCam != null && VRCam.SandOnly;
+            if (Label != null) Label.text = on ? "Sand only" : "Map on sand";
             if (Background != null) Background.color = on ? OnColour : OffColour;
         }
     }

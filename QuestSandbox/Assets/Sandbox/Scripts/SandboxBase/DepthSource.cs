@@ -78,17 +78,42 @@ namespace ARSandbox
         // Keep the height field on the GPU (GpuSandField): steep sand slumps there, several passes a frame, and
         // the depth frame goes straight to the sandbox. Off (or no compute support): all on the CPU, as before.
         public bool UseGpu = true;
-        // Each pass moves sand one pixel, so a tall spike needs many passes to spread into a wide cone.
-        public int SlumpPassesPerFrame = 24;
-        // Share of the excess moved to each of the 8 neighbours per pass (stable up to 0.125).
-        [Range(0.02f, 0.125f)] public float SlumpFlowRate = 0.12f;
+        // Each pass moves sand one pixel, so a tall spike needs many passes to spread into a wide cone. Each pass
+        // is two GPU dispatches with a barrier between, which is costly on Quest (renamed from SlumpPassesPerFrame,
+        // 24, so saved scenes pick up the new default).
+        public int SlumpPasses = 8;
+        // Share of the excess moved to each of the 8 neighbours per pass; the total is capped at half the largest
+        // excess, so it's stable well above 1/8 (renamed from SlumpFlowRate, 0.12, which needed 3x the passes).
+        [Range(0.02f, 0.5f)] public float SlumpRate = 0.35f;
         // Slumping runs after an edit until the GPU finds no step steeper than the angle of repose by more than
-        // this share of it, or for at least SlumpMinSeconds.
-        [Range(0.01f, 0.5f)] public float SlumpTolerance = 0.05f;
+        // this share of it (for at least SlumpMinSeconds, at most SlumpMaxSeconds). Renamed from SlumpTolerance
+        // (0.05) so saved scenes pick up the new default: the last few percent took seconds of full-rate updates.
+        [Range(0.01f, 0.5f)] public float SettleTolerance = 0.15f;
         public float SlumpMinSeconds = 0.5f;
+        public float SlumpMaxSeconds = 6f;
+        // Each sandbox update (mesh, contours, previews) reprocesses the whole sandbox on the GPU.
+        // Renamed from SlumpUpdateHz. Digging updates the sandbox at DigUpdateHz (0 = every frame, so it feels
+        // immediate); sand that only slides afterwards at SlideUpdateHz ("Slide updates" slider, saved).
+        public float DigUpdateHz = 0f;
+        public float SlideUpdateHz = 30f;
+        public const float MinSlideUpdateHz = 5f, MaxSlideUpdateHz = 72f;
+        private const string SlideUpdateKey = "Sand/SlideUpdateHz";
+        public void SetSlideUpdateHz(float hz)
+        {
+            SlideUpdateHz = Mathf.Clamp(hz, MinSlideUpdateHz, MaxSlideUpdateHz);
+            PlayerPrefs.SetFloat(SlideUpdateKey, SlideUpdateHz);
+            PlayerPrefs.Save();
+        }
+        private float lastEditTime = -100f;
+        // Sliding sand right now (for the performance readout).
+        public bool Slumping { get; private set; }
         // Largest step between neighbouring pixels (normalised height) that sand holds. Set by SandPhysics from
         // its angle of repose; 0 = no slumping.
         [System.NonSerialized] public float SlumpMaxStep01 = 0;
+        // Set by SandPhysics too: how much steeper than the limit undisturbed sand holds (share of the step), and
+        // how much the limit varies from spot to spot (GPU only).
+        [System.NonSerialized] public float SlumpInertia = 0;
+        [System.NonSerialized] public float SlumpVariability = 0;
         private GpuSandField gpu;
         private float slumpUntil;
         public float FarDepth = 1400;
@@ -109,6 +134,7 @@ namespace ARSandbox
             bool mock = Mode == SourceMode.MockDepthFile && MockDepthData != null;
             FRAME_WIDTH = mock ? KINECT_WIDTH : Mathf.Max(16, FrameWidth);
             FRAME_HEIGHT = mock ? KINECT_HEIGHT : Mathf.Max(16, FrameHeight);
+            SlideUpdateHz = Mathf.Clamp(PlayerPrefs.GetFloat(SlideUpdateKey, SlideUpdateHz), MinSlideUpdateHz, MaxSlideUpdateHz);
             depthData = new ushort[FRAME_WIDTH * FRAME_HEIGHT];
             heights = new float[FRAME_WIDTH * FRAME_HEIGHT];
         }
@@ -144,7 +170,7 @@ namespace ARSandbox
                     gpu = new GpuSandField(cs, FRAME_WIDTH, FRAME_HEIGHT);
                     gpu.ReplaceAll();
                     slumpUntil = Time.time + SlumpMinSeconds;
-                    gpu.Step(heights, false, 0, 0, SlumpFlowRate, 0, NearDepth, FarDepth);
+                    gpu.Step(heights, false, 0, 0, SlumpRate, 0, NearDepth, FarDepth);
                 }
                 else Debug.LogWarning("DepthSource: SandLook/SandSlump compute shader missing; sand stays on the CPU.");
             }
@@ -155,9 +181,15 @@ namespace ARSandbox
         private void LateUpdate()
         {
             if (gpu == null) return;
-            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0;
-            if (gpu.Step(heights, slump, SlumpPassesPerFrame, SlumpMaxStep01, SlumpFlowRate,
-                         SlumpMaxStep01 * SlumpTolerance, NearDepth, FarDepth))
+            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0
+                         && Time.time - lastEditTime < Mathf.Max(SlumpMinSeconds, SlumpMaxSeconds);
+            Slumping = slump;
+            gpu.Inertia = SlumpInertia;
+            gpu.Variability = SlumpVariability;
+            gpu.MinPublishSeconds = SlideUpdateHz > 0 ? 1f / SlideUpdateHz : 0f;
+            gpu.MinEditPublishSeconds = DigUpdateHz > 0 ? 1f / DigUpdateHz : 0f;
+            if (gpu.Step(heights, slump, SlumpPasses, SlumpMaxStep01, SlumpRate,
+                         SlumpMaxStep01 * SettleTolerance, NearDepth, FarDepth))
                 newData = true;
         }
 
@@ -180,6 +212,7 @@ namespace ARSandbox
             if (d == 0) return;
             heights[i] += d;
             if (gpu != null) gpu.Record(i, d);
+            lastEditTime = Time.time;
         }
 
         private IEnumerator StartStream()
@@ -464,6 +497,7 @@ namespace ARSandbox
                 // sand settles from here.
                 if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll();
                 slumpUntil = Time.time + SlumpMinSeconds;
+                lastEditTime = Time.time;
                 return;
             }
             for (int y = y0; y < y1; y++)

@@ -76,6 +76,12 @@ namespace ARSandbox
         // Height data from DepthSource is noise-free, so it's off by default; turn on for real sensors.
         public bool SmoothInput = false;
         public float NoiseTolerance = 5.0f;
+        // Smoothing of the height data before it becomes the sand mesh: a Gaussian on the full-size data, then a
+        // second one on the half-size data that is drawn (and the coarse mesh). Sigma in pixels of each; 0 = off.
+        // The Kinect-era values (1.53 both) flattened anything finer than ~3 cm: rake grooves kept only a quarter of
+        // their depth. Lighter now; turning the second off entirely left the contour lines noisy.
+        [Range(0, 2)] public float BlurSigma = 1f;
+        [Range(0, 2)] public float DownsampledBlurSigma = 0.7f;
 
         [Range(0, 60)]
         public float LowPassHoldTime = 30.0f;
@@ -290,6 +296,20 @@ namespace ARSandbox
             ProceduralMeshWidth = meshWidth;
 
             material = sandboxMaterial;
+        }
+        // The next coarser mesh (half the points each way), kept up to date while the main mesh is
+        // Downsampled_1x. False otherwise.
+        private bool coarseMeshReady;
+        public bool TryGetCoarseMesh(out ComputeBuffer vertices, out ComputeBuffer uvs, out int meshWidth, out int totalVerts)
+        {
+            vertices = uvs = null;
+            meshWidth = totalVerts = 0;
+            if (!coarseMeshReady || SandboxResolution != SandboxResolution.Downsampled_1x || proceduralVertices_DS2_Buffer == null) return false;
+            vertices = proceduralVertices_DS2_Buffer;
+            uvs = proceduralUV_DS2_Buffer;
+            meshWidth = calibrationDescriptor.DataSize_DS2.x;
+            totalVerts = (calibrationDescriptor.DataSize_DS2.x - 1) * (calibrationDescriptor.DataSize_DS2.y - 1) * 6;
+            return true;
         }
         public int[] GetProcessedDepthsArray()
         {
@@ -524,7 +544,7 @@ namespace ARSandbox
             NormalMaterial.SetFloat("_ColourScaleGamma", ColourScaleGamma);
 
             setInitialLowPassData = true;
-            SandboxResolution = SandboxResolution.Downsampled_1x;
+            SandboxResolution = SimQuality.HalfResolution ? SandboxResolution.Downsampled_2x : SandboxResolution.Downsampled_1x;
             
             InitialiseBuffers();
             
@@ -550,6 +570,16 @@ namespace ARSandbox
 
             SandboxReady = true;
             if (OnSandboxReady != null) OnSandboxReady();
+        }
+        // Settings > General > Half resolution changed (SimQuality): draw the sand from the half-size mesh (or back).
+        public void ApplySimQuality()
+        {
+            if (!SandboxReady) return;
+            if (SandboxResolution != SandboxResolution.Downsampled_1x && SandboxResolution != SandboxResolution.Downsampled_2x) return;
+            SandboxResolution = SimQuality.HalfResolution ? SandboxResolution.Downsampled_2x : SandboxResolution.Downsampled_1x;
+            SandboxDataCamera.UpdateSandboxResolution(SandboxResolution);
+            ProcessSandboxData();
+            if (OnNewProcessedData != null) OnNewProcessedData();
         }
         private void InitialiseBuffers()
         {
@@ -834,14 +864,20 @@ namespace ARSandbox
                                                      calibrationDescriptor.MinDepth, calibrationDescriptor.MaxDepth,
                                                      SmoothInput ? NoiseTolerance : 0f, SmoothInput ? LowPassHoldTime : -1f);
 
-                SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, lowPassDataRT, blurredDataTempRT, processedDepthsRT);
+                if (BlurSigma > 0.01f)
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, lowPassDataRT, blurredDataTempRT, processedDepthsRT, BlurSigma);
+                else
+                    Graphics.CopyTexture(lowPassDataRT, processedDepthsRT);
 
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT, processedDepthsRT_DS);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT_DS, processedDepthsRT_DS2);
                 SandboxCSHelper.Run_DownsampleRT(SandboxProcessingShader, processedDepthsRT_DS2, processedDepthsRT_DS3);
 
-                SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS);
-                SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2);
+                if (DownsampledBlurSigma > 0.01f)
+                {
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS, DownsampledBlurSigma);
+                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2, DownsampledBlurSigma);
+                }
 
                 switch(SandboxResolution)
                 {
@@ -852,6 +888,10 @@ namespace ARSandbox
                     case SandboxResolution.Downsampled_1x:
                         SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, processedDepthsRT_DS, proceduralVertices_DS_Buffer, proceduralUV_DS_Buffer,
                                                             meshStart, MESH_XY_STRIDE_DS1, MESH_Z_SCALE);
+                        // A quarter-size copy for the headset view from further away (SandboxVRCamera's LOD).
+                        SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, processedDepthsRT_DS2, proceduralVertices_DS2_Buffer, proceduralUV_DS2_Buffer,
+                                                            meshStart, MESH_XY_STRIDE_DS2, MESH_Z_SCALE);
+                        coarseMeshReady = true;
                         break;
                     case SandboxResolution.Downsampled_2x:
                         SandboxCSHelper.Run_GenerateSandboxMesh(SandboxProcessingShader, processedDepthsRT_DS2, proceduralVertices_DS2_Buffer, proceduralUV_DS2_Buffer,

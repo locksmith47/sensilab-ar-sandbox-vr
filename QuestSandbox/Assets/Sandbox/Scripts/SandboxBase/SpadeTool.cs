@@ -43,6 +43,13 @@ namespace ARSandbox
 
         private readonly SandLoad load = new SandLoad();
 
+        // Lachlan: a plain capsule for the sand contacts (steadier than box corners on the blade and handle).
+        public bool CapsuleContacts = true;
+        protected override Vector3[] BuildContactPoints()
+        {
+            return CapsuleContacts ? CapsuleContactPoints() : base.BuildContactPoints();
+        }
+
         protected override void OnLetGo()
         {
             // Anything on the blade falls (or flies, mid-swing).

@@ -67,7 +67,8 @@ namespace ARSandbox.FireSimulation
 
             SimulationPaused = false;
             float sandboxAspect = (float)sandboxDescriptor.DataSize.x / (float)sandboxDescriptor.DataSize.y;
-            fireSimSize = new Point(Mathf.FloorToInt(sandboxAspect * 1080.0f), 1080);
+            int simHeight = SimQuality.Scale(1080);   // halved by Settings > General > Half resolution
+            fireSimSize = new Point(Mathf.FloorToInt(sandboxAspect * simHeight), simHeight);
 
             DisposeRenderTextures();
             CreateRenderTextures();

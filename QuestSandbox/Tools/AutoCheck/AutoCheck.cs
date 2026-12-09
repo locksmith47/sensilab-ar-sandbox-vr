@@ -164,13 +164,22 @@ namespace ARSandbox.AutoCheck
                     // A few frames on, so the edit has reached the GPU and the rendered mesh.
                     capturedEdit = true;
                     RecordSlopes("just after edits (" + EditedDelay + " frames)");
+                    if (rakeDone) result.notes.Add("Rake profile " + EditedDelay + " frames later: " + RakeProfile());
                     CaptureAll("2_edited");
                 }
                 else if (edited && !captured1 && playFrame >= editFrame + config.settle)
                 {
                     captured1 = true;
                     RecordSlopes("settled (" + config.settle + " frames later)");
+                    if (rakeDone) result.notes.Add("Rake profile settled: " + RakeProfile());
                     CaptureAll("3_settled");
+                    rakeShotFrame = rakeDone && StartRakeShot() ? playFrame + EditedDelay : -1;
+                    if (rakeShotFrame < 0) Done();
+                }
+                else if (captured1 && rakeShotFrame > 0 && playFrame >= rakeShotFrame)
+                {
+                    rakeShotFrame = -1;
+                    CaptureRake();
                     Done();
                 }
                 // Hard stop, in case something never becomes ready.
@@ -247,6 +256,93 @@ namespace ARSandbox.AutoCheck
             ds.ApplyBrush(moundUv, EditRadius * 0.4f, 0.4f);
             for (int i = 0; i < 3; i++) ds.ApplyBrush(pitUv, EditRadius, -0.35f);
             result.notes.Add(string.Format("Edits: mound at uv {0}, pit at uv {1}, radius {2} (uv of width)", moundUv, pitUv, EditRadius));
+            RakeStrokes();
+        }
+
+        // On branches with the rake (found by name, so this still compiles without it): two strokes near the
+        // front of the pit, 1 cm deep, so the screenshots show its grooves.
+        static void RakeStrokes()
+        {
+            Type type = Type.GetType("ARSandbox.RakeTool, Assembly-CSharp");
+            var vr = SceneVRCamera();
+            if (type == null || vr == null || vr.Placement == null) return;
+            var rake = UnityEngine.Object.FindFirstObjectByType(type, FindObjectsInactive.Include);
+            var stroke = type.GetMethod("SimulateStroke");
+            if (rake == null || stroke == null) { result.notes.Add("RakeTool type found but no rake in the scene"); return; }
+            Vector2 size = vr.SandpitSizeMetres();
+            Func<float, float, Vector3> at = (u, v) => vr.Placement.TransformPoint(new Vector3((u - 0.5f) * size.x, 0.3f, (v - 0.5f) * size.y));
+            result.notes.Add("Rake profile before: " + RakeProfile());
+            object a = stroke.Invoke(rake, new object[] { at(0.15f, 0.2f), at(0.85f, 0.2f), 60, 0.01f });
+            object b = stroke.Invoke(rake, new object[] { at(0.15f, 0.36f), at(0.85f, 0.38f), 60, 0.01f });
+            result.notes.Add("Rake strokes at v 0.2 and 0.36, 1 cm deep: " + a + " and " + b + " of 61 steps cut sand");
+            result.notes.Add("Rake profile just after: " + RakeProfile());
+            rakeDone = true;
+        }
+        static bool rakeDone;
+        static int rakeShotFrame = -1;
+        static Component rakeTool;
+        static Vector3 rakeShotDir;
+
+        // A stroke that stops part-way, the rake left in the sand there (its script switched off so it doesn't go
+        // back to its resting place), for close-ups of it raking.
+        static bool StartRakeShot()
+        {
+            Type type = Type.GetType("ARSandbox.RakeTool, Assembly-CSharp");
+            var vr = SceneVRCamera();
+            if (type == null || vr == null || vr.Placement == null) return false;
+            rakeTool = UnityEngine.Object.FindFirstObjectByType(type, FindObjectsInactive.Include) as Component;
+            var stroke = type.GetMethod("SimulateStroke");
+            if (rakeTool == null || stroke == null) return false;
+            Vector2 size = vr.SandpitSizeMetres();
+            Func<float, float, Vector3> at = (u, v) => vr.Placement.TransformPoint(new Vector3((u - 0.5f) * size.x, 0.3f, (v - 0.5f) * size.y));
+            Vector3 from = at(0.1f, 0.68f), to = at(0.55f, 0.66f);
+            object n = stroke.Invoke(rakeTool, new object[] { from, to, 45, 0.012f });
+            ((Behaviour)rakeTool).enabled = false;
+            rakeShotDir = Vector3.ProjectOnPlane(to - from, vr.Placement.up).normalized;
+            result.notes.Add("Rake shot stroke at v 0.67, u 0.1 to 0.55, 1.2 cm deep: " + n + " of 46 steps cut sand");
+            return true;
+        }
+
+        static void CaptureRake()
+        {
+            var vr = SceneVRCamera();
+            var look = captureGo != null ? captureGo.GetComponent<SandboxVRCamera>() : null;
+            if (vr == null || rakeTool == null || captureCam == null) return;
+            Vector3 up = vr.Placement.up;
+            // About where the tine tips are (below the crossbar, at the far end of the handle).
+            Vector3 head = rakeTool.transform.TransformPoint(new Vector3(0f, -0.12f, 0.24f));
+            Vector3 side = Vector3.Cross(up, rakeShotDir).normalized;
+            bool sandOnly = look != null && look.SandOnly;
+            captureCam.orthographic = false;
+            captureCam.fieldOfView = 45f;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (look != null) { look.ShowSand = true; look.SandOnly = pass == 0; }
+                string suffix = pass == 0 ? "_sand" : "_map";
+                // Ahead of the rake and to one side, looking back along the grooves it has drawn.
+                Vector3 eye = head + (rakeShotDir * 0.8f + side * 0.45f).normalized * 0.42f + up * 0.2f;
+                Shot("4_rake_ahead" + suffix, eye, head - rakeShotDir * 0.08f, up);
+                // Low from the side, across the grooves.
+                eye = head - side * 0.38f + up * 0.16f - rakeShotDir * 0.05f;
+                Shot("4_rake_side" + suffix, eye, head - rakeShotDir * 0.1f, up);
+                // From behind and above, where someone raking would see it from.
+                eye = head - rakeShotDir * 0.45f + side * 0.1f + up * 0.45f;
+                Shot("4_rake_user" + suffix, eye, head + rakeShotDir * 0.02f, up);
+            }
+            if (look != null) look.SandOnly = sandOnly;
+        }
+
+        // Sand height (mm) across the first stroke at u 0.5, one height-map cell apart, v 0.13 to 0.27.
+        static string RakeProfile()
+        {
+            var ds = UnityEngine.Object.FindFirstObjectByType<DepthSource>();
+            var vr = SceneVRCamera();
+            if (ds == null || vr == null) return "-";
+            int h = ds.GetFrameSize().y;
+            var sb = new StringBuilder();
+            for (int y = Mathf.FloorToInt(0.13f * h); y <= Mathf.CeilToInt(0.27f * h); y++)
+                sb.Append(Mathf.RoundToInt(vr.HeightToMetres(ds.GetHeight(new Vector2(0.5f, (y + 0.5f) / h))) * 1000f)).Append(' ');
+            return sb.ToString().TrimEnd();
         }
 
         static void RecordSlopes(string when)

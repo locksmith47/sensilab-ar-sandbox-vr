@@ -14,7 +14,9 @@ namespace ARSandbox
     // SDK grab, set up by VRSetup) or by closing your hand round its grip. It then stays in that hand until you
     // open your hand flat (so a loosened pinch doesn't drop it), following the hand: either in a fixed pose
     // (PlaceInHand, overridden by the trowel) or as it was when picked up. Until it is first picked up, and
-    // whenever it is let go near there, it stands at its resting place beside the tray and moves with it.
+    // whenever it is let go gently near there, it stands at its resting place beside the tray and moves with it.
+    // Let go anywhere else (or thrown), it is a physics object: it flies with the hand's speed and spin, lands and
+    // tumbles on the sand and the tray's rim, and goes back to its resting place if it falls off the tray.
     [DefaultExecutionOrder(500)]   // after the grab has moved it, so the hold wins
     public abstract class HeldTool : MonoBehaviour
     {
@@ -42,7 +44,35 @@ namespace ARSandbox
         // How far a held grip sits off the palm, inside the closed fist.
         public float FistDepthMetres = 0.025f;
 
+        [Header("Physics when let go")]
+        public bool PhysicsWhenFree = true;
+        public float MassKg = 0.4f;
+        // Multiplies the hand's speed when thrown.
+        public float ThrowScale = 1f;
+        // Let go slower than this near the resting place and it goes back there instead of falling.
+        public float RedockBelowSpeed = 0.6f;
+        // Back to the resting place once it falls this far below the tray's bottom, or gets this far from the tray.
+        public float RespawnBelowMetres = 0.4f;
+        public float RespawnBeyondMetres = 3f;
+        [Range(0, 1)] public float Bounce = 0.15f;
+        [Range(0, 2)] public float Friction = 0.7f;
+        // Penetration allowed before it is pushed back out.
+        public float ContactSlopMetres = 0.002f;
+        // Sinking deeper than the slop is undone by a push-out speed (this share of the depth per step, at most
+        // MaxPushOutSpeed), not by moving it: moving the body each step broke its interpolation and it jittered.
+        [Range(0, 1)] public float PushOutRate = 0.2f;
+        public float MaxPushOutSpeed = 0.4f;
+        // On the sand (two or more points touching): extra spin and slide damping (per second), and it stops
+        // dead once slower than these for 0.4 s.
+        public float RestingSpinDamping = 6f;
+        public float RestingSlideDamping = 2f;
+        public float RestBelowSpeed = 0.25f;
+        public float RestBelowSpin = 6f;
+
         public bool IsHeld { get; private set; }
+        // Flying or lying where it landed (not held, not at its resting place).
+        public bool IsFree { get; private set; }
+        public int Respawns { get; private set; }
         // Which hand holds it (valid while IsHeld).
         public bool HeldByLeft { get; private set; }
 
@@ -61,12 +91,34 @@ namespace ARSandbox
         private Vector3 heldOffset;
         private Quaternion heldRotation = Quaternion.identity;
 
+        private Rigidbody body;
+        private Vector3[] contactPoints;   // local space, round the tool's shape
+        private RoundedTrayMesh trayShell;
+        // Recent held poses, for the throw.
+        private const int PoseHistory = 8;
+        private readonly Vector3[] pastPositions = new Vector3[PoseHistory];
+        private readonly Quaternion[] pastRotations = new Quaternion[PoseHistory];
+        private readonly float[] pastTimes = new float[PoseHistory];
+        private int poseCount, poseNext;
+
         protected virtual void Start()
         {
             foreach (MonoBehaviour behaviour in GetComponentsInChildren<MonoBehaviour>(true))
                 if (behaviour is IInteractableView view) views.Add(view);
             if (GripColliders == null || GripColliders.Length == 0) GripColliders = GetComponentsInChildren<Collider>(true);
             if (Hands == null) Hands = FindFirstObjectByType<HandSculpt>(FindObjectsInactive.Include);
+            body = GetComponent<Rigidbody>();
+            if (body == null) body = gameObject.AddComponent<Rigidbody>();
+            body.mass = MassKg;
+            body.linearDamping = 0.05f;
+            body.angularDamping = 0.4f;
+            body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            // Contacts with the sand and the tray are worked out here (the sand isn't a collider in the room),
+            // so it ignores other colliders (the tray's grab boxes, the panel, hands).
+            body.detectCollisions = false;
+            SetKinematic(true);
+            contactPoints = BuildContactPoints();
+            trayShell = FindFirstObjectByType<RoundedTrayMesh>(FindObjectsInactive.Include);
         }
 
         public bool IsNearGrip(Vector3 point, float distance)
@@ -82,22 +134,41 @@ namespace ARSandbox
             if (IsHeld)
             {
                 docked = false;
-                if (justPicked) RememberPoseInHand();
+                IsFree = false;
+                IsResting = false;
+                SetKinematic(true);
+                if (justPicked)
+                {
+                    RememberPoseInHand();
+                    poseCount = 0;
+                }
                 PlaceInHand();
+                RecordPose();
             }
             if (wasHeld && !IsHeld)
             {
                 OnLetGo();
+                Vector3 velocity, spin;
+                ReleaseVelocity(out velocity, out spin);
+                bool redock = !PhysicsWhenFree;
                 if (tray != null)
                 {
                     float fromHome = Vector3.Distance(transform.position, tray.TransformPoint(DockPosition));
-                    if (fromHome < RedockDistanceMetres || fromHome > 4f) docked = true;
+                    if (fromHome < RedockDistanceMetres && velocity.magnitude < RedockBelowSpeed) redock = true;
+                    if (fromHome > 4f) redock = true;
                 }
+                if (redock || tray == null) docked = true;
+                else SetFree(velocity * ThrowScale, spin);
             }
             wasHeld = IsHeld;
 
+            if (IsFree && tray != null && OutOfReach(tray)) Respawn();
+
             if (docked && tray != null)
+            {
+                SetKinematic(true);
                 transform.SetPositionAndRotation(tray.TransformPoint(DockPosition), tray.rotation * Quaternion.Euler(DockEuler));
+            }
 
             ToolUpdate();
         }
@@ -223,6 +294,350 @@ namespace ARSandbox
             float left = Hands.TryGetHandFrame(true, out pinch, out fist, out normal, out thumbSide) ? GripDistanceSqr(pinch) : float.MaxValue;
             float right = Hands.TryGetHandFrame(false, out pinch, out fist, out normal, out thumbSide) ? GripDistanceSqr(pinch) : float.MaxValue;
             return left < right;
+        }
+
+        // ------ Physics when free ------
+        private void SetKinematic(bool kinematic)
+        {
+            if (body == null || body.isKinematic == kinematic) return;
+            if (!kinematic)
+            {
+                body.isKinematic = false;
+                body.interpolation = RigidbodyInterpolation.Interpolate;
+            }
+            else
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+                // Moved by setting its transform while kinematic; interpolation would fight that.
+                body.interpolation = RigidbodyInterpolation.None;
+            }
+            body.useGravity = !kinematic;
+        }
+
+        private void SetFree(Vector3 velocity, Vector3 spin)
+        {
+            if (body == null) { docked = true; return; }
+            IsFree = true;
+            IsResting = false;
+            stillFor = 0;
+            docked = false;
+            body.position = transform.position;
+            body.rotation = transform.rotation;
+            SetKinematic(false);
+            body.linearVelocity = velocity;
+            body.angularVelocity = spin;
+            body.WakeUp();
+        }
+
+        public void Respawn()
+        {
+            IsFree = false;
+            IsResting = false;
+            docked = true;
+            Respawns++;
+            SetKinematic(true);
+        }
+
+        private bool OutOfReach(Transform tray)
+        {
+            Vector3 local = tray.InverseTransformPoint(transform.position);
+            float bottom = trayShell != null ? trayShell.Bottom : 0f;
+            if (local.y < bottom - RespawnBelowMetres) return true;
+            return new Vector2(local.x, local.z).magnitude > RespawnBeyondMetres;
+        }
+
+        private void RecordPose()
+        {
+            pastPositions[poseNext] = transform.position;
+            pastRotations[poseNext] = transform.rotation;
+            pastTimes[poseNext] = Time.time;
+            poseNext = (poseNext + 1) % PoseHistory;
+            poseCount = Mathf.Min(poseCount + 1, PoseHistory);
+        }
+
+        // The hand's speed and spin over the last ~0.08 s it held the tool.
+        private void ReleaseVelocity(out Vector3 velocity, out Vector3 spin)
+        {
+            velocity = spin = Vector3.zero;
+            if (poseCount < 2) return;
+            int newest = (poseNext - 1 + PoseHistory) % PoseHistory;
+            int oldest = newest;
+            for (int k = 1; k < poseCount; k++)
+            {
+                int i = (newest - k + PoseHistory) % PoseHistory;
+                oldest = i;
+                if (pastTimes[newest] - pastTimes[i] >= 0.08f) break;
+            }
+            float dt = pastTimes[newest] - pastTimes[oldest];
+            if (dt <= 1e-4f) return;
+            velocity = (pastPositions[newest] - pastPositions[oldest]) / dt;
+            Quaternion turn = pastRotations[newest] * Quaternion.Inverse(pastRotations[oldest]);
+            float angle;
+            Vector3 axis;
+            turn.ToAngleAxis(out angle, out axis);
+            if (angle > 180f) angle -= 360f;
+            if (!float.IsNaN(axis.x) && Mathf.Abs(angle) > 0.01f) spin = axis.normalized * (angle * Mathf.Deg2Rad / dt);
+            if (spin.magnitude > 30f) spin = spin.normalized * 30f;
+        }
+
+        // Points round the tool's shape (corners and face middles of its rendered bounds), in local space.
+        protected virtual Vector3[] BuildContactPoints()
+        {
+            Bounds bounds = LocalRenderBounds();
+            var points = new List<Vector3>();
+            Vector3 min = bounds.min, max = bounds.max, mid = bounds.center;
+            for (int c = 0; c < 8; c++)
+                points.Add(new Vector3((c & 1) == 0 ? min.x : max.x, (c & 2) == 0 ? min.y : max.y, (c & 4) == 0 ? min.z : max.z));
+            points.Add(new Vector3(min.x, mid.y, mid.z)); points.Add(new Vector3(max.x, mid.y, mid.z));
+            points.Add(new Vector3(mid.x, min.y, mid.z)); points.Add(new Vector3(mid.x, max.y, mid.z));
+            points.Add(new Vector3(mid.x, mid.y, min.z)); points.Add(new Vector3(mid.x, mid.y, max.z));
+            return points.ToArray();
+        }
+
+        // A capsule round the tool's rendered bounds, along their longest side: rings of points along it plus
+        // its two ends. Fewer sharp corners to catch on, so it settles more steadily.
+        protected Vector3[] CapsuleContactPoints(float radiusScale = 1f, int stations = 5, int around = 8)
+        {
+            Bounds bounds = LocalRenderBounds();
+            Vector3 size = bounds.size;
+            int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            Vector3 along = Vector3.zero; along[axis] = 1f;
+            Vector3 u = Vector3.zero; u[(axis + 1) % 3] = 1f;
+            Vector3 v = Vector3.zero; v[(axis + 2) % 3] = 1f;
+            float radius = 0.25f * (size[(axis + 1) % 3] + size[(axis + 2) % 3]) * radiusScale;
+            float half = Mathf.Max(0f, size[axis] * 0.5f - radius);
+            var points = new List<Vector3>();
+            for (int i = 0; i < stations; i++)
+            {
+                Vector3 centre = bounds.center + along * Mathf.Lerp(-half, half, stations > 1 ? i / (float)(stations - 1) : 0.5f);
+                for (int k = 0; k < around; k++)
+                {
+                    float a = k * Mathf.PI * 2f / around;
+                    points.Add(centre + (u * Mathf.Cos(a) + v * Mathf.Sin(a)) * radius);
+                }
+            }
+            points.Add(bounds.center + along * (half + radius));
+            points.Add(bounds.center - along * (half + radius));
+            return points.ToArray();
+        }
+
+        private Bounds LocalRenderBounds()
+        {
+            bool any = false;
+            Bounds bounds = new Bounds();
+            foreach (MeshFilter filter in GetComponentsInChildren<MeshFilter>(true))
+            {
+                var renderer = filter.GetComponent<Renderer>();
+                if (filter.sharedMesh == null || renderer == null || !renderer.enabled || !filter.gameObject.activeInHierarchy) continue;
+                Bounds b = filter.sharedMesh.bounds;
+                for (int c = 0; c < 8; c++)
+                {
+                    Vector3 corner = new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, (c & 4) == 0 ? b.min.z : b.max.z);
+                    Vector3 local = transform.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                    if (!any) { bounds = new Bounds(local, Vector3.zero); any = true; }
+                    else bounds.Encapsulate(local);
+                }
+            }
+            if (!any) bounds = new Bounds(Vector3.zero, Vector3.one * 0.05f);
+            return bounds;
+        }
+
+        // Lying still: frozen (kinematic) until the sand under it goes.
+        public bool IsResting { get; private set; }
+        private float stillFor;
+
+        private void FixedUpdate()
+        {
+            if (!IsFree || body == null || contactPoints == null || Sand == null || !Sand.Ready) return;
+            if (IsResting)
+            {
+                CheckRest();
+                return;
+            }
+            if (body.isKinematic) return;
+            float dt = Time.fixedDeltaTime;
+            int touching = 0;
+            Vector3 gravityStep = Physics.gravity * dt;
+            float deepest = 0;
+            Vector3 deepestNormal = Vector3.zero;
+            // A few rounds of impulses over the touching points (velocities updated as we go), so several
+            // contacts share the load instead of each pushing as if alone.
+            for (int round = 0; round < 3; round++)
+            {
+                foreach (Vector3 lp in contactPoints)
+                {
+                    Vector3 p = body.position + body.rotation * lp;
+                    Vector3 n;
+                    float depth;
+                    if (!Penetration(p, out n, out depth) || depth < -ContactSlopMetres) continue;
+                    if (round == 0)
+                    {
+                        touching++;
+                        if (depth > deepest) { deepest = depth; deepestNormal = n; }
+                    }
+                    Vector3 r = p - body.worldCenterOfMass;
+                    Vector3 v = body.linearVelocity + Vector3.Cross(body.angularVelocity, r);
+                    // Speed into the surface after this step's gravity, which the engine adds next.
+                    float vn = Vector3.Dot(v + gravityStep, n);
+                    float pushOut = depth > ContactSlopMetres
+                        ? Mathf.Min(MaxPushOutSpeed, (depth - ContactSlopMetres) * PushOutRate / dt) : 0f;
+                    if (vn >= pushOut) continue;
+                    float target = Mathf.Max(vn < -0.5f ? -Bounce * vn : 0f, pushOut);
+                    float jn = (target - vn) / EffectiveInverseMass(r, n);
+                    ApplyImpulse(n * jn, r);
+                    // Friction: stop sliding, up to Friction x the push.
+                    v = body.linearVelocity + Vector3.Cross(body.angularVelocity, r);
+                    Vector3 vt = v - n * Vector3.Dot(v, n);
+                    float speed = vt.magnitude;
+                    if (speed < 1e-5f) continue;
+                    Vector3 t = vt / speed;
+                    float jt = Mathf.Min(speed / EffectiveInverseMass(r, t), Friction * jn);
+                    ApplyImpulse(-t * jt, r);
+                }
+            }
+            // No moving it out directly here: a contact point over a slope can read deep for one step, and the jump
+            // showed as a hop. The push-out speed above does it smoothly (a resting tool rises with poured sand in
+            // CheckRest).
+
+            // Lying on the sand: rolling resistance, so it doesn't rock on its corners for ever.
+            if (touching >= 2)
+            {
+                body.angularVelocity *= Mathf.Exp(-RestingSpinDamping * dt);
+                body.linearVelocity *= Mathf.Exp(-RestingSlideDamping * dt);
+            }
+            // Slow on two or more contacts for a moment: let it lie still.
+            if (touching >= 2 && body.linearVelocity.magnitude < RestBelowSpeed && body.angularVelocity.magnitude < RestBelowSpin)
+            {
+                stillFor += dt;
+                if (stillFor > 0.4f)
+                {
+                    IsResting = true;
+                    restDepth = -1f;
+                    SetKinematic(true);
+                }
+            }
+            else stillFor = 0;
+        }
+
+        // While resting: wake if fewer than two points still touch (sand dug away under it); rise with sand
+        // poured under it.
+        private void CheckRest()
+        {
+            int touching = 0;
+            float deepest = 0;
+            Vector3 deepestNormal = Vector3.zero;
+            Vector3 up = Sand.Up;
+            Vector3 com = body.worldCenterOfMass;
+            Vector3 centroid = Vector3.zero;
+            touchingPoints.Clear();
+            foreach (Vector3 lp in contactPoints)
+            {
+                Vector3 n;
+                float depth;
+                Vector3 p = transform.TransformPoint(lp);
+                if (!Penetration(p, out n, out depth) || depth < -0.004f) continue;
+                touching++;
+                Vector3 flat = Vector3.ProjectOnPlane(p - com, up);
+                touchingPoints.Add(flat);
+                centroid += flat;
+                if (depth > deepest) { deepest = depth; deepestNormal = n; }
+            }
+            if (touching < 2 || !Supported(centroid / Mathf.Max(1, touching)))
+            {
+                Wake();
+                return;
+            }
+            // Rise with sand poured under it: only by how much deeper it sits than when it came to rest (lifting it
+            // by its whole depth made it pop up ~1.5 cm the moment it settled).
+            if (restDepth < 0f) restDepth = deepest;
+            if (deepest > restDepth + 0.01f) transform.position += deepestNormal * (deepest - restDepth);
+        }
+        private float restDepth = -1f;
+
+        private readonly List<Vector3> touchingPoints = new List<Vector3>();
+
+        // Whether the touching points (flattened, relative to the centre of mass) hold it up: some touch on the
+        // far side of the centre of mass from where most of them are. Otherwise (say the sand under its middle was
+        // dug away and it's hanging off one end) it should tip over.
+        private bool Supported(Vector3 centroid)
+        {
+            if (centroid.magnitude < 0.01f) return true;
+            Vector3 towards = centroid.normalized;
+            foreach (Vector3 p in touchingPoints)
+                if (Vector3.Dot(p, towards) < -0.005f) return true;
+            return false;
+        }
+
+        private void Wake()
+        {
+            IsResting = false;
+            stillFor = 0;
+            SetKinematic(false);
+            body.WakeUp();
+        }
+
+        private float EffectiveInverseMass(Vector3 r, Vector3 n)
+        {
+            Vector3 rn = Vector3.Cross(r, n);
+            return 1f / body.mass + Vector3.Dot(n, Vector3.Cross(InverseInertia(rn), r));
+        }
+
+        private void ApplyImpulse(Vector3 impulse, Vector3 r)
+        {
+            body.linearVelocity += impulse / body.mass;
+            body.angularVelocity += InverseInertia(Vector3.Cross(r, impulse));
+        }
+
+        private Vector3 InverseInertia(Vector3 torque)
+        {
+            Quaternion q = body.rotation * body.inertiaTensorRotation;
+            Vector3 l = Quaternion.Inverse(q) * torque;
+            Vector3 i = body.inertiaTensor;
+            l = new Vector3(i.x > 1e-8f ? l.x / i.x : 0, i.y > 1e-8f ? l.y / i.y : 0, i.z > 1e-8f ? l.z / i.z : 0);
+            return q * l;
+        }
+
+        // How far `p` is inside the sand or the tray, and the way out. False if it's clear of both.
+        private bool Penetration(Vector3 p, out Vector3 normal, out float depth)
+        {
+            normal = Sand.Up;
+            depth = 0;
+            Vector2 uv;
+            float above, surface;
+            if (Sand.Probe(p, out uv, out above, out surface, 10f))
+            {
+                depth = surface - above;
+                return true;
+            }
+            if (trayShell == null) return false;
+            Transform shell = trayShell.transform;
+            Vector3 l = shell.InverseTransformPoint(p);
+            float inX = trayShell.InnerHalfX, inZ = trayShell.InnerHalfZ, wall = trayShell.Thickness;
+            float ax = Mathf.Abs(l.x), az = Mathf.Abs(l.z);
+            if (ax > inX + wall || az > inZ + wall || l.y < trayShell.Bottom || l.y > trayShell.Top + 0.01f) return false;
+            bool inside = ax < inX && az < inZ;
+            if (inside) return false;   // over the pit but off the sand map: nothing to hit
+            float toTop = trayShell.Top - l.y;
+            if (toTop < 0.03f)
+            {
+                normal = shell.up;
+                depth = toTop;
+                return true;
+            }
+            // In the wall's side: out through the nearest face.
+            float outX = inX + wall - ax, outZ = inZ + wall - az;
+            float inFaceX = ax > inX ? ax - inX : float.MaxValue, inFaceZ = az > inZ ? az - inZ : float.MaxValue;
+            float best = Mathf.Min(Mathf.Min(outX, outZ), Mathf.Min(inFaceX, inFaceZ));
+            Vector3 dir;
+            if (best == outX) dir = new Vector3(Mathf.Sign(l.x), 0, 0);
+            else if (best == outZ) dir = new Vector3(0, 0, Mathf.Sign(l.z));
+            else if (best == inFaceX) dir = new Vector3(-Mathf.Sign(l.x), 0, 0);
+            else dir = new Vector3(0, 0, -Mathf.Sign(l.z));
+            normal = shell.TransformDirection(dir).normalized;
+            depth = best;
+            return true;
         }
 
         private float GripDistanceSqr(Vector3 point)

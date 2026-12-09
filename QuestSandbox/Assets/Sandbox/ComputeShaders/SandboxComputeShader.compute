@@ -157,6 +157,9 @@ void CS_DownsampleRT (uint3 id : SV_DispatchThreadID)
 Texture2D<float> UnblurredDataRT;
 RWTexture2D<float> BlurredDataRT;
 float2 BlurTextureSize;
+// Gaussian weights set by SandboxCSHelper.Run_BlurRT: (centre, +-1, +-2, +-3), and +-4.
+float4 BlurWeights;
+float BlurWeight4;
 
 //0.008488	0.038078	0.111165	0.211357	0.261824	0.211357	0.111165	0.038078	0.008488
 [numthreads(16,16,1)]
@@ -176,15 +179,15 @@ void CS_GaussianBlurHorizontal (uint3 id : SV_DispatchThreadID)
 	int id_x_7 = clamp(id_x + 3, 0, BlurTextureSize.x - 1);
 	int id_x_8 = clamp(id_x + 4, 0, BlurTextureSize.x - 1);
 
-	float texVal0 = UnblurredDataRT[float2(id_x_0, id_y)] * 0.008488;
-	float texVal1 = UnblurredDataRT[float2(id_x_1, id_y)] * 0.038078;
-	float texVal2 = UnblurredDataRT[float2(id_x_2, id_y)] * 0.111165;
-	float texVal3 = UnblurredDataRT[float2(id_x_3, id_y)] * 0.211357;
-	float texVal4 = UnblurredDataRT[float2(id_x,   id_y)] * 0.261824;
-	float texVal5 = UnblurredDataRT[float2(id_x_5, id_y)] * 0.211357;
-	float texVal6 = UnblurredDataRT[float2(id_x_6, id_y)] * 0.111165;
-	float texVal7 = UnblurredDataRT[float2(id_x_7, id_y)] * 0.038078;
-	float texVal8 = UnblurredDataRT[float2(id_x_8, id_y)] * 0.008488;
+	float texVal0 = UnblurredDataRT[float2(id_x_0, id_y)] * BlurWeight4;
+	float texVal1 = UnblurredDataRT[float2(id_x_1, id_y)] * BlurWeights.w;
+	float texVal2 = UnblurredDataRT[float2(id_x_2, id_y)] * BlurWeights.z;
+	float texVal3 = UnblurredDataRT[float2(id_x_3, id_y)] * BlurWeights.y;
+	float texVal4 = UnblurredDataRT[float2(id_x,   id_y)] * BlurWeights.x;
+	float texVal5 = UnblurredDataRT[float2(id_x_5, id_y)] * BlurWeights.y;
+	float texVal6 = UnblurredDataRT[float2(id_x_6, id_y)] * BlurWeights.z;
+	float texVal7 = UnblurredDataRT[float2(id_x_7, id_y)] * BlurWeights.w;
+	float texVal8 = UnblurredDataRT[float2(id_x_8, id_y)] * BlurWeight4;
 
 	float total = texVal0 + texVal1 + texVal2 + texVal3 + texVal4 + texVal5 + texVal6 + texVal7 + texVal8;
 
@@ -207,15 +210,15 @@ void CS_GaussianBlurVertical (uint3 id : SV_DispatchThreadID)
 	int id_y_7 = clamp(id_y + 3, 0, BlurTextureSize.y - 1);
 	int id_y_8 = clamp(id_y + 4, 0, BlurTextureSize.y - 1);
 
-	float texVal0 = UnblurredDataRT[float2(id_x, id_y_0)] * 0.008488;
-	float texVal1 = UnblurredDataRT[float2(id_x, id_y_1)] * 0.038078;
-	float texVal2 = UnblurredDataRT[float2(id_x, id_y_2)] * 0.111165;
-	float texVal3 = UnblurredDataRT[float2(id_x, id_y_3)] * 0.211357;
-	float texVal4 = UnblurredDataRT[float2(id_x, id_y)] * 0.261824;
-	float texVal5 = UnblurredDataRT[float2(id_x, id_y_5)] * 0.211357;
-	float texVal6 = UnblurredDataRT[float2(id_x, id_y_6)] * 0.111165;
-	float texVal7 = UnblurredDataRT[float2(id_x, id_y_7)] * 0.038078;
-	float texVal8 = UnblurredDataRT[float2(id_x, id_y_8)] * 0.008488;
+	float texVal0 = UnblurredDataRT[float2(id_x, id_y_0)] * BlurWeight4;
+	float texVal1 = UnblurredDataRT[float2(id_x, id_y_1)] * BlurWeights.w;
+	float texVal2 = UnblurredDataRT[float2(id_x, id_y_2)] * BlurWeights.z;
+	float texVal3 = UnblurredDataRT[float2(id_x, id_y_3)] * BlurWeights.y;
+	float texVal4 = UnblurredDataRT[float2(id_x, id_y)] * BlurWeights.x;
+	float texVal5 = UnblurredDataRT[float2(id_x, id_y_5)] * BlurWeights.y;
+	float texVal6 = UnblurredDataRT[float2(id_x, id_y_6)] * BlurWeights.z;
+	float texVal7 = UnblurredDataRT[float2(id_x, id_y_7)] * BlurWeights.w;
+	float texVal8 = UnblurredDataRT[float2(id_x, id_y_8)] * BlurWeight4;
 
 	float total = texVal0 + texVal1 + texVal2 + texVal3 + texVal4 + texVal5 + texVal6 + texVal7 + texVal8;
 
