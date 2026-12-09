@@ -19,6 +19,9 @@ namespace ARSandbox
         private Toggle perfToggle;
         private Toggle hzToggle;
         private Toggle halfResToggle;
+        private DepthSource depthSource;
+        private Slider speedSlider;
+        private UI_SliderText speedText;
         private HandSculpt handSculpt;
         private Slider opacitySlider;
         private UI_SliderText opacityText;
@@ -67,6 +70,38 @@ namespace ARSandbox
             row.name = "MapOpacitySlider";
             row.SetActive(true);
             row.transform.SetSiblingIndex(insertAt++);
+            // "Sand speed": slide passes a frame (DepthSource.SlumpPasses). More = sand slides faster, more GPU.
+            depthSource = FindFirstObjectByType<DepthSource>(FindObjectsInactive.Include);
+            GameObject speedRow = null;
+            if (depthSource != null)
+            {
+                speedRow = Instantiate(sliderRow.gameObject, generalPanel, false);
+                speedRow.name = "SandSpeedSlider";
+                speedRow.SetActive(true);
+                speedRow.transform.SetSiblingIndex(insertAt++);
+                speedSlider = speedRow.GetComponentInChildren<Slider>(true);
+                if (speedSlider != null)
+                {
+                    speedSlider.onValueChanged = new Slider.SliderEvent();
+                    speedSlider.minValue = DepthSource.MinSlumpPasses;
+                    speedSlider.maxValue = DepthSource.MaxSlumpPasses;
+                    speedSlider.wholeNumbers = true;
+                    speedText = speedSlider.GetComponent<UI_SliderText>();
+                    if (speedText == null) speedText = speedRow.GetComponentInChildren<UI_SliderText>(true);
+                    if (speedText != null)
+                    {
+                        speedText.TextPrefix = "Sand speed:";
+                        speedText.TextSuffix = " passes";
+                        speedText.ValueScale = 1;
+                        speedText.DecimalsToShow = 0;
+                        speedText.UseValueStrings = false;
+                        speedSlider.onValueChanged.AddListener(speedText.UpdateText);
+                    }
+                    speedSlider.onValueChanged.AddListener(v => depthSource.SetSlumpPasses(Mathf.RoundToInt(v)));
+                }
+                SetText(speedRow, "SliderMinTitle", "Light");
+                SetText(speedRow, "SliderMaxTitle", "Fast");
+            }
             // "Push with whole hand": another copy of the toggle row.
             GameObject handCopy = null;
             if (handSculpt != null)
@@ -119,7 +154,7 @@ namespace ARSandbox
                 halfResToggle.onValueChanged.AddListener(SimQuality.SetHalfResolution);
             }
             SetText(halfCopy, "Description", "Half resolution");
-            built = new[] { title, row, handCopy, perfCopy, hzCopy, halfCopy };
+            built = new[] { title, row, speedRow, handCopy, perfCopy, hzCopy, halfCopy };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -194,6 +229,11 @@ namespace ARSandbox
             if (perfToggle != null) perfToggle.SetIsOnWithoutNotify(VRPerformance.ShowOverlay);
             if (hzToggle != null) hzToggle.SetIsOnWithoutNotify(VRPerformance.HighRefresh);
             if (halfResToggle != null) halfResToggle.SetIsOnWithoutNotify(SimQuality.HalfResolution);
+            if (speedSlider != null && depthSource != null)
+            {
+                speedSlider.SetValueWithoutNotify(depthSource.SlumpPasses);
+                if (speedText != null) speedText.UpdateText(speedSlider.value);
+            }
             if (opacitySlider != null)
             {
                 opacitySlider.SetValueWithoutNotify(Mathf.Round(vrCamera.MapOverlayOpacity * 100f));
