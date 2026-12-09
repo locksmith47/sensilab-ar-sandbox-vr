@@ -481,6 +481,7 @@ namespace ARSandbox
                 if (stillFor > 0.4f)
                 {
                     IsResting = true;
+                    restDepth = -1f;
                     SetKinematic(true);
                 }
             }
@@ -515,8 +516,12 @@ namespace ARSandbox
                 Wake();
                 return;
             }
-            if (deepest > 0.01f) transform.position += deepestNormal * (deepest - ContactSlopMetres);
+            // Rise with sand poured under it: only by how much deeper it sits than when it came to rest (lifting it
+            // by its whole depth made it pop up ~1.5 cm the moment it settled).
+            if (restDepth < 0f) restDepth = deepest;
+            if (deepest > restDepth + 0.01f) transform.position += deepestNormal * (deepest - restDepth);
         }
+        private float restDepth = -1f;
 
         private readonly List<Vector3> touchingPoints = new List<Vector3>();
 
