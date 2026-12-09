@@ -181,8 +181,9 @@ namespace ARSandbox
         private void LateUpdate()
         {
             if (gpu == null) return;
-            bool slump = (Time.time < slumpUntil || !gpu.Settled) && SlumpMaxStep01 > 0
-                         && Time.time - lastEditTime < Mathf.Max(SlumpMinSeconds, SlumpMaxSeconds);
+            // Packed sand (a sandcastle) softens over a minute or so: slumping keeps running while it does.
+            bool slump = (Time.time < slumpUntil || !gpu.Settled || gpu.Packing) && SlumpMaxStep01 > 0
+                         && (Time.time - lastEditTime < Mathf.Max(SlumpMinSeconds, SlumpMaxSeconds) || gpu.Packing);
             Slumping = slump;
             gpu.Inertia = SlumpInertia;
             gpu.Variability = SlumpVariability;
@@ -417,6 +418,45 @@ namespace ARSandbox
             if (d <= inner) return 0;
             float t = (d - inner) / (1 - inner);
             return Mathf.Sin(t * Mathf.PI);
+        }
+
+        // Raise the sand around uv to a shape: target(dx, dy) gives the height (0..1) wanted at an offset from uv
+        // (in uv units along the frame's width, like radius), or a negative number for none. Sand already higher
+        // stays. Only within radius. Returns the volume added.
+        public float RaiseTo(Vector2 uv, float radius, System.Func<float, float, float> target)
+        {
+            int x0, y0, x1, y1;
+            float cx, cy, radiusPx;
+            if (!BrushBounds(uv, radius, 0, out cx, out cy, out radiusPx, out x0, out y0, out x1, out y1)) return 0;
+            float added = 0;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    float dx = (x + 0.5f - cx) / FRAME_WIDTH, dy = (y + 0.5f - cy) / FRAME_WIDTH;
+                    if (dx * dx + dy * dy > radius * radius) continue;
+                    float want = target(dx, dy);
+                    if (want < 0) continue;
+                    int i = y * FRAME_WIDTH + x;
+                    float up = Mathf.Min(1f, want) - heights[i];
+                    if (up <= 0) continue;
+                    Add(i, up);
+                    added += up;
+                }
+            }
+            if (added > 0) DepthFromHeights(x0, y0, x1, y1);
+            return added;
+        }
+
+        // Pack the sand within radius of uv (uv units along the width), like damp sand out of a mould: it holds
+        // steep, up to vertical, for holdSeconds, then softens back to loose sand over rampSeconds and slumps.
+        // Only with the sand on the GPU (the CPU fallback has no packed sand; it slumps straight away).
+        public void Pack(Vector2 uv, float radius, float holdSeconds, float rampSeconds)
+        {
+            if (gpu == null) return;
+            gpu.FirmRampSeconds = Mathf.Max(0.01f, rampSeconds);
+            gpu.Pack(uv.x * FRAME_WIDTH, uv.y * FRAME_HEIGHT, radius * FRAME_WIDTH, Time.time + holdSeconds + rampSeconds);
+            slumpUntil = Time.time + SlumpMinSeconds;
         }
 
         // Let sand slide downhill around uv until no step between neighbouring pixels is more than maxStep01

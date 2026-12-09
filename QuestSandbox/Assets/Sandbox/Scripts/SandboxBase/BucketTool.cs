@@ -11,6 +11,10 @@ namespace ARSandbox
     // A bucket of sand that never runs out. Pick it up like the trowel (see HeldTool); it keeps the pose it had
     // in your hand when you picked it up. Tip it over and sand pours from the low side of the rim, faster the
     // further it's tipped, and lands on the tray like any other poured sand.
+    // Sandcastle mould: turn it upside down close to the sand and the packed sand stays in. Put the rim down on the
+    // sand and lift it straight off, and it leaves a castle the shape of the bucket's inside (battlements round the
+    // top, a tower in the middle) that stands for a while, then slowly slumps. The bucket is empty until it's
+    // turned upright again (it never runs out).
     public class BucketTool : HeldTool
     {
         // The bucket's opening: a transform at the middle of the rim, local +Y pointing out of the bucket.
@@ -24,6 +28,34 @@ namespace ARSandbox
         private float pending;
         private Vector3 lastMouth;
         private bool hasLast;
+
+        [Header("Sandcastle mould")]
+        public bool Mould = true;
+        // Counts as upside down while the opening points down at least this much (opening·up below minus this).
+        [Range(0, 1)] public float MouldFacingDown = 0.7f;
+        // Upside down within this height (rim above the sand) the packed sand stays in instead of pouring.
+        public float HoldNearSandMetres = 0.12f;
+        // The rim is down on the sand within this height; lifting it this far off makes the castle.
+        public float PlantGapMetres = 0.012f;
+        public float LiftGapMetres = 0.025f;
+        // The castle holds its shape this long, then softens over SlumpSeconds and slumps.
+        public float StandSeconds = 8f;
+        public float SlumpSeconds = 45f;
+        [Header("Castle shape (metres)")]
+        public int Battlements = 8;
+        public float BattlementHeight = 0.02f;
+        public float WallThickness = 0.016f;
+        // The courtyard inside the walls sits this far under the top, round a tower this wide.
+        public float CourtyardDepth = 0.035f;
+        public float TowerRadius = 0.022f;
+
+        // Full of packed sand (false after a castle, until it's turned upright).
+        public bool Full { get; private set; } = true;
+        // Upside down with the rim on the sand.
+        public bool Planted { get; private set; }
+        public int CastlesMade { get; private set; }
+        private Vector3 plantedAt;
+        private Renderer[] sandRenderers;
 
         [Header("Handle")]
         // The bail is rebuilt at startup as one smooth tube through a Catmull-Rom curve (VRSetup made it from
@@ -283,8 +315,17 @@ namespace ARSandbox
             {
                 hasLast = false;
                 pending = 0;
+                Planted = false;
                 return;
             }
+            StepMould();
+        }
+
+        // One frame of the held bucket at its current pose: mould, then pour. Public so a scripted check can move
+        // the bucket itself (with this component switched off) and run the same logic.
+        public void StepMould()
+        {
+            if (Mouth == null || Sand == null || !Sand.Ready) return;
             Vector3 up = Sand.Up;
             Vector3 opening = Mouth.up;
             Vector3 velocity = hasLast && Time.deltaTime > 0 ? (Mouth.position - lastMouth) / Time.deltaTime : Vector3.zero;
@@ -292,7 +333,10 @@ namespace ARSandbox
             hasLast = true;
 
             float tilt = Vector3.Dot(opening, up);
-            if (tilt >= PourBelow) return;
+            // Turned upright again: full (it never runs out).
+            if (!Full && tilt >= PourBelow) SetFull(true);
+            if (Mould && Full && MouldStep(tilt)) { pending = 0; return; }
+            if (!Full || tilt >= PourBelow) return;
 
             // The lowest point of the rim, where sand spills over.
             Vector3 downAcross = Vector3.ProjectOnPlane(-up, opening);
@@ -308,6 +352,130 @@ namespace ARSandbox
                 Sand.Launch(spill, velocity + opening * 0.2f + Random.insideUnitSphere * 0.06f, clumpUnits);
                 pending -= clumpUnits;
             }
+        }
+
+        // The mould, for a full bucket. True when the sand stays in this frame (no pouring).
+        private bool MouldStep(float tilt)
+        {
+            Vector2 uv;
+            float above, surface;
+            bool over = Sand.Probe(Mouth.position, out uv, out above, out surface, 0.2f);
+            float scale = TrayScale();
+            float gap = over ? (above - surface) * scale : float.MaxValue;   // rim above the sand, world metres
+            bool upsideDown = tilt < -MouldFacingDown;
+
+            if (Planted)
+            {
+                // Tipped off the sand before lifting: no castle, it just pours from here.
+                if (!over || tilt > -0.5f) { Planted = false; return false; }
+                if (gap > LiftGapMetres)
+                {
+                    Planted = false;
+                    MakeCastle(plantedAt, Mouth.forward);
+                    SetFull(false);
+                    return true;
+                }
+                if (gap <= PlantGapMetres) plantedAt = Mouth.position;
+                return true;
+            }
+            if (upsideDown && over && gap <= PlantGapMetres)
+            {
+                Planted = true;
+                plantedAt = Mouth.position;
+                return true;
+            }
+            // Upside down near the sand (on its way down to it, or lifted off without planting): packed sand stays in.
+            return over && tilt < -0.4f && gap < HoldNearSandMetres;
+        }
+
+        private float TrayScale()
+        {
+            Transform placement = Sand.SandboxVRCamera.Placement;
+            return placement != null ? Mathf.Max(1e-4f, placement.lossyScale.x) : 1f;
+        }
+
+        // Leave a castle the shape of the bucket's inside, its base on the sand under rimCentre (a world point).
+        // `facing` turns the battlements with the bucket. Returns the volume added (DepthSource units).
+        public float MakeCastle(Vector3 rimCentre, Vector3 facing)
+        {
+            if (Sand == null || !Sand.Ready || Mouth == null) return 0;
+            Vector2 uv;
+            float above, surface;
+            if (!Sand.Probe(rimCentre, out uv, out above, out surface, 10f)) return 0;
+            DepthSource ds = Sand.DepthSource;
+            SandboxVRCamera vr = Sand.SandboxVRCamera;
+            float width = vr.SandpitSizeMetres().x;
+            // Bucket sizes in the tray's metres (the tray can be scaled; the bucket isn't).
+            float toTray = transform.lossyScale.y / TrayScale();
+            float h = Mouth.localPosition.y * toTray;
+            float floor = (WallMetres + 0.002f) * toTray;
+            float rimR = (RimRadiusMetres - WallMetres) * toTray;
+            float topR = (RimRadiusMetres * BottomScale - WallMetres) * toTray;
+            float height = h - floor;
+            float wall = WallThickness * toTray, merlon = BattlementHeight * toTray;
+            float courtyard = CourtyardDepth * toTray, tower = TowerRadius * toTray;
+
+            // Base: the average sand height under the middle of the footprint.
+            float baseSum = 0;
+            int baseCount = 0;
+            for (int k = 0; k < 9; k++)
+            {
+                float a = k * Mathf.PI * 2f / 8f, r = k == 8 ? 0 : rimR * 0.6f;
+                Vector2 at = uv + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r / width;
+                baseSum += vr.HeightToMetres(ds.GetHeight(at));
+                baseCount++;
+            }
+            float baseMetres = baseSum / baseCount;
+            float mpu = Sand.MetresPerUnit;
+
+            // Which way the battlements face, as an angle in the tray's plane.
+            Vector3 local = vr.Placement.InverseTransformDirection(facing);
+            float turn = Mathf.Atan2(local.z, local.x);
+            int merlons = Mathf.Max(3, Battlements);
+
+            System.Func<float, float, float> shape = (dxUv, dyUv) =>
+            {
+                float dx = dxUv * width, dy = dyUv * width;   // tray metres
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                if (d > rimR) return -1f;
+                // Tapered sides: narrower towards the top, like the bucket's inside upside down.
+                float z = d <= topR ? height : height * (rimR - d) / Mathf.Max(1e-5f, rimR - topR);
+                if (z >= height - courtyard)
+                {
+                    if (d < tower) z = height;                                  // the tower in the middle
+                    else if (d > topR - wall)                                   // the wall round the top
+                    {
+                        float a = (Mathf.Atan2(dy, dx) - turn) / (Mathf.PI * 2f) * merlons;
+                        bool gapHere = a - Mathf.Floor(a) >= 0.5f;
+                        z = Mathf.Min(z, gapHere ? height - merlon : height);
+                    }
+                    else z = height - courtyard;                                // the courtyard
+                }
+                return (baseMetres + z) / mpu;
+            };
+            float added = ds.RaiseTo(uv, rimR / width, shape);
+            ds.Pack(uv, (rimR + 0.004f * toTray) / width, StandSeconds, SlumpSeconds);
+            CastlesMade++;
+            return added;
+        }
+
+        // Shows or hides the sand inside.
+        private void SetFull(bool full)
+        {
+            Full = full;
+            if (sandRenderers == null)
+            {
+                var list = new System.Collections.Generic.List<Renderer>();
+                foreach (Transform child in transform)
+                    if (child.name == "BucketSand" || child.name == "BucketSandDisc")
+                    {
+                        var r = child.GetComponent<Renderer>();
+                        if (r != null) list.Add(r);
+                    }
+                sandRenderers = list.ToArray();
+            }
+            foreach (Renderer r in sandRenderers)
+                if (r != null) r.enabled = full;
         }
     }
 }

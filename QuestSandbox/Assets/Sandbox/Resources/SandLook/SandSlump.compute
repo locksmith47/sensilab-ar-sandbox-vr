@@ -5,6 +5,9 @@
 // Inertia: undisturbed sand holds until a slope is steeper than the limit by Inertia x the step; sand that is
 // moving (edited, receiving a slide, or already sliding) flows until it is at the limit. Each cell's limit is
 // jittered by up to +-Variability so settled sand isn't perfectly even.
+// Packed sand (a sandcastle out of the bucket mould) holds far steeper, up to vertical, until its FirmUntil time:
+// over the last FirmRamp seconds before that it softens back to loose sand (unevenly, in small clumps), so the
+// castle stands for a while and then slowly slumps.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -14,6 +17,7 @@
 #pragma kernel Apply
 #pragma kernel ToDepth
 #pragma kernel ClearUnsettled
+#pragma kernel Pack
 
 RWTexture2D<float> Heights;   // normalised 0..1
 RWTexture2D<float4> Fluxes;   // sand leaving each cell towards +x, -x, +y, -y
@@ -24,6 +28,7 @@ RWStructuredBuffer<uint> Unsettled;
 RWTexture2D<float> Moving;    // 1 while a cell's sand is sliding (or was just edited), else 0
 RWTexture2D<float> Depths;    // depth (mm) / 65535, like an R16 Kinect frame (RHalf, so it filters on mobile)
 StructuredBuffer<float> Delta;
+RWTexture2D<float> FirmUntil; // time (seconds) a cell's packed sand is loose again; 0 = loose
 
 int Width;
 int Height;
@@ -42,6 +47,12 @@ float Inertia;
 float Variability;
 float NearDepth;
 float FarDepth;
+float Now;        // seconds, the same clock as FirmUntil
+float FirmRamp;   // seconds over which packed sand softens back to loose
+float FirmBoost;  // how many times the loose step packed sand holds at full strength
+float2 PackCentre;   // cells
+float PackRadius;    // cells
+float PackUntil;
 
 [numthreads(8, 8, 1)]
 void AddDelta(uint3 id : SV_DispatchThreadID)
@@ -77,13 +88,38 @@ float CellNoise(int2 p)
 	return frac(sin(dot(float2(p), float2(12.9898, 78.233))) * 43758.5453);
 }
 
+// The largest step cell p's sand holds: the angle of repose, jittered, and far more while it's packed.
+float Limit(int2 p)
+{
+	float limit = MaxStep * (1 + Variability * (CellNoise(p) * 2 - 1));
+	float until = FirmUntil[p];
+	if (until > Now)
+	{
+		// Clumps of about 3x3 cells soften at their own pace, so the castle crumbles rather than melting evenly.
+		float pace = 0.45 + CellNoise(p / 3 + int2(71, 29));
+		float firm = saturate((until - Now) / max(0.01, FirmRamp * pace));
+		limit *= exp2(firm * log2(max(1, FirmBoost)));
+	}
+	return limit;
+}
+
+[numthreads(8, 8, 1)]
+void Pack(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy) + RectMin;
+	if (!InRect(p) || p.x >= Width || p.y >= Height) return;
+	float2 d = float2(p) + 0.5 - PackCentre;
+	if (dot(d, d) > PackRadius * PackRadius) return;
+	FirmUntil[p] = max(FirmUntil[p], PackUntil);
+}
+
 [numthreads(8, 8, 1)]
 void Flux(uint3 id : SV_DispatchThreadID)
 {
 	int2 p = int2(id.xy) + RectMin;
 	if (!InRect(p) || p.x >= Width || p.y >= Height) return;
 	float h = Heights[p];
-	float limit = MaxStep * (1 + Variability * (CellNoise(p) * 2 - 1));
+	float limit = Limit(p);
 	float excess8[8];
 	float most = 0;
 	[unroll] for (int k = 0; k < 8; k++)
@@ -131,7 +167,7 @@ void Flux(uint3 id : SV_DispatchThreadID)
 			int2 q = p + Dirs[n];
 			if (!Inside(q) || InRect(q)) continue;
 			float diag = n < 4 ? 1 : 1.41421356;
-			float qLimit = MaxStep * (1 + Variability * (CellNoise(q) * 2 - 1));
+			float qLimit = Limit(q);
 			float back = Heights[q] - h - qLimit * diag;
 			if (back <= Tolerance) continue;
 			if (Moving[q] < 0.5 && back / diag <= Inertia * qLimit) continue;
