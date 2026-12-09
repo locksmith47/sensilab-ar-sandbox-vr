@@ -385,6 +385,46 @@ namespace ARSandbox
         // Points round the tool's shape (corners and face middles of its rendered bounds), in local space.
         protected virtual Vector3[] BuildContactPoints()
         {
+            Bounds bounds = LocalRenderBounds();
+            var points = new List<Vector3>();
+            Vector3 min = bounds.min, max = bounds.max, mid = bounds.center;
+            for (int c = 0; c < 8; c++)
+                points.Add(new Vector3((c & 1) == 0 ? min.x : max.x, (c & 2) == 0 ? min.y : max.y, (c & 4) == 0 ? min.z : max.z));
+            points.Add(new Vector3(min.x, mid.y, mid.z)); points.Add(new Vector3(max.x, mid.y, mid.z));
+            points.Add(new Vector3(mid.x, min.y, mid.z)); points.Add(new Vector3(mid.x, max.y, mid.z));
+            points.Add(new Vector3(mid.x, mid.y, min.z)); points.Add(new Vector3(mid.x, mid.y, max.z));
+            return points.ToArray();
+        }
+
+        // A capsule round the tool's rendered bounds, along their longest side: rings of points along it plus
+        // its two ends. Fewer sharp corners to catch on, so it settles more steadily.
+        protected Vector3[] CapsuleContactPoints(float radiusScale = 1f, int stations = 5, int around = 8)
+        {
+            Bounds bounds = LocalRenderBounds();
+            Vector3 size = bounds.size;
+            int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            Vector3 along = Vector3.zero; along[axis] = 1f;
+            Vector3 u = Vector3.zero; u[(axis + 1) % 3] = 1f;
+            Vector3 v = Vector3.zero; v[(axis + 2) % 3] = 1f;
+            float radius = 0.25f * (size[(axis + 1) % 3] + size[(axis + 2) % 3]) * radiusScale;
+            float half = Mathf.Max(0f, size[axis] * 0.5f - radius);
+            var points = new List<Vector3>();
+            for (int i = 0; i < stations; i++)
+            {
+                Vector3 centre = bounds.center + along * Mathf.Lerp(-half, half, stations > 1 ? i / (float)(stations - 1) : 0.5f);
+                for (int k = 0; k < around; k++)
+                {
+                    float a = k * Mathf.PI * 2f / around;
+                    points.Add(centre + (u * Mathf.Cos(a) + v * Mathf.Sin(a)) * radius);
+                }
+            }
+            points.Add(bounds.center + along * (half + radius));
+            points.Add(bounds.center - along * (half + radius));
+            return points.ToArray();
+        }
+
+        private Bounds LocalRenderBounds()
+        {
             bool any = false;
             Bounds bounds = new Bounds();
             foreach (MeshFilter filter in GetComponentsInChildren<MeshFilter>(true))
@@ -401,14 +441,7 @@ namespace ARSandbox
                 }
             }
             if (!any) bounds = new Bounds(Vector3.zero, Vector3.one * 0.05f);
-            var points = new List<Vector3>();
-            Vector3 min = bounds.min, max = bounds.max, mid = bounds.center;
-            for (int c = 0; c < 8; c++)
-                points.Add(new Vector3((c & 1) == 0 ? min.x : max.x, (c & 2) == 0 ? min.y : max.y, (c & 4) == 0 ? min.z : max.z));
-            points.Add(new Vector3(min.x, mid.y, mid.z)); points.Add(new Vector3(max.x, mid.y, mid.z));
-            points.Add(new Vector3(mid.x, min.y, mid.z)); points.Add(new Vector3(mid.x, max.y, mid.z));
-            points.Add(new Vector3(mid.x, mid.y, min.z)); points.Add(new Vector3(mid.x, mid.y, max.z));
-            return points.ToArray();
+            return bounds;
         }
 
         // Lying still: frozen (kinematic) until the sand under it goes.
