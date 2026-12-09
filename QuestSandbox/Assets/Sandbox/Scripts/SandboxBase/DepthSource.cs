@@ -82,15 +82,6 @@ namespace ARSandbox
         // is two GPU dispatches with a barrier between, which is costly on Quest (renamed from SlumpPassesPerFrame,
         // 24, so saved scenes pick up the new default).
         public int SlumpPasses = 8;
-        public const int MinSlumpPasses = 2, MaxSlumpPasses = 32;
-        private const string SlumpPassesKey = "Sand/SlumpPasses";
-        // "Sand speed" slider on Settings > General (saved).
-        public void SetSlumpPasses(int passes)
-        {
-            SlumpPasses = Mathf.Clamp(passes, MinSlumpPasses, MaxSlumpPasses);
-            PlayerPrefs.SetInt(SlumpPassesKey, SlumpPasses);
-            PlayerPrefs.Save();
-        }
         // Share of the excess moved to each of the 8 neighbours per pass; the total is capped at half the largest
         // excess, so it's stable well above 1/8 (renamed from SlumpFlowRate, 0.12, which needed 3x the passes).
         [Range(0.02f, 0.5f)] public float SlumpRate = 0.35f;
@@ -100,9 +91,19 @@ namespace ARSandbox
         [Range(0.01f, 0.5f)] public float SettleTolerance = 0.15f;
         public float SlumpMinSeconds = 0.5f;
         public float SlumpMaxSeconds = 6f;
-        // The sandbox (mesh, contours, previews) is updated at most this often while the sand is dug or slides:
-        // each update reprocesses the whole sandbox on the GPU. 0 = every frame.
-        public float SlumpUpdateHz = 30f;
+        // Each sandbox update (mesh, contours, previews) reprocesses the whole sandbox on the GPU.
+        // Renamed from SlumpUpdateHz. Digging updates the sandbox at DigUpdateHz (0 = every frame, so it feels
+        // immediate); sand that only slides afterwards at SlideUpdateHz ("Slide updates" slider, saved).
+        public float DigUpdateHz = 0f;
+        public float SlideUpdateHz = 30f;
+        public const float MinSlideUpdateHz = 5f, MaxSlideUpdateHz = 72f;
+        private const string SlideUpdateKey = "Sand/SlideUpdateHz";
+        public void SetSlideUpdateHz(float hz)
+        {
+            SlideUpdateHz = Mathf.Clamp(hz, MinSlideUpdateHz, MaxSlideUpdateHz);
+            PlayerPrefs.SetFloat(SlideUpdateKey, SlideUpdateHz);
+            PlayerPrefs.Save();
+        }
         private float lastEditTime = -100f;
         // Sliding sand right now (for the performance readout).
         public bool Slumping { get; private set; }
@@ -133,7 +134,7 @@ namespace ARSandbox
             bool mock = Mode == SourceMode.MockDepthFile && MockDepthData != null;
             FRAME_WIDTH = mock ? KINECT_WIDTH : Mathf.Max(16, FrameWidth);
             FRAME_HEIGHT = mock ? KINECT_HEIGHT : Mathf.Max(16, FrameHeight);
-            SlumpPasses = Mathf.Clamp(PlayerPrefs.GetInt(SlumpPassesKey, SlumpPasses), MinSlumpPasses, MaxSlumpPasses);
+            SlideUpdateHz = Mathf.Clamp(PlayerPrefs.GetFloat(SlideUpdateKey, SlideUpdateHz), MinSlideUpdateHz, MaxSlideUpdateHz);
             depthData = new ushort[FRAME_WIDTH * FRAME_HEIGHT];
             heights = new float[FRAME_WIDTH * FRAME_HEIGHT];
         }
@@ -185,7 +186,8 @@ namespace ARSandbox
             Slumping = slump;
             gpu.Inertia = SlumpInertia;
             gpu.Variability = SlumpVariability;
-            gpu.MinPublishSeconds = SlumpUpdateHz > 0 ? 1f / SlumpUpdateHz : 0f;
+            gpu.MinPublishSeconds = SlideUpdateHz > 0 ? 1f / SlideUpdateHz : 0f;
+            gpu.MinEditPublishSeconds = DigUpdateHz > 0 ? 1f / DigUpdateHz : 0f;
             if (gpu.Step(heights, slump, SlumpPasses, SlumpMaxStep01, SlumpRate,
                          SlumpMaxStep01 * SettleTolerance, NearDepth, FarDepth))
                 newData = true;
