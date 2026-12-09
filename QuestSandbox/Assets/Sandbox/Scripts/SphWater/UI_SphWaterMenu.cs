@@ -100,12 +100,12 @@ namespace ARSandbox.SphWater
             rainSlider = SetUpSlider(sliderRow, 0.25f, 3f, false, water.RainAmount, "Rain:", "x", 2, water.SetRainAmount);
             if (rainSlider == null) return false;
             SetText(sliderRow, "SliderMinTitle", "Drizzle");
-            SetText(sliderRow, "SliderMaxTitle", "Downpour");
+            SetText(sliderRow, "SliderMaxTitle", "Heavy");
 
             // Particles (in 1024s).
             maxTitle.name = "ParticlesTitle";
             maxTitle.transform.SetSiblingIndex(index++);
-            foreach (Text t in maxTitle.GetComponentsInChildren<Text>(true)) t.text = "Particles (more water, slower)";
+            foreach (Text t in maxTitle.GetComponentsInChildren<Text>(true)) t.text = "Particles";
             maxRow.name = "ParticlesSlider";
             maxRow.transform.SetSiblingIndex(index++);
             maxSlider = SetUpSlider(maxRow.transform, SphWaterMode.MinParticlesK, SphWaterMode.MaxParticlesK, true,
