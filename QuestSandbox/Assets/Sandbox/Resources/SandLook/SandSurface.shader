@@ -37,12 +37,18 @@ Shader "Hidden/Sandbox/SandSurface"
 	float _SandAmbient;
 	float _SandAlpha;
 	float _OverlayShading;
+	// Wet sand (the garden): a 0..1 wetness map over the pit, darkening the sand. _SandWetAmount is a global left
+	// at 0 (no effect) unless the garden is running; _SandWetMatrix maps world space to the map's uv (in .xz).
+	sampler2D _SandWetTex;
+	float4x4 _SandWetMatrix;
+	float _SandWetAmount;
 
 	struct v2f
 	{
 		float4 vertex : SV_POSITION;
 		float2 uv : TEXCOORD0;
 		float3 normal : TEXCOORD1;
+		float2 wetUV : TEXCOORD2;
 	};
 
 	// Same triangle layout as SandboxShaderHelper.cginc's GetVertexID.
@@ -97,6 +103,7 @@ Shader "Hidden/Sandbox/SandSurface"
 		o.vertex = mul(UNITY_MATRIX_VP, world);
 		o.uv = UVBuffer[vi];
 		o.normal = n + up * 1e-7;   // never zero length
+		o.wetUV = mul(_SandWetMatrix, world).xz;
 		return o;
 	}
 
@@ -121,6 +128,11 @@ Shader "Hidden/Sandbox/SandSurface"
 	fixed4 fragSand(v2f i) : SV_Target
 	{
 		float3 colour = SandAlbedo(i.uv) * SandLighting(i.normal);
+		if (_SandWetAmount > 0)
+		{
+			float wet = tex2D(_SandWetTex, i.wetUV).r * _SandWetAmount;
+			colour *= lerp(1, float3(0.55, 0.5, 0.47), saturate(wet));
+		}
 		return fixed4(colour, _SandAlpha);   // SandOnly is drawn with _SandAlpha = 1
 	}
 

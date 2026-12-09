@@ -55,6 +55,12 @@ namespace ARSandbox
             FireSimulation.gameObject.SetActive(true);
             CurrentMode = FireSimulation.gameObject;
         }
+        // Gardening mode is built at runtime (Gardening.GardeningMode), so it isn't a field set in the scene.
+        public void EnableMode(GameObject mode)
+        {
+            mode.SetActive(true);
+            CurrentMode = mode;
+        }
         public void DisableCurrentMode()
         {
             if (CurrentMode != null) CurrentMode.gameObject.SetActive(false);

@@ -53,7 +53,7 @@ namespace ARSandbox
         public int TouchFrames { get; private set; }
         public int Strikes { get; private set; }
 
-        public enum Mode { None, Water, Fire, Wind }
+        public enum Mode { None, Water, Fire, Wind, Garden }
         public Mode ActiveMode { get; private set; }
 
         private const int LeftTouchID = 100001, RightTouchID = 100002;
@@ -121,6 +121,8 @@ namespace ARSandbox
             if (water != null && water.isActiveAndEnabled) return Mode.Water;
             if (fire != null && fire.isActiveAndEnabled) return Mode.Fire;
             if (wind != null && wind.isActiveAndEnabled) return Mode.Wind;
+            var garden = Gardening.GardeningMode.Instance;
+            if (garden != null && garden.isActiveAndEnabled) return Mode.Garden;
             return Mode.None;
         }
 
@@ -153,7 +155,7 @@ namespace ARSandbox
             if (!h.Active) return;
 
             Mode mode = ActiveMode;
-            SetEmitting(h.Rain, mode == Mode.Water);
+            SetEmitting(h.Rain, mode == Mode.Water || mode == Mode.Garden);
             SetEmitting(h.Dust, mode == Mode.Wind);
             if (mode != Mode.Fire)
             {
@@ -167,6 +169,11 @@ namespace ARSandbox
                 case Mode.Water:
                     Aim(h.Rain, h.Palm, down, height, RainSpeed);
                     Touch(h, Jitter(h.Surface, RainRadiusMetres));
+                    break;
+                case Mode.Garden:
+                    // Rain on the garden: wets the sand under the hand (no simulation to touch).
+                    Aim(h.Rain, h.Palm, down, height, RainSpeed);
+                    Gardening.GardeningMode.Instance.AddWater(Jitter(h.Surface, RainRadiusMetres), RainRadiusMetres * 1.5f, 0.8f * Time.deltaTime);
                     break;
                 case Mode.Wind:
                     Aim(h.Dust, h.Palm, down, height, DustSpeed);

@@ -302,16 +302,9 @@ namespace ARSandbox
             return true;
         }
 
-        // Tools beside the tray (trowel, bucket): a pinch at one is a grab, and a hand holding one doesn't sculpt.
-        private HeldTool[] tools;
-        private HeldTool[] Tools
-        {
-            get
-            {
-                if (tools == null) tools = FindObjectsByType<HeldTool>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                return tools;
-            }
-        }
+        // Tools beside the tray (trowel, bucket) and the garden's flowers: a pinch at one is a grab, and a hand
+        // holding one doesn't sculpt. HeldTool keeps the list of active ones.
+        private static System.Collections.Generic.List<HeldTool> Tools { get { return HeldTool.Active; } }
 
         private bool NearToolGrip(Vector3 point, float distance)
         {
@@ -350,6 +343,30 @@ namespace ARSandbox
         // fingers: from the wrist towards the knuckles (the way the hand points).
         public bool TryGetHandFrame(bool left, out Vector3 pinch, out Vector3 fist, out Vector3 palmNormal, out Vector3 thumbSide, out Vector3 fingers)
         {
+            // Asked for by every tool and flower each frame: worked out once a frame per hand.
+            FrameCache c = left ? leftFrame : rightFrame;
+            if (c.Frame != Time.frameCount)
+            {
+                c.Frame = Time.frameCount;
+                c.Valid = ComputeHandFrame(left, out c.Pinch, out c.Fist, out c.PalmNormal, out c.ThumbSide, out c.Fingers);
+            }
+            pinch = c.Pinch; fist = c.Fist; palmNormal = c.PalmNormal; thumbSide = c.ThumbSide; fingers = c.Fingers;
+            return c.Valid;
+        }
+
+        private class FrameCache
+        {
+            public int Frame = -1;
+            public bool Valid;
+            public Vector3 Pinch, Fist, PalmNormal, ThumbSide, Fingers;
+            public int GripFrame = -1;
+            public bool GripValid, Pinching;
+            public float Openness;
+        }
+        private readonly FrameCache leftFrame = new FrameCache(), rightFrame = new FrameCache();
+
+        private bool ComputeHandFrame(bool left, out Vector3 pinch, out Vector3 fist, out Vector3 palmNormal, out Vector3 thumbSide, out Vector3 fingers)
+        {
             pinch = fist = palmNormal = thumbSide = fingers = Vector3.zero;
             OVRHand hand = left ? LeftHand : RightHand;
             OVRSkeleton skeleton = left ? LeftSkeleton : RightSkeleton;
@@ -383,6 +400,19 @@ namespace ARSandbox
         // How open a tracked hand is: the mean distance (metres) from the four fingertips to the palm centre.
         // About 0.03-0.05 for a fist, 0.09+ for a flat hand. Also whether it's pinching. False if not tracked.
         public bool TryGetGripState(bool left, out float openness, out bool pinching)
+        {
+            FrameCache c = left ? leftFrame : rightFrame;
+            if (c.GripFrame != Time.frameCount)
+            {
+                c.GripFrame = Time.frameCount;
+                c.GripValid = ComputeGripState(left, out c.Openness, out c.Pinching);
+            }
+            openness = c.Openness;
+            pinching = c.Pinching;
+            return c.GripValid;
+        }
+
+        private bool ComputeGripState(bool left, out float openness, out bool pinching)
         {
             openness = 0;
             pinching = false;

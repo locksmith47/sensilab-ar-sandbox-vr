@@ -129,6 +129,13 @@ namespace ARSandbox
             UI_FireSimulationMenu.OpenMenu();
         }
 
+        // A menu built at runtime (gardening mode's options).
+        public void OpenCustomMenu(string title, GameObject menu)
+        {
+            UI_MenuTitle.text = title;
+            OpenMenu(menu);
+        }
+
         public void OpenMainMenu()
         {
             UI_MenuTitle.text = "Main Menu";
