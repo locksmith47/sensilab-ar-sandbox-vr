@@ -29,7 +29,7 @@
 param(
     [ValidateSet('compile', 'capture')] [string] $Mode = 'capture',
     # The QuestSandbox folder to check. Default: the one this script sits in.
-    [string] $ProjectPath = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+    [string] $ProjectPath,
     [string] $OutDir,
     [string] $ShadowPath = (Join-Path $env:LOCALAPPDATA 'SandboxAutoCheck\shadow\QuestSandbox'),
     [string] $UnityPath,
@@ -47,6 +47,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Set here, not as the param default: Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param().
+if (-not $ProjectPath) {
+    $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $ProjectPath = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
+}
 $started = Get-Date
 
 function Find-Unity([string] $project) {
