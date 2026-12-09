@@ -61,7 +61,7 @@ namespace ARSandbox
         // Sinking deeper than the slop is undone by a push-out speed (this share of the depth per step, at most
         // MaxPushOutSpeed), not by moving it: moving the body each step broke its interpolation and it jittered.
         [Range(0, 1)] public float PushOutRate = 0.2f;
-        public float MaxPushOutSpeed = 0.3f;
+        public float MaxPushOutSpeed = 0.4f;
         // On the sand (two or more points touching): extra spin and slide damping (per second), and it stops
         // dead once slower than these for 0.4 s.
         public float RestingSpinDamping = 6f;
@@ -464,8 +464,9 @@ namespace ARSandbox
                     ApplyImpulse(-t * jt, r);
                 }
             }
-            // Only if it's badly buried (sand poured on it), move it out directly.
-            if (deepest > 0.02f) body.position += deepestNormal * (deepest - 0.02f);
+            // No moving it out directly here: a contact point over a slope can read deep for one step, and the jump
+            // showed as a hop. The push-out speed above does it smoothly (a resting tool rises with poured sand in
+            // CheckRest).
 
             // Lying on the sand: rolling resistance, so it doesn't rock on its corners for ever.
             if (touching >= 2)
