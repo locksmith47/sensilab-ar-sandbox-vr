@@ -49,7 +49,8 @@ float NearDepth;
 float FarDepth;
 float Now;        // seconds, the same clock as FirmUntil
 float FirmRamp;   // seconds over which packed sand softens back to loose
-float FirmBoost;  // how many times the loose step packed sand holds at full strength
+float FirmLooseTan; // tan of loose sand's angle of repose
+float FirmMaxTan;   // tan of the steepest angle packed sand holds at full strength
 float2 PackCentre;   // cells
 float PackRadius;    // cells
 float PackUntil;
@@ -96,9 +97,11 @@ float Limit(int2 p)
 	if (until > Now)
 	{
 		// Clumps of about 3x3 cells soften at their own pace, so the castle crumbles rather than melting evenly.
-		float pace = 0.45 + CellNoise(p / 3 + int2(71, 29));
+		float pace = 0.45 + CellNoise(int2(floor(float2(p) / 3.0)) + int2(71, 29));
 		float firm = saturate((until - Now) / max(0.01, FirmRamp * pace));
-		limit *= exp2(firm * log2(max(1, FirmBoost)));
+		// The angle it holds eases down evenly from FirmMax to loose, so walls lean and crumble the whole way.
+		float angle = lerp(atan(FirmLooseTan), atan(FirmMaxTan), firm);
+		limit *= tan(angle) / max(1e-4, FirmLooseTan);
 	}
 	return limit;
 }

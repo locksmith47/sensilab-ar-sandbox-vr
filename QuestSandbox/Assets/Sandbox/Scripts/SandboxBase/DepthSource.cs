@@ -451,10 +451,12 @@ namespace ARSandbox
         // Pack the sand within radius of uv (uv units along the width), like damp sand out of a mould: it holds
         // steep, up to vertical, for holdSeconds, then softens back to loose sand over rampSeconds and slumps.
         // Only with the sand on the GPU (the CPU fallback has no packed sand; it slumps straight away).
-        public void Pack(Vector2 uv, float radius, float holdSeconds, float rampSeconds)
+        // looseDegrees: the angle of repose it softens to.
+        public void Pack(Vector2 uv, float radius, float holdSeconds, float rampSeconds, float looseDegrees = 40f)
         {
             if (gpu == null) return;
             gpu.FirmRampSeconds = Mathf.Max(0.01f, rampSeconds);
+            gpu.FirmLooseDegrees = looseDegrees;
             gpu.Pack(uv.x * FRAME_WIDTH, uv.y * FRAME_HEIGHT, radius * FRAME_WIDTH, Time.time + holdSeconds + rampSeconds);
             slumpUntil = Time.time + SlumpMinSeconds;
         }

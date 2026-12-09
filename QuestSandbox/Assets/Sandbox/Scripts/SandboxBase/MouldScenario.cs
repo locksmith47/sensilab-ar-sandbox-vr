@@ -24,7 +24,7 @@ namespace ARSandbox
         private static int clumpsWhileMoulding, landedBefore;
         private const int Lower = 36, Lift = 30;
         private const int Built = 1 + Lower + 6 + Lift + 4;   // frame the castle is first photographed
-        private static readonly float[] WatchSeconds = { 0f, 6f, 20f, 32f, 44f, 60f };
+        private static readonly float[] WatchSeconds = { 0f, 4f, 12f, 20f, 28f, 36f, 48f, 60f };
 
         public static bool Step(int frame, out string shot, out Vector3 eye, out Vector3 target)
         {

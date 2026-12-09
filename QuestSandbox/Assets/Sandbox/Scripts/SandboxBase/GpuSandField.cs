@@ -73,10 +73,11 @@ namespace ARSandbox
         // Packed sand (Pack): where it is and until when, so slumping keeps running there while it softens.
         private struct Packed { public RectInt Rect; public float Until; }
         private readonly List<Packed> packed = new List<Packed>();
-        // Seconds over which packed sand softens back to loose (the last stretch before its time is up), and how
-        // many times the loose angle-of-repose step it holds until then.
+        // Seconds over which packed sand softens back to loose (the last stretch before its time is up), loose
+        // sand's angle of repose, and the steepest angle packed sand holds before it starts to soften.
         public float FirmRampSeconds = 40f;
-        public float FirmBoost = 150f;
+        public float FirmLooseDegrees = 40f;
+        public float FirmMaxDegrees = 88f;
         // Seconds slumping carries on after packed sand is loose again, for the last of it to settle.
         private const float AfterPackSeconds = 4f;
         // True while packed sand is softening somewhere (slumping has to keep running).
@@ -336,7 +337,8 @@ namespace ARSandbox
                 shader.SetFloat("Variability", Mathf.Clamp(Variability, 0, 0.9f));
                 shader.SetFloat("Now", Time.time);
                 shader.SetFloat("FirmRamp", Mathf.Max(0.01f, FirmRampSeconds));
-                shader.SetFloat("FirmBoost", Mathf.Max(1f, FirmBoost));
+                shader.SetFloat("FirmLooseTan", Mathf.Tan(Mathf.Clamp(FirmLooseDegrees, 5f, 85f) * Mathf.Deg2Rad));
+                shader.SetFloat("FirmMaxTan", Mathf.Tan(Mathf.Clamp(FirmMaxDegrees, FirmLooseDegrees, 89.5f) * Mathf.Deg2Rad));
                 shader.SetTexture(kFlux, "FirmUntil", firmRT);
                 shader.SetTexture(kFlux, "Moving", movingRT);
                 shader.SetTexture(kApply, "Moving", movingRT);

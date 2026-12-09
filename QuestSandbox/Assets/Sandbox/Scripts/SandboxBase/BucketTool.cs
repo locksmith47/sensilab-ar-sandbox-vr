@@ -39,11 +39,11 @@ namespace ARSandbox
         public float PlantGapMetres = 0.012f;
         public float LiftGapMetres = 0.025f;
         // The castle holds its shape this long, then softens over SlumpSeconds and slumps.
-        public float StandSeconds = 8f;
-        public float SlumpSeconds = 45f;
+        public float StandSeconds = 5f;
+        public float SlumpSeconds = 40f;
         [Header("Castle shape (metres)")]
-        public int Battlements = 8;
-        public float BattlementHeight = 0.02f;
+        public int Battlements = 6;
+        public float BattlementHeight = 0.025f;
         public float WallThickness = 0.016f;
         // The courtyard inside the walls sits this far under the top, round a tower this wide.
         public float CourtyardDepth = 0.035f;
@@ -454,7 +454,7 @@ namespace ARSandbox
                 return (baseMetres + z) / mpu;
             };
             float added = ds.RaiseTo(uv, rimR / width, shape);
-            ds.Pack(uv, (rimR + 0.004f * toTray) / width, StandSeconds, SlumpSeconds);
+            ds.Pack(uv, (rimR + 0.004f * toTray) / width, StandSeconds, SlumpSeconds, Sand.ReposeAngleDegrees);
             CastlesMade++;
             return added;
         }
