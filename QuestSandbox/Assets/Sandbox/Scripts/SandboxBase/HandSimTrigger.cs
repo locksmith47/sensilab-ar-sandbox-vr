@@ -3,7 +3,7 @@
 //
 //  Hold an open hand, palm down, over the sand to start the running simulation under it, as well as by touching
 //  the panel's sandbox view:
-//    Water: rain falls from the hand and adds water where it lands.
+//    Water: rain falls from the hand and adds water where it lands (either water simulation).
 //    Fire:  lightning strikes from the hand and starts fires where it hits.
 //    Wind:  orange dust streams down from the hand and is picked up by the wind.
 //  The hand has to be open, palm down, above the sand (not in it) and held there for HoldSeconds, so digging,
@@ -53,7 +53,7 @@ namespace ARSandbox
         public int TouchFrames { get; private set; }
         public int Strikes { get; private set; }
 
-        public enum Mode { None, Water, Fire, Wind, Garden }
+        public enum Mode { None, Water, Fire, Wind, Garden, SphWater }
         public Mode ActiveMode { get; private set; }
 
         private const int LeftTouchID = 100001, RightTouchID = 100002;
@@ -119,6 +119,8 @@ namespace ARSandbox
                 if (wind == null) wind = FindFirstObjectByType<WindSimulation.WindSimulation>(FindObjectsInactive.Include);
             }
             if (water != null && water.isActiveAndEnabled) return Mode.Water;
+            var sph = SphWater.SphWaterMode.Instance;
+            if (sph != null && sph.isActiveAndEnabled) return Mode.SphWater;
             if (fire != null && fire.isActiveAndEnabled) return Mode.Fire;
             if (wind != null && wind.isActiveAndEnabled) return Mode.Wind;
             var garden = Gardening.GardeningMode.Instance;
@@ -155,7 +157,7 @@ namespace ARSandbox
             if (!h.Active) return;
 
             Mode mode = ActiveMode;
-            SetEmitting(h.Rain, mode == Mode.Water || mode == Mode.Garden);
+            SetEmitting(h.Rain, mode == Mode.Water || mode == Mode.Garden || mode == Mode.SphWater);
             SetEmitting(h.Dust, mode == Mode.Wind);
             if (mode != Mode.Fire)
             {
@@ -174,6 +176,11 @@ namespace ARSandbox
                     // Rain on the garden: wets the sand under the hand (no simulation to touch).
                     Aim(h.Rain, h.Palm, down, height, RainSpeed);
                     Gardening.GardeningMode.Instance.AddWater(Jitter(h.Surface, RainRadiusMetres), RainRadiusMetres * 1.5f, 2.5f * Time.deltaTime);
+                    break;
+                case Mode.SphWater:
+                    // Rain into the SPH water: particles start just above the sand under the hand.
+                    Aim(h.Rain, h.Palm, down, height, RainSpeed);
+                    SphWater.SphWaterMode.Instance.AddRainWorld(h.Palm, h.Surface, RainRadiusMetres, Time.deltaTime, h.Left ? 0 : 1);
                     break;
                 case Mode.Wind:
                     Aim(h.Dust, h.Palm, down, height, DustSpeed);
