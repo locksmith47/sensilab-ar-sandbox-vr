@@ -29,11 +29,11 @@ namespace ARSandbox.FireSimulation
         // Plant cells along the sandpit's long side (fewer with Settings > General > Half resolution).
         public int CellsAcross = 72;
         // Height of a full-size tree in metres (shrubs and grass are fractions of it).
-        public float TreeHeight = 0.06f;
-        [Range(0f, 1f)] public float FlameChance = 0.45f;
-        [Range(0f, 1f)] public float SmokeChance = 0.12f;
+        public float TreeHeight = 0.05f;
+        [Range(0f, 1f)] public float FlameChance = 0.75f;
+        [Range(0f, 1f)] public float SmokeChance = 0.25f;
         // How long a cell keeps smoking and glowing after its flames go out.
-        public float SmokeSeconds = 3f;
+        public float SmokeSeconds = 4f;
 
         private const string ResourceFolder = "FireVegetation/";
         private const int Trees = 0, Shrubs = 1, Grass = 2, Flames = 3, Smoke = 4, Kinds = 5;
@@ -336,7 +336,6 @@ namespace ARSandbox.FireSimulation
             private readonly List<Color> colours = new List<Color>();
             private readonly List<Vector2> uvs = new List<Vector2>();
             private readonly List<int> tris = new List<int>();
-            private float top = 1f;
 
             public void Tri(Vector3 a, Vector3 b, Vector3 c, float foliage)
             {

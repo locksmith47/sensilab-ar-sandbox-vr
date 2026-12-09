@@ -89,10 +89,10 @@ void CS_PlaceVegetation(uint3 id : SV_DispatchThreadID)
 	// Kind of plant: forest is mostly trees, grassland mostly grass.
 	float pick = Hash(key + 3u);
 	int kind;   // 0 tree, 1 shrub, 2 grass
-	if (material == 0)      kind = pick < 0.55 ? 0 : (pick < 0.85 ? 1 : 2);
-	else if (material == 1) kind = pick < 0.22 ? 0 : (pick < 0.6 ? 1 : 2);
-	else if (material == 2) kind = pick < 0.04 ? 0 : (pick < 0.35 ? 1 : 2);
-	else                    kind = pick < 0.08 ? 1 : 2;
+	if (material == 0)      kind = pick < 0.3 ? 0 : (pick < 0.65 ? 1 : 2);
+	else if (material == 1) kind = pick < 0.07 ? 0 : (pick < 0.4 ? 1 : 2);
+	else if (material == 2) kind = pick < 0.01 ? 0 : (pick < 0.2 ? 1 : 2);
+	else                    kind = pick < 0.05 ? 1 : 2;
 
 	float seed = Hash(key + 4u);
 	Instance o;
@@ -108,12 +108,15 @@ void CS_PlaceVegetation(uint3 id : SV_DispatchThreadID)
 	else if (kind == 1) Shrubs.Append(o);
 	else Grass.Append(o);
 
-	if (burning && (kind == 0 || Hash(key + 7u) < FlameChance))
+	// Flames while the cell burns, dying down over the first half of its heat after it burns out (cells burn
+	// for well under a second, so this keeps the fire front from being a thin line).
+	float flame = burning ? smoothstep(0.0, 0.6, f.r) * (0.55 + 0.45 * saturate(f.a * 1.5)) : saturate(heat * 2.0 - 1.0) * 0.55;
+	if (flame > 0.03 && (kind == 0 || Hash(key + 7u) < FlameChance))
 	{
 		Instance fl = o;
 		// Flames are taller than what's burning: about 1.3x a tree, 2x a shrub or tuft.
-		fl.Scale = PlantHeight * (kind == 0 ? 1.3 : (kind == 1 ? 0.75 : 0.5)) * size;
-		fl.Fire = smoothstep(0.0, 0.6, f.r) * (0.45 + 0.55 * saturate(f.a * 1.5));
+		fl.Scale = PlantHeight * (kind == 0 ? 1.3 : (kind == 1 ? 0.8 : 0.6)) * size;
+		fl.Fire = flame;
 		Flames.Append(fl);
 	}
 	if (heat > 0.02 && Hash(key + 8u) < SmokeChance)

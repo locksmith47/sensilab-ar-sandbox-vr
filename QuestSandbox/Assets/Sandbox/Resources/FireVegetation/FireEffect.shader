@@ -13,7 +13,7 @@ Shader "Hidden/Sandbox/FireEffect"
 	{
 		_SmokeRise("Smoke rise (m)", Float) = 0.16
 		_SmokeSpeed("Smoke loops per second", Float) = 0.35
-		_SmokeAlpha("Smoke opacity", Float) = 0.45
+		_SmokeAlpha("Smoke opacity", Float) = 0.6
 	}
 	CGINCLUDE
 	#include "UnityCG.cginc"
