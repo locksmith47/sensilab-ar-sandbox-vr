@@ -232,8 +232,8 @@ namespace ARSandbox
             if (tipLocal == null || Sand == null || !Sand.Ready) return 0;
             Vector3 up = Sand.Up;
             Vector3 dir = Vector3.ProjectOnPlane(to - from, up).normalized;
-            // Crossbar across the stroke, tines down, handle trailing back towards where the stroke starts.
-            Quaternion rotation = Quaternion.LookRotation(dir, up);
+            // Crossbar across the stroke, tines down, pulled: the handle points the way it's going.
+            Quaternion rotation = Quaternion.LookRotation(-dir, up);
             Vector3 tipsMid = Vector3.zero;
             foreach (Vector3 t in tipLocal) tipsMid += t;
             tipsMid /= tipLocal.Length;

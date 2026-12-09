@@ -173,6 +173,13 @@ namespace ARSandbox.AutoCheck
                     RecordSlopes("settled (" + config.settle + " frames later)");
                     if (rakeDone) result.notes.Add("Rake profile settled: " + RakeProfile());
                     CaptureAll("3_settled");
+                    rakeShotFrame = rakeDone && StartRakeShot() ? playFrame + EditedDelay : -1;
+                    if (rakeShotFrame < 0) Done();
+                }
+                else if (captured1 && rakeShotFrame > 0 && playFrame >= rakeShotFrame)
+                {
+                    rakeShotFrame = -1;
+                    CaptureRake();
                     Done();
                 }
                 // Hard stop, in case something never becomes ready.
@@ -272,6 +279,58 @@ namespace ARSandbox.AutoCheck
             rakeDone = true;
         }
         static bool rakeDone;
+        static int rakeShotFrame = -1;
+        static Component rakeTool;
+        static Vector3 rakeShotDir;
+
+        // A stroke that stops part-way, the rake left in the sand there (its script switched off so it doesn't go
+        // back to its resting place), for close-ups of it raking.
+        static bool StartRakeShot()
+        {
+            Type type = Type.GetType("ARSandbox.RakeTool, Assembly-CSharp");
+            var vr = SceneVRCamera();
+            if (type == null || vr == null || vr.Placement == null) return false;
+            rakeTool = UnityEngine.Object.FindFirstObjectByType(type, FindObjectsInactive.Include) as Component;
+            var stroke = type.GetMethod("SimulateStroke");
+            if (rakeTool == null || stroke == null) return false;
+            Vector2 size = vr.SandpitSizeMetres();
+            Func<float, float, Vector3> at = (u, v) => vr.Placement.TransformPoint(new Vector3((u - 0.5f) * size.x, 0.3f, (v - 0.5f) * size.y));
+            Vector3 from = at(0.1f, 0.68f), to = at(0.55f, 0.66f);
+            object n = stroke.Invoke(rakeTool, new object[] { from, to, 45, 0.012f });
+            ((Behaviour)rakeTool).enabled = false;
+            rakeShotDir = Vector3.ProjectOnPlane(to - from, vr.Placement.up).normalized;
+            result.notes.Add("Rake shot stroke at v 0.67, u 0.1 to 0.55, 1.2 cm deep: " + n + " of 46 steps cut sand");
+            return true;
+        }
+
+        static void CaptureRake()
+        {
+            var vr = SceneVRCamera();
+            var look = captureGo != null ? captureGo.GetComponent<SandboxVRCamera>() : null;
+            if (vr == null || rakeTool == null || captureCam == null) return;
+            Vector3 up = vr.Placement.up;
+            // About where the tine tips are (below the crossbar, at the far end of the handle).
+            Vector3 head = rakeTool.transform.TransformPoint(new Vector3(0f, -0.12f, 0.24f));
+            Vector3 side = Vector3.Cross(up, rakeShotDir).normalized;
+            bool sandOnly = look != null && look.SandOnly;
+            captureCam.orthographic = false;
+            captureCam.fieldOfView = 45f;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (look != null) { look.ShowSand = true; look.SandOnly = pass == 0; }
+                string suffix = pass == 0 ? "_sand" : "_map";
+                // Ahead of the rake and to one side, looking back along the grooves it has drawn.
+                Vector3 eye = head + (rakeShotDir * 0.8f + side * 0.45f).normalized * 0.42f + up * 0.2f;
+                Shot("4_rake_ahead" + suffix, eye, head - rakeShotDir * 0.08f, up);
+                // Low from the side, across the grooves.
+                eye = head - side * 0.38f + up * 0.16f - rakeShotDir * 0.05f;
+                Shot("4_rake_side" + suffix, eye, head - rakeShotDir * 0.1f, up);
+                // From behind and above, where someone raking would see it from.
+                eye = head - rakeShotDir * 0.45f + side * 0.1f + up * 0.45f;
+                Shot("4_rake_user" + suffix, eye, head + rakeShotDir * 0.02f, up);
+            }
+            if (look != null) look.SandOnly = sandOnly;
+        }
 
         // Sand height (mm) across the first stroke at u 0.5, one height-map cell apart, v 0.13 to 0.27.
         static string RakeProfile()
