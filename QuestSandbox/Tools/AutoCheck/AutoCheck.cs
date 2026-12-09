@@ -47,6 +47,7 @@ namespace ARSandbox.AutoCheck
             public bool edits = true;
             public bool xr;
             public bool garden;
+            public bool setUpVR;
             public int width = 1600, height = 900;
         }
 
@@ -111,6 +112,9 @@ namespace ARSandbox.AutoCheck
                     Finish(3);
                     return;
                 }
+                // The committed VR scene lacks what Sandbox > Set Up VR adds on the PC (sand physics, trowel,
+                // bucket): build it in the shadow copy, as the editor would have it.
+                if (config.setUpVR) SetUpVR();
                 EditorSceneManager.OpenScene(config.scene, OpenSceneMode.Single);
                 if (!config.xr) DisableXRInitOnStart();
 
@@ -198,6 +202,20 @@ namespace ARSandbox.AutoCheck
         }
         static int editFrame;
         static int gardenFrame = -1;
+
+        static void SetUpVR()
+        {
+            Type type = null;
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                type = asm.GetType("ARSandbox.EditorTools.VRSetup") ?? asm.GetType("ARSandbox.VRSetup");
+                if (type != null) break;
+            }
+            var run = type != null ? type.GetMethod("RunBatch") : null;
+            if (run == null) { result.notes.Add("No VRSetup.RunBatch; the scene is used as committed"); return; }
+            run.Invoke(null, null);
+            result.notes.Add("Ran Sandbox > Set Up VR in the shadow copy first");
+        }
 
         // Gardening mode (found by name, so this still compiles on branches without it): its own script decides
         // what happens each frame and when to take screenshots.
@@ -567,7 +585,8 @@ namespace ARSandbox.AutoCheck
                     case "-autocheckSettle": c.settle = int.Parse(next); break;
                     case "-autocheckNoEdits": c.edits = false; break;
                     case "-autocheckXR": c.xr = true; break;
-                    case "-autocheckGarden": c.garden = true; c.edits = false; break;
+                    case "-autocheckGarden": c.garden = true; c.edits = false; c.setUpVR = true; break;
+                    case "-autocheckSetUpVR": c.setUpVR = true; break;
                     case "-autocheckSize":
                         var wh = next.Split('x');
                         c.width = int.Parse(wh[0]); c.height = int.Parse(wh[1]);

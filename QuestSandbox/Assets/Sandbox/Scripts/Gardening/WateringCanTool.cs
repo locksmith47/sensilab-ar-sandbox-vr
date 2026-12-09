@@ -25,8 +25,8 @@ namespace ARSandbox.Gardening
         public float SprayMetresPerSecond = 0.8f;
         public float ParticlesPerSecond = 220f;
         // How much a second of full pouring wets the middle of the patch (1 = soaked), and the patch's radius.
-        public float WetPerSecond = 1.5f;
-        public float WetRadiusMetres = 0.045f;
+        public float WetPerSecond = 5f;
+        public float WetRadiusMetres = 0.05f;
 
         // 0..1 how hard it is pouring now; how many seconds of full pouring so far (for checks).
         public float Flow { get; private set; }

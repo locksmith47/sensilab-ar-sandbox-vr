@@ -39,6 +39,8 @@ param(
     [switch] $NoEdits,
     # Run the gardening-mode script (Gardening.GardenScenario) instead of the sand edits.
     [switch] $Garden,
+    # Run Sandbox > Set Up VR in the shadow copy before playing (always on with -Garden).
+    [switch] $SetUpVR,
     [switch] $XR,
     [string] $Size = '1600x900',
     [int] $TimeoutMinutes = 60
@@ -122,6 +124,7 @@ $unityArgs = @(
 )
 if ($NoEdits) { $unityArgs += '-autocheckNoEdits' }
 if ($Garden) { $unityArgs += '-autocheckGarden' }
+if ($SetUpVR) { $unityArgs += '-autocheckSetUpVR' }
 if ($XR) { $unityArgs += '-autocheckXR' }
 
 $proc = Start-Process -FilePath $unity.Path -ArgumentList $unityArgs -PassThru -WindowStyle Hidden

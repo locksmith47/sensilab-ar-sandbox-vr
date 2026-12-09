@@ -173,7 +173,7 @@ namespace ARSandbox
                 case Mode.Garden:
                     // Rain on the garden: wets the sand under the hand (no simulation to touch).
                     Aim(h.Rain, h.Palm, down, height, RainSpeed);
-                    Gardening.GardeningMode.Instance.AddWater(Jitter(h.Surface, RainRadiusMetres), RainRadiusMetres * 1.5f, 0.8f * Time.deltaTime);
+                    Gardening.GardeningMode.Instance.AddWater(Jitter(h.Surface, RainRadiusMetres), RainRadiusMetres * 1.5f, 2.5f * Time.deltaTime);
                     break;
                 case Mode.Wind:
                     Aim(h.Dust, h.Palm, down, height, DustSpeed);
