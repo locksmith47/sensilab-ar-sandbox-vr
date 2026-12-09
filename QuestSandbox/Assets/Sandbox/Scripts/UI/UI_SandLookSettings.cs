@@ -70,7 +70,8 @@ namespace ARSandbox
             row.name = "MapOpacitySlider";
             row.SetActive(true);
             row.transform.SetSiblingIndex(insertAt++);
-            // "Sand speed": slide passes a frame (DepthSource.SlumpPasses). More = sand slides faster, more GPU.
+            // "Slide updates": how often sliding sand updates the sandbox (DepthSource.SlideUpdateHz). Digging
+            // itself updates every frame.
             depthSource = FindFirstObjectByType<DepthSource>(FindObjectsInactive.Include);
             GameObject speedRow = null;
             if (depthSource != null)
@@ -83,24 +84,24 @@ namespace ARSandbox
                 if (speedSlider != null)
                 {
                     speedSlider.onValueChanged = new Slider.SliderEvent();
-                    speedSlider.minValue = DepthSource.MinSlumpPasses;
-                    speedSlider.maxValue = DepthSource.MaxSlumpPasses;
+                    speedSlider.minValue = DepthSource.MinSlideUpdateHz;
+                    speedSlider.maxValue = DepthSource.MaxSlideUpdateHz;
                     speedSlider.wholeNumbers = true;
                     speedText = speedSlider.GetComponent<UI_SliderText>();
                     if (speedText == null) speedText = speedRow.GetComponentInChildren<UI_SliderText>(true);
                     if (speedText != null)
                     {
-                        speedText.TextPrefix = "Sand speed:";
-                        speedText.TextSuffix = " passes";
+                        speedText.TextPrefix = "Slide updates:";
+                        speedText.TextSuffix = "/s";
                         speedText.ValueScale = 1;
                         speedText.DecimalsToShow = 0;
                         speedText.UseValueStrings = false;
                         speedSlider.onValueChanged.AddListener(speedText.UpdateText);
                     }
-                    speedSlider.onValueChanged.AddListener(v => depthSource.SetSlumpPasses(Mathf.RoundToInt(v)));
+                    speedSlider.onValueChanged.AddListener(v => depthSource.SetSlideUpdateHz(v));
                 }
                 SetText(speedRow, "SliderMinTitle", "Light");
-                SetText(speedRow, "SliderMaxTitle", "Fast");
+                SetText(speedRow, "SliderMaxTitle", "Smooth");
             }
             // "Push with whole hand": another copy of the toggle row.
             GameObject handCopy = null;
@@ -231,7 +232,7 @@ namespace ARSandbox
             if (halfResToggle != null) halfResToggle.SetIsOnWithoutNotify(SimQuality.HalfResolution);
             if (speedSlider != null && depthSource != null)
             {
-                speedSlider.SetValueWithoutNotify(depthSource.SlumpPasses);
+                speedSlider.SetValueWithoutNotify(Mathf.Round(depthSource.SlideUpdateHz));
                 if (speedText != null) speedText.UpdateText(speedSlider.value);
             }
             if (opacitySlider != null)

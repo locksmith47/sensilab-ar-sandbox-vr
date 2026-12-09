@@ -34,8 +34,9 @@ namespace ARSandbox
         // Share of the step undisturbed sand holds beyond the limit, and the per-spot spread of the limit.
         public float Inertia, Variability;
         // When only slumping changed the sand, write the depth frame out at most this often (seconds).
-        public float MinPublishSeconds;
-        private bool depthDirty;
+        public float MinPublishSeconds;       // sliding sand
+        public float MinEditPublishSeconds;   // digging (0 = every frame)
+        private bool depthDirty, editPending;
         private float lastPublish = -100f;
         // The largest excess step (normalised height) the last check found.
         public float LastUnsettled { get; private set; }
@@ -307,12 +308,18 @@ namespace ARSandbox
             // A new terrain goes out at once. Edits and sliding go out at most every MinPublishSeconds (each publish
             // reprocesses the whole sandbox and rebuilds its mesh on the GPU, so not every frame), and whatever is
             // left once both stop. Before, a frame with slumping counted as edited, so it published every frame.
+            // Digging goes out at the dig rate (every frame by default, so it feels immediate); sliding alone at the
+            // slower slide rate.
+            if (edited) editPending = true;
             if (edited || (slump && maxStep01 > 0)) depthDirty = true;
-            bool publish = newTerrain || (depthDirty && Time.unscaledTime - lastPublish >= MinPublishSeconds);
+            float sincePublish = Time.unscaledTime - lastPublish;
+            bool publish = newTerrain || (editPending && sincePublish >= MinEditPublishSeconds)
+                           || (depthDirty && sincePublish >= MinPublishSeconds);
             changed = publish;
             if (publish)
             {
                 depthDirty = false;
+                editPending = false;
                 lastPublish = Time.unscaledTime;
                 shader.SetFloat("NearDepth", nearDepth);
                 shader.SetFloat("FarDepth", farDepth);
