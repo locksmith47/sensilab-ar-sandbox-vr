@@ -78,18 +78,21 @@ namespace ARSandbox
         // Keep the height field on the GPU (GpuSandField): steep sand slumps there, several passes a frame, and
         // the depth frame goes straight to the sandbox. Off (or no compute support): all on the CPU, as before.
         public bool UseGpu = true;
-        // Each pass moves sand one pixel, so a tall spike needs many passes to spread into a wide cone.
-        public int SlumpPassesPerFrame = 24;
-        // Share of the excess moved to each of the 8 neighbours per pass (stable up to 0.125).
-        [Range(0.02f, 0.125f)] public float SlumpFlowRate = 0.12f;
+        // Each pass moves sand one pixel, so a tall spike needs many passes to spread into a wide cone. Each pass
+        // is two GPU dispatches with a barrier between, which is costly on Quest (renamed from SlumpPassesPerFrame,
+        // 24, so saved scenes pick up the new default).
+        public int SlumpPasses = 8;
+        // Share of the excess moved to each of the 8 neighbours per pass; the total is capped at half the largest
+        // excess, so it's stable well above 1/8 (renamed from SlumpFlowRate, 0.12, which needed 3x the passes).
+        [Range(0.02f, 0.5f)] public float SlumpRate = 0.35f;
         // Slumping runs after an edit until the GPU finds no step steeper than the angle of repose by more than
         // this share of it (for at least SlumpMinSeconds, at most SlumpMaxSeconds). Renamed from SlumpTolerance
         // (0.05) so saved scenes pick up the new default: the last few percent took seconds of full-rate updates.
         [Range(0.01f, 0.5f)] public float SettleTolerance = 0.15f;
         public float SlumpMinSeconds = 0.5f;
         public float SlumpMaxSeconds = 6f;
-        // While the sand only slides (no edits), the sandbox (mesh, contours, previews) is updated at most this
-        // often; edits still show straight away. 0 = every frame.
+        // The sandbox (mesh, contours, previews) is updated at most this often while the sand is dug or slides:
+        // each update reprocesses the whole sandbox on the GPU. 0 = every frame.
         public float SlumpUpdateHz = 30f;
         private float lastEditTime = -100f;
         // Sliding sand right now (for the performance readout).
@@ -156,7 +159,7 @@ namespace ARSandbox
                     gpu = new GpuSandField(cs, FRAME_WIDTH, FRAME_HEIGHT);
                     gpu.ReplaceAll();
                     slumpUntil = Time.time + SlumpMinSeconds;
-                    gpu.Step(heights, false, 0, 0, SlumpFlowRate, 0, NearDepth, FarDepth);
+                    gpu.Step(heights, false, 0, 0, SlumpRate, 0, NearDepth, FarDepth);
                 }
                 else Debug.LogWarning("DepthSource: SandLook/SandSlump compute shader missing; sand stays on the CPU.");
             }
@@ -173,7 +176,7 @@ namespace ARSandbox
             gpu.Inertia = SlumpInertia;
             gpu.Variability = SlumpVariability;
             gpu.MinPublishSeconds = SlumpUpdateHz > 0 ? 1f / SlumpUpdateHz : 0f;
-            if (gpu.Step(heights, slump, SlumpPassesPerFrame, SlumpMaxStep01, SlumpFlowRate,
+            if (gpu.Step(heights, slump, SlumpPasses, SlumpMaxStep01, SlumpRate,
                          SlumpMaxStep01 * SettleTolerance, NearDepth, FarDepth))
                 newData = true;
         }

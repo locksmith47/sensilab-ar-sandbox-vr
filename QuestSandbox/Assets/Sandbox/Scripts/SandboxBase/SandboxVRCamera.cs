@@ -50,6 +50,10 @@ namespace ARSandbox
         // The terrain is drawn as lit sand, with the map (contours and colours, or a simulation's view) over it.
         // Off: the map alone, as before the sand look. Set from the "Show sand" switch in Sandbox Settings.
         public bool ShowSand = true;
+        // The sand button by the panel's move bar: plain sand with no map over it (one draw, cheapest), or the map
+        // over the sand at MapOverlayOpacity. A running simulation still shows at half strength over plain sand.
+        public bool SandOnly = false;
+        private const string SandOnlyKey = "SandLook/SandOnly";
         // How opaque the map is over the sand (1 = the map alone, as before).
         [Range(0f, 1f)] public float MapOverlayOpacity = DefaultMapOverlayOpacity;
         // How much the terrain's lighting darkens the map, so its slopes read in 3D (0 = flat, as before).
@@ -95,6 +99,7 @@ namespace ARSandbox
             propertyBlock = new MaterialPropertyBlock();
             sandBlock = new MaterialPropertyBlock();
             ShowSand = PlayerPrefs.GetInt(ShowSandKey, ShowSand ? 1 : 0) == 1;
+            SandOnly = PlayerPrefs.GetInt(SandOnlyKey, SandOnly ? 1 : 0) == 1;
             MapOverlayOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat(OpacityKey, MapOverlayOpacity));
             AddSandLookSettingsTab();
         }
@@ -103,6 +108,14 @@ namespace ARSandbox
         {
             ShowSand = show;
             PlayerPrefs.SetInt(ShowSandKey, show ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        public void SetSandOnly(bool sandOnly)
+        {
+            SandOnly = sandOnly;
+            PlayerPrefs.SetInt(SandOnlyKey, sandOnly ? 1 : 0);
+            if (!ShowSand) SetShowSand(true);   // the button no longer turns the sand off
             PlayerPrefs.Save();
         }
 
@@ -174,7 +187,8 @@ namespace ARSandbox
             bool sand = ShowSand && EnsureSandMaterial() && meshVertices != null;
             // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
             // half visible, since hiding them isn't what the slider is for.
-            float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(MapOverlayOpacity, 0.5f) : MapOverlayOpacity;
+            float chosenOpacity = SandOnly && sand ? 0f : MapOverlayOpacity;
+            float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(chosenOpacity, 0.5f) : chosenOpacity;
             bool drawMap = !sand || mapOpacity > 0f;
 
             if (drawMap)

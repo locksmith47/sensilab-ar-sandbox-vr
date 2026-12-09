@@ -74,7 +74,7 @@ namespace ARSandbox
         private float lastSimulationRender = -100f;
         public float IdleRenderHz = 2f;
         // While the sand keeps changing (digging), at most this often: they are previews and label data.
-        public float ChangingRenderHz = 15f;
+        public float ChangingRenderHz = 8f;
         private readonly List<Camera> throttled = new List<Camera>();
         private int takeOverTries;
         private float nextTakeOver;

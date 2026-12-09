@@ -207,9 +207,11 @@ namespace ARSandbox
             if (deltaBuffer == null) return false;
             int groupsX = (width + 7) / 8, groupsY = (height + 7) / 8;
             bool changed = false;
+            bool newTerrain = false;
 
             if (fullUpload)
             {
+                newTerrain = true;
                 fullUpload = false;
                 deltaBuffer.SetData(heights);
                 shader.SetBuffer(kSetHeights, "Delta", deltaBuffer);
@@ -256,6 +258,8 @@ namespace ARSandbox
             // Nowhere left where sand could be sliding (and no check on its way): settled.
             if (slump && (slumpRect.width <= 0 || slumpRect.height <= 0) && !unsettledPending) Settled = true;
 
+            // Uploaded edits this frame (before the slump below also counts as a change).
+            bool edited = changed;
             if (slump && maxStep01 > 0 && slumpRect.width > 0 && slumpRect.height > 0)
             {
                 lastIterations = iterations;
@@ -300,11 +304,11 @@ namespace ARSandbox
                 changed = true;
             }
 
-            // Edits and new terrains go out at once; slump-only changes at most every MinPublishSeconds, and
-            // whatever is left once slumping stops.
-            bool edited = changed;
-            if (slump && maxStep01 > 0) depthDirty = true;
-            bool publish = edited || (depthDirty && (!slump || Time.unscaledTime - lastPublish >= MinPublishSeconds));
+            // A new terrain goes out at once. Edits and sliding go out at most every MinPublishSeconds (each publish
+            // reprocesses the whole sandbox and rebuilds its mesh on the GPU, so not every frame), and whatever is
+            // left once both stop. Before, a frame with slumping counted as edited, so it published every frame.
+            if (edited || (slump && maxStep01 > 0)) depthDirty = true;
+            bool publish = newTerrain || (depthDirty && Time.unscaledTime - lastPublish >= MinPublishSeconds);
             changed = publish;
             if (publish)
             {
