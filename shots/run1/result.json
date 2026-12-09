@@ -1,0 +1,79 @@
+{
+    "status": "ok",
+    "mode": "capture",
+    "scene": "Assets/Sandbox/Scenes/SandboxVR.unity",
+    "unityVersion": "6000.3.30f1",
+    "graphicsDevice": "Direct3D11 / NVIDIA GeForce RTX 2080 SUPER",
+    "startedUtc": "2026-12-09T09:37:50.6433561Z",
+    "finishedUtc": "2026-12-09T09:38:03.3440606Z",
+    "framesRun": 4568,
+    "shaderErrors": 0,
+    "shaderWarnings": 0,
+    "runtimeErrors": 0,
+    "runtimeWarnings": 2,
+    "screenshots": [
+        "1_start_top.png",
+        "1_start_front.png",
+        "1_start_side.png",
+        "1_start_closeup.png",
+        "1_start_standing.png",
+        "1_planted_closeup.png",
+        "2_lifted_closeup.png",
+        "3_castle_00s_closeup.png",
+        "3_castle_00s_low.png",
+        "3_castle_00s_top.png",
+        "3_castle_00s_map.png",
+        "3_castle_00s_standing.png",
+        "3_castle_06s_closeup.png",
+        "3_castle_06s_low.png",
+        "3_castle_20s_closeup.png",
+        "3_castle_20s_low.png",
+        "3_castle_32s_closeup.png",
+        "3_castle_32s_low.png",
+        "3_castle_44s_closeup.png",
+        "3_castle_44s_low.png",
+        "3_castle_60s_closeup.png",
+        "3_castle_60s_low.png",
+        "3_castle_60s_top.png"
+    ],
+    "slopes": [
+        {
+            "when": "before edits",
+            "maxDeg": 47.17145538330078,
+            "p99Deg": 39.64702224731445,
+            "moundMaxDeg": 46.17158508300781,
+            "moundPeakMetres": 0.07442354410886765,
+            "pitDepthMetres": -0.02047145366668701
+        }
+    ],
+    "log": [
+        {
+            "type": "Warning",
+            "message": "At GameObject <color=#3366ff><b>PlayerController</b></color>, component <b>FirstPersonLocomotor</b>. The ground could not be found below the locomotor for 10 meters. Velocity will be disabled.A) Add a ground collider under the character controller and/or adjust the CharacterController.LayerMask.\nB) Set _velocityDisabled to disable movement and prevent falling without showing this warning.\nC) Set _maxStartGroundDistance to 0 to disable this behaviour.\n",
+            "stack": "",
+            "frame": 0
+        },
+        {
+            "type": "Warning",
+            "message": "Shader warning in 'SandSlump': integer divides may be much slower, try using uints if possible. at kernel Flux at SandSlump.compute(99) (on d3d11)",
+            "stack": "",
+            "frame": 169
+        }
+    ],
+    "notes": [
+        "Shaders checked under Assets/Sandbox: 12 shaders, 6 compute shaders",
+        "Ran Sandbox > Set Up VR in the shadow copy first",
+        "Mould: Castle spot uv (0.50, 0.42), sand 0.075 m above the bed; bucket full True",
+        "Mould: Rim on the sand: planted True, clumps poured on the way down 0",
+        "Mould: Lifted 16 cm: castles made 1, bucket full False, clumps poured while moulding 0",
+        "Mould: 3_castle_00s: peak 0.123 m above the sand, steepest 87 deg, 95% under 83 deg, 1694 cells over 60 deg",
+        "Mould: 3_castle_06s: peak 0.123 m above the sand, steepest 87 deg, 95% under 83 deg, 1694 cells over 60 deg",
+        "Mould: 3_castle_20s: peak 0.123 m above the sand, steepest 87 deg, 95% under 83 deg, 1723 cells over 60 deg",
+        "Mould: 3_castle_32s: peak 0.123 m above the sand, steepest 88 deg, 95% under 83 deg, 2171 cells over 60 deg",
+        "Mould: 3_castle_44s: peak 0.123 m above the sand, steepest 84 deg, 95% under 74 deg, 2915 cells over 60 deg",
+        "Mould: 3_castle_60s: peak 0.094 m above the sand, steepest 51 deg, 95% under 44 deg, 0 cells over 60 deg",
+        "Mould: Before refilling: full False",
+        "Mould: Turned upright: full True",
+        "Mould: Tipped 125 deg, 35 cm above the sand for 40 frames: clumps in flight 27 (were 0)"
+    ]
+}
