@@ -82,6 +82,15 @@ namespace ARSandbox
         // is two GPU dispatches with a barrier between, which is costly on Quest (renamed from SlumpPassesPerFrame,
         // 24, so saved scenes pick up the new default).
         public int SlumpPasses = 8;
+        public const int MinSlumpPasses = 2, MaxSlumpPasses = 32;
+        private const string SlumpPassesKey = "Sand/SlumpPasses";
+        // "Sand speed" slider on Settings > General (saved).
+        public void SetSlumpPasses(int passes)
+        {
+            SlumpPasses = Mathf.Clamp(passes, MinSlumpPasses, MaxSlumpPasses);
+            PlayerPrefs.SetInt(SlumpPassesKey, SlumpPasses);
+            PlayerPrefs.Save();
+        }
         // Share of the excess moved to each of the 8 neighbours per pass; the total is capped at half the largest
         // excess, so it's stable well above 1/8 (renamed from SlumpFlowRate, 0.12, which needed 3x the passes).
         [Range(0.02f, 0.5f)] public float SlumpRate = 0.35f;
@@ -124,6 +133,7 @@ namespace ARSandbox
             bool mock = Mode == SourceMode.MockDepthFile && MockDepthData != null;
             FRAME_WIDTH = mock ? KINECT_WIDTH : Mathf.Max(16, FrameWidth);
             FRAME_HEIGHT = mock ? KINECT_HEIGHT : Mathf.Max(16, FrameHeight);
+            SlumpPasses = Mathf.Clamp(PlayerPrefs.GetInt(SlumpPassesKey, SlumpPasses), MinSlumpPasses, MaxSlumpPasses);
             depthData = new ushort[FRAME_WIDTH * FRAME_HEIGHT];
             heights = new float[FRAME_WIDTH * FRAME_HEIGHT];
         }
