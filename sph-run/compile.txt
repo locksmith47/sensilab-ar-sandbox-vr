@@ -1,0 +1,7 @@
+﻿Script errors: 0
+
+Script warnings (Assets only): 2
+Assets\Sandbox\Scripts\SandboxBase\Sandbox.cs(151,37): warning CS0618: 'Physics.BakeMesh(int, bool, MeshColliderCookingOptions)' is obsolete: 'BakeMesh(int, bool, MeshColliderCookingOptions) is obsolete. Use BakeMesh(EntityId, bool, MeshColliderCookingOptions) instead.'
+Assets\Sandbox\Scripts\SandboxBase\VRPerformance.cs(389,74): warning CS0612: 'OVRPlugin.gpuUtilLevel' is obsolete
+
+Shader lines in unity.log: 0
