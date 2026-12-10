@@ -40,15 +40,24 @@ namespace ARSandbox.SphWater
         public readonly float Spacing;
         public readonly float SmoothingRadius;
         public float SoundSpeed = 2.5f;
+        // Pressure stops growing past this density ratio (deep water at rest is about 1.1).
+        public float MaxCompression = 1.3f;
         public float Viscosity = 0.12f;
         public float Xsph = 0.05f;
         public float Gravity = 9.81f;
         public float Friction = 0.04f;
         public float MaxSpeed = 2.5f;
         public float GroundBias = 0.0015f;
-        // 1/216 s: three substeps a frame at 72 Hz. (A CPU copy of the solver blew up at 1/144 s.)
-        public float SubstepSeconds = 1f / 216f;
-        public int MaxSubsteps = 3;
+        // Substeps: SubstepRate a second (three a frame at 72 Hz) while the water is shallow. Deep water needs
+        // smaller steps (pressure at the bottom grows with depth; a CPU copy of the solver blew up in 15 cm deep
+        // water at 1/216 s but held at 1/300 s), so past DeepFromMetres the rate grows with depth, up to
+        // MaxSubstepRate. A frame runs at most MaxSubsteps (slower frames slow the water down rather than blow it
+        // up).
+        public float SubstepRate = 216f;
+        public float MaxSubstepRate = 432f;
+        public float DeepFromMetres = 0.07f;
+        public int MaxSubsteps = 6;
+        public float SubstepSeconds { get; private set; }
         public float MinShowMetres = 0.0015f;
         public float TimeBlend = 0.45f;
         public bool ShowParticles;
@@ -68,6 +77,11 @@ namespace ARSandbox.SphWater
         public int HeldParticles { get; private set; }
         public float LastStepMs { get; private set; }
         public int LastSubsteps { get; private set; }
+        // The deepest water (a few frames late), and the deepest water expected soon (DepthHint).
+        public float DeepestMetres { get; private set; }
+        private float depthHint, depthHintUntil;
+        // Root mean square particle speed (m/s), from the stats readback.
+        public float RmsSpeed { get; private set; }
         public bool HasTerrain { get { return hasTerrain; } }
         // This frame's water grid (SurfaceWidth x SurfaceHeight, tray-local metres): x surface height, y depth,
         // zw flow (x, z) in metres per second. Node (i, j) is at (-SizeLocal.x / 2 + i * NodeSpacing.x, -SizeLocal.y / 2
@@ -76,7 +90,8 @@ namespace ARSandbox.SphWater
         public Vector2 NodeSpacing { get { return nodeSpacing; } }
         public float Litres { get { return Count * Spacing * Spacing * Spacing * 1000f; } }
 
-        private const int MaxPerCell = 16;
+        // Slots per grid cell (one smoothing radius across: 8 particles at rest; deep, squeezed water can pass 16).
+        private const int MaxPerCell = 24;
         private const int MaxSpawnPerFrame = 4096;
         public const int SpheresPerBody = 32, MaxBodies = 8, MaxCups = 2;
 
@@ -100,7 +115,7 @@ namespace ARSandbox.SphWater
         private readonly Vector4[] sphereData = new Vector4[SpheresPerBody * MaxBodies * 2];
         private readonly Vector4[] cupData = new Vector4[MaxCups * 3];
         private readonly Vector4[] bodyBounds = new Vector4[MaxBodies];
-        private readonly uint[] handInfoZero = new uint[8];
+        private readonly uint[] handInfoZero = new uint[12];
         private Vector4 probeXZ;
         private int bodyCount, cupCount;
         private bool handReadbackPending;
@@ -193,7 +208,7 @@ namespace ARSandbox.SphWater
             cups = new ComputeBuffer(cupData.Length, 16);
             spheres.SetData(sphereData);
             cups.SetData(cupData);
-            handInfo = new ComputeBuffer(8, 4);
+            handInfo = new ComputeBuffer(12, 4);
             handInfo.SetData(handInfoZero);
             cells = new ComputeBuffer(SurfaceWidth * SurfaceHeight, 4, ComputeBufferType.Append);
             args = new ComputeBuffer(4, 4, ComputeBufferType.IndirectArguments);
@@ -261,6 +276,13 @@ namespace ARSandbox.SphWater
 
         public int Pending { get { return pendingPos.Count; } }
 
+        // Water about this deep is on its way (a flood dropping in): take small steps for the next few seconds.
+        public void DepthHint(float metres, float seconds = 3f)
+        {
+            depthHint = Mathf.Max(Time.unscaledTime < depthHintUntil ? depthHint : 0f, metres);
+            depthHintUntil = Time.unscaledTime + seconds;
+        }
+
         // The sand changed: re-read the ground (it is also re-read every second in case a change was missed).
         public void MarkTerrainDirty() { terrainDirty = true; }
 
@@ -327,6 +349,10 @@ namespace ARSandbox.SphWater
             SetConstants();
             SpawnPending();
 
+            float deep = Mathf.Max(DeepestMetres, Time.unscaledTime < depthHintUntil ? depthHint : 0f);
+            float rate = SubstepRate * Mathf.Pow(Mathf.Max(1f, deep / Mathf.Max(0.01f, DeepFromMetres)), 0.75f);
+            SubstepSeconds = 1f / Mathf.Clamp(rate, SubstepRate, MaxSubstepRate);
+            shader.SetFloat("Dt", SubstepSeconds);
             accumulator = Mathf.Min(accumulator + dt, SubstepSeconds * MaxSubsteps);
             int steps = 0;
             while (accumulator >= SubstepSeconds && steps < MaxSubsteps)
@@ -353,6 +379,7 @@ namespace ARSandbox.SphWater
                 shader.Dispatch(kSplat, Groups(Count, 64), 1, 1);
             }
             // Display reads this frame's splat and zeroes the other one, which next frame's Splat fills.
+            shader.SetBuffer(kDisplay, "HandInfo", handInfo);
             shader.SetBuffer(kDisplay, "SplatBuf", splatA);
             shader.SetBuffer(kDisplay, "SplatClear", splatB);
             shader.SetTexture(kDisplay, "TerrainIn", terrain);
@@ -387,7 +414,11 @@ namespace ARSandbox.SphWater
                 nextStats = Time.unscaledTime + 1f;
                 readbackPending = posReadbackPending = true;
                 AsyncGPUReadback.Request(displayA, 0, OnStats);
-                if (Count > 0) AsyncGPUReadback.Request(posA, Count * 16, 0, OnPositions);
+                if (Count > 0)
+                {
+                    AsyncGPUReadback.Request(posA, Count * 16, 0, OnPositions);
+                    AsyncGPUReadback.Request(velA, Count * 16, 0, OnVelocities);
+                }
                 else posReadbackPending = false;
             }
         }
@@ -400,13 +431,13 @@ namespace ARSandbox.SphWater
             shader.SetFloat("CellSize", h);
             shader.SetInt("MaxPerCell", MaxPerCell);
             shader.SetInt("MaxParticles", MaxParticles);
-            shader.SetFloat("Dt", SubstepSeconds);
             shader.SetFloat("H", h);
             shader.SetFloat("H2", h * h);
             shader.SetFloat("Mass", mass);
             shader.SetFloat("Rho0", rho0);
             shader.SetFloat("Stiffness", rho0 * SoundSpeed * SoundSpeed / 7f);
             shader.SetFloat("SoundSpeed", SoundSpeed);
+            shader.SetFloat("MaxCompression", MaxCompression);
             shader.SetFloat("Viscosity", Viscosity);
             shader.SetFloat("Xsph", Xsph);
             shader.SetFloat("Poly6", poly6);
@@ -504,6 +535,7 @@ namespace ARSandbox.SphWater
                     Depth = System.BitConverter.ToSingle(System.BitConverter.GetBytes(data[h * 4 + 3]), 0),
                 };
             }
+            DeepestMetres = System.BitConverter.ToSingle(System.BitConverter.GetBytes(data[8]), 0);
         }
 
         private void OnPositions(AsyncGPUReadbackRequest request)
@@ -515,6 +547,15 @@ namespace ARSandbox.SphWater
             for (int i = 0; i < data.Length; i++)
                 if (data[i].y > HeldAboveMetres) held++;
             HeldParticles = held;
+        }
+
+        private void OnVelocities(AsyncGPUReadbackRequest request)
+        {
+            if (request.hasError) return;
+            NativeArray<Vector4> data = request.GetData<Vector4>();
+            double sum = 0;
+            for (int i = 0; i < data.Length; i++) sum += ((Vector3)data[i]).sqrMagnitude;
+            RmsSpeed = data.Length > 0 ? (float)System.Math.Sqrt(sum / data.Length) : 0;
         }
 
         private void OnStats(AsyncGPUReadbackRequest request)

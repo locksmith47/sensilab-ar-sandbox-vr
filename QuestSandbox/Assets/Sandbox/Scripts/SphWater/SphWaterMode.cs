@@ -47,10 +47,20 @@ namespace ARSandbox.SphWater
         // A hand holds water when its palm faces at least this much up (1 = straight up) and it isn't a fist.
         [Range(-1, 1)] public float CupPalmUp = 0.45f;
         public float CupMinOpenness = 0.045f;
+        // Once cupped, a hand stays cupped until its palm faces up less than this (tipping it pours the water out
+        // of the bowl first) or it closes to under this share of CupMinOpenness, so tracking jitter doesn't drop
+        // the bowl mid-scoop.
+        [Range(-1, 1)] public float CupKeepPalmUp = 0.15f;
+        [Range(0, 1)] public float CupKeepOpenness = 0.6f;
+        // After a hand stops cupping, its joints don't push water for this long, so the water it held pours off
+        // instead of being shoved out by a palm appearing inside it.
+        public float ReleaseGraceSeconds = 0.4f;
         // The bowl: a sphere this big whose bottom is at the palm; it holds water up to RimFraction of its radius
-        // below its centre (so it is 1 - RimFraction radii deep).
-        public float CupRadiusMetres = 0.055f;
-        [Range(0, 1)] public float CupRimFraction = 0.4f;
+        // below its centre (so it is 1 - RimFraction radii deep, and about two radii across).
+        public float CupRadiusMetres = 0.07f;
+        [Range(0, 1)] public float CupRimFraction = 0.3f;
+        // Smooths the hand's tracked velocity that cupped water is dragged along with (0..1, higher follows faster).
+        [Range(0, 1)] public float CupVelocityFollow = 0.35f;
         // The palm joint sits inside the hand; the skin is about this far towards the palm side.
         public float PalmSkinMetres = 0.012f;
         public float JointRadiusMetres = 0.011f;
@@ -92,6 +102,8 @@ namespace ARSandbox.SphWater
         private readonly int[] prevJointCount = new int[2];
         private readonly Vector3[] prevPalm = new Vector3[2];
         private readonly bool[] hadPalm = new bool[2];
+        private readonly Vector3[] cupVel = new Vector3[2];
+        private readonly float[] graceUntil = new float[2];
         private readonly System.Collections.Generic.List<int> bodyCounts = new System.Collections.Generic.List<int>();
         public bool[] Cupped { get; private set; }
         // Per hand: it is working the water, so HandSculpt leaves the sand alone.
@@ -319,10 +331,14 @@ namespace ARSandbox.SphWater
                     tracked = hands.TryGetJoints(left, joints);
                     float openness;
                     bool pinching;
+                    bool was = Cupped[h];
+                    float up = Vector3.Dot(normalW, tray.up);
                     cupped = tracked && !hands.IsCarryingSand(left) && hands.TryGetGripState(left, out openness, out pinching)
-                             && !pinching && openness >= CupMinOpenness && Vector3.Dot(normalW, tray.up) >= CupPalmUp;
+                             && !pinching && openness >= CupMinOpenness * (was ? CupKeepOpenness : 1f)
+                             && up >= (was ? CupKeepPalmUp : CupPalmUp);
                 }
                 else tracked = false;
+                if (Cupped[h] && !cupped) graceUntil[h] = Time.time + ReleaseGraceSeconds;
                 Cupped[h] = cupped;
                 if (!tracked)
                 {
@@ -340,13 +356,19 @@ namespace ARSandbox.SphWater
                 if (left) { probe.x = palm.x; probe.y = palm.z; } else { probe.z = palm.x; probe.w = palm.z; }
                 WaterOwns[h] = DecideWaterOwns(h, palm);
 
+                cupVel[h] = cupped ? Vector3.Lerp(cupVel[h], palmVel, CupVelocityFollow) : palmVel;
                 if (cupped)
                 {
                     float r = CupRadiusMetres;
                     Vector3 centre = palm + normal * (PalmSkinMetres + r);
                     cupList.Add(new Vector4(centre.x, centre.y, centre.z, r));
                     cupList.Add(new Vector4(normal.x, normal.y, normal.z, -CupRimFraction * r));
-                    cupList.Add(new Vector4(palmVel.x, palmVel.y, palmVel.z, h));
+                    cupList.Add(new Vector4(cupVel[h].x, cupVel[h].y, cupVel[h].z, h));
+                    prevJointCount[h] = 0;
+                    continue;
+                }
+                if (Time.time < graceUntil[h])
+                {
                     prevJointCount[h] = 0;
                     continue;
                 }
@@ -585,6 +607,12 @@ namespace ARSandbox.SphWater
                 for (int ix = 0; ix < n; ix += 2)
                     baseY = Mathf.Max(baseY, GroundLocal(centre.x + (ix - n * 0.5f) * s, centre.y + (iz - n * 0.5f) * s));
             baseY += s;
+            // The block drops onto the lowest ground under it: deep water for a while, which needs small steps.
+            float lowY = baseY;
+            for (int iz = 0; iz < n; iz += 2)
+                for (int ix = 0; ix < n; ix += 2)
+                    lowY = Mathf.Min(lowY, GroundLocal(centre.x + (ix - n * 0.5f) * s, centre.y + (iz - n * 0.5f) * s));
+            fluid.DepthHint(baseY - lowY + FloodLayers * s);
             for (int layer = 0; layer < FloodLayers; layer++)
                 for (int iz = 0; iz < n; iz++)
                     for (int ix = 0; ix < n; ix++)

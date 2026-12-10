@@ -70,6 +70,7 @@ float H2;
 float Mass;
 float Rho0;          // rest density (the kernel sum of a particle in a full lattice)
 float Stiffness;     // Tait B = rho0 c^2 / 7
+float MaxCompression;  // density ratio past which pressure stops growing
 float SoundSpeed;
 float Viscosity;     // Monaghan alpha
 float Xsph;          // XSPH velocity smoothing
@@ -92,7 +93,8 @@ uint CupCount;
 float CupShell;      // how far outside the bowl a particle is still caught by it
 float CupFriction;
 // Per hand, 4 uints: water particles in its cup (counted by Splat), then (Probe) the water surface, the ground
-// and the water depth under its palm, as floats.
+// and the water depth under its palm, as floats. Then (Display) the deepest water anywhere, as a float (for
+// choosing the substep: deep water needs smaller steps).
 RWStructuredBuffer<uint> HandInfo;
 float4 ProbeXZ;      // left palm x, z; right palm x, z
 
@@ -220,7 +222,9 @@ void Density(uint3 id : SV_DispatchThreadID)
 		}
 	}
 	float rho = max(sum * Mass * Poly6, 1e-3);
-	float ratio = rho / Rho0;
+	// Capped: water squeezed harder than this (by a hand, or a collapse) pushes back no harder, so it spreads
+	// out over a few steps instead of exploding. (A CPU copy of 15 cm deep water blew up without it.)
+	float ratio = min(rho / Rho0, MaxCompression);
 	float sq = ratio * ratio;
 	float r7 = sq * sq * sq * ratio;
 	float pressure = max(0, Stiffness * (r7 - 1));
@@ -366,7 +370,8 @@ void Splat(uint3 id : SV_DispatchThreadID)
 	float ground = GroundAt(p.xz);
 	int2 near = clamp(int2(round(g)), int2(0, 0), Size - 1);
 	float4 prev = PrevDisplay.Load(int3(near, 0));
-	bool pooled = p.y - ground < PoolContact || (prev.y > MinShow && p.y < prev.x + PoolContact);
+	// (Deep water is a little compressed, so its top particles sit a bit above the splatted surface.)
+	bool pooled = p.y - ground < PoolContact || (prev.y > MinShow && p.y < prev.x + PoolContact + prev.y * 0.1);
 	Flags[i] = pooled ? 0 : 1;
 
 	// Water held in a cupped hand.
@@ -426,6 +431,7 @@ void Display(uint3 id : SV_DispatchThreadID)
 	float4 prev = PrevDisplay.Load(int3(p, 0));
 	depth = lerp(prev.y, depth, TimeBlend);
 	if (depth < 1e-5) depth = 0;
+	InterlockedMax(HandInfo[8], asuint(depth));   // non-negative floats sort like their bits
 	flow = lerp(prev.zw, flow, TimeBlend);
 	DisplayOut[p] = float4(TerrainIn.Load(int3(p, 0)) + GroundBias + depth, depth, flow);
 }
