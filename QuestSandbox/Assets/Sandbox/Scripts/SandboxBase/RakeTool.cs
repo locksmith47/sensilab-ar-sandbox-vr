@@ -33,35 +33,22 @@ namespace ARSandbox
         public Color GripColour = new Color(0.36f, 0.24f, 0.14f);
 
         [Header("Raking")]
-        // Each tine cuts with a ball this big (metres), only GrooveDepthMetres deep, so the groove is a shallow
-        // dish whose sides are no steeper than the sand's angle of repose: deep, steep-sided grooves looked right
-        // for a moment and then slumped flat.
-        public float GrooveRadiusMetres = 0.014f;
-        // How deep a groove gets, however deep the tine goes (from the sand just ahead of the tine).
-        public float GrooveDepthMetres = 0.003f;
-        // A moving tine that's in the sand, or within TouchToleranceMetres above it, cuts at least this deep, so on
-        // uneven sand every tine leaves a line. There's nothing to feel in VR, so skimming the sand counts.
-        public float MinGrooveDepthMetres = 0.002f;
+        // The lines it draws: grooves under the tines and ridges halfway between, this far from groove bottom to
+        // ridge top (metres), on top of the sand just ahead of the rake. A gentle wave like this stays under the
+        // sand's angle of repose, so the lines hold; deep, steep grooves (cut by each tine as a ball) slumped flat.
+        public float GrooveDepthMetres = 0.004f;
+        // The rake combs where its tines are in the sand, or within this above it: there's nothing to feel in VR.
         public float TouchToleranceMetres = 0.01f;
-        // Where the cut sand goes: a mound this wide (share of the tine spacing) halfway to the next tine.
-        [Range(0.1f, 0.5f)] public float RidgeWidth = 0.3f;
         public float DigSpeedMetresPerSecond = 1.5f;
         // Tines count as down while (tine direction · up) is below this.
         [Range(-1, 0)] public float TinesDownBelow = -0.3f;
-        // Fast strokes are filled in with up to this many steps a frame, so the grooves don't break into dots.
-        public int MaxStepsPerFrame = 4;
 
         [Header("At half resolution (Settings > Quest)")]
-        // The sand is drawn with cells twice as wide then, which smoothed the fine grooves away. So the rake gets
-        // fewer, wider-spaced tines (same crossbar) and wider, deeper grooves (same side slope).
+        // The sand is drawn with cells twice as wide then, which smoothed the fine lines away. So the rake gets
+        // fewer, wider-spaced tines (same crossbar) and lines this many times deeper (same steepness).
         public float HalfResTineSpacingScale = 2f;
         public float HalfResGrooveScale = 2f;
         public float HalfResTouchToleranceMetres = 0.015f;
-
-        [Header("Smoothing with the back")]
-        public bool SmoothWhenFlipped = true;
-        public int SmoothSamples = 7;
-        public float SmoothRadiusMetres = 0.012f;
 
         // Local space: the end of the handle is the origin, local +Z runs forward towards the crossbar, the tines
         // point down local -Y and the crossbar runs along local X.
@@ -328,63 +315,24 @@ namespace ARSandbox
             return moved;
         }
 
-        // Each tine cuts a groove; what it cuts is heaped halfway to its neighbours, so ridges rise between grooves.
+        // Combs the strip the tine row swept since last frame: a groove under each tine, a ridge between them.
         private bool Rake(Vector3 up)
         {
-            bool half = tinesForHalf;
-            float scale = half ? Mathf.Max(1f, HalfResGrooveScale) : 1f;
-            float radius = Mathf.Max(GrooveRadiusMetres * scale, Sand.PixelMetres * 2f);
-            float maxDepth = Mathf.Min(GrooveDepthMetres * scale, radius * 0.5f);
-            float minDepth = Mathf.Min(MinGrooveDepthMetres * scale, maxDepth);
-            float touch = half ? HalfResTouchToleranceMetres : TouchToleranceMetres;
-            // Half the width of the groove at its full depth.
-            float halfWidth = Mathf.Sqrt(Mathf.Max(1e-8f, 2f * radius * maxDepth - maxDepth * maxDepth));
-            float maxStep = DigSpeedMetresPerSecond * Time.deltaTime;
-            Vector3 across = Vector3.ProjectOnPlane(transform.right, up);
-            across = across.sqrMagnitude > 1e-6f ? across.normalized * (tineSpacing * 0.5f) : Vector3.zero;
-            float ridgeRadius = tineSpacing * RidgeWidth;
-
-            // Steps along the stroke since last frame, from the tine that moved furthest.
-            int steps = 1;
-            if (lastValid)
-            {
-                float furthest = 0;
-                for (int i = 0; i < tipLocal.Length; i++)
-                    furthest = Mathf.Max(furthest, (transform.TransformPoint(tipLocal[i]) - lastTips[i]).magnitude);
-                steps = Mathf.Clamp(Mathf.CeilToInt(furthest / (halfWidth * 0.8f)), 1, Mathf.Max(1, MaxStepsPerFrame));
-            }
-
-            bool changed = false;
+            if (!lastValid || tipLocal.Length == 0) return false;
+            float scale = tinesForHalf ? Mathf.Max(1f, HalfResGrooveScale) : 1f;
+            float touch = tinesForHalf ? HalfResTouchToleranceMetres : TouchToleranceMetres;
+            Vector3 mid = Vector3.zero, midLast = Vector3.zero;
             for (int i = 0; i < tipLocal.Length; i++)
             {
-                Vector3 tip = transform.TransformPoint(tipLocal[i]);
-                Vector3 from = lastValid ? lastTips[i] : tip;
-                // Which way the tine is going: the sand just ahead of it (past what this tine cuts) is the surface
-                // the groove's depth is measured from. Measured in its own groove, it went deeper every step.
-                Vector3 move = Vector3.ProjectOnPlane(tip - from, up);
-                bool moving = move.magnitude > 0.002f;
-                Vector3 ahead = moving ? move.normalized * (halfWidth + 0.003f) : Vector3.zero;
-                for (int s = 1; s <= steps; s++)
-                {
-                    Vector3 p = Vector3.Lerp(from, tip, s / (float)steps);
-                    Vector2 uv;
-                    float above, surface;
-                    if (!Sand.Probe(p + ahead, out uv, out above, out surface)) continue;
-                    float inSand = surface - above;
-                    if (inSand < -touch) continue;
-                    // A still tine only cuts what's above its tip (nothing, once it's made its dip).
-                    float depth = moving ? Mathf.Clamp(inSand, minDepth, maxDepth) : Mathf.Min(inSand, maxDepth);
-                    if (depth <= 0f) continue;
-                    // The ball's bottom `depth` under the sand ahead.
-                    Vector3 bottom = p + up * (inSand - depth);
-                    float removed = Sand.CarveAt(bottom + up * radius, radius, maxStep, relax: false);
-                    if (removed <= 0) continue;
-                    changed = true;
-                    Sand.DepositAt(p + across, ridgeRadius, removed * 0.5f, 0f, relax: false);
-                    Sand.DepositAt(p - across, ridgeRadius, removed * 0.5f, 0f, relax: false);
-                }
+                mid += transform.TransformPoint(tipLocal[i]);
+                midLast += lastTips[i];
             }
-            return changed;
+            mid /= tipLocal.Length;
+            midLast /= tipLocal.Length;
+            Vector3 first = transform.TransformPoint(tipLocal[0]);
+            Vector3 last = transform.TransformPoint(tipLocal[tipLocal.Length - 1]);
+            return Sand.CombAt(midLast, mid, first, last, tineSpacing, GrooveDepthMetres * scale * 0.5f, 0.01f, touch,
+                               DigSpeedMetresPerSecond * Time.deltaTime);
         }
 
         // Turned over: the back of the crossbar scrapes down to its own height and shoves the sand ahead.

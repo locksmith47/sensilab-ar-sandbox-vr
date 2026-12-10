@@ -240,6 +240,25 @@ namespace ARSandbox
             if (relax) Relax(uv, radius);
         }
 
+        // Comb the sand with a rake whose tine row went from `fromMid` to `toMid` (world, middle of the row), with
+        // its first and last tine tips now at firstTip / lastTip: grooves under the tines, ridges between, the
+        // groove-to-ridge wave `amplitude` metres either side of the sand just ahead (see DepthSource.Comb).
+        public bool CombAt(Vector3 fromMid, Vector3 toMid, Vector3 firstTip, Vector3 lastTip, float spacing, float amplitude,
+                           float ahead, float touch, float maxStep)
+        {
+            if (!Ready) return false;
+            float aFrom, aTo, aFirst, aLast;
+            Vector2 from = SandboxVRCamera.WorldToSandpit(fromMid, out aFrom);
+            Vector2 to = SandboxVRCamera.WorldToSandpit(toMid, out aTo);
+            Vector2 first = SandboxVRCamera.WorldToSandpit(firstTip, out aFirst);
+            Vector2 last = SandboxVRCamera.WorldToSandpit(lastTip, out aLast);
+            float width = SandboxVRCamera.SandpitSizeMetres().x;
+            float mpu = MetresPerUnit;
+            float rowHalf = Vector3.Distance(firstTip, lastTip) * 0.5f;
+            return DepthSource.Comb(from, to, last - first, (rowHalf + spacing * 0.5f) / width, -rowHalf / width, spacing / width,
+                                    ahead / width, amplitude / mpu, aFirst / mpu, aLast / mpu, touch / mpu, Mathf.Max(1e-4f, maxStep / mpu));
+        }
+
         // Let the sand around `world` slide down to the angle of repose (after edits made with relax: false).
         public void RelaxAround(Vector3 world, float radiusMetres)
         {

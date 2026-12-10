@@ -419,6 +419,70 @@ namespace ARSandbox
             return removed;
         }
 
+        // Comb the sand like a rake drawn from `fromUv` to `toUv` (the middle of its tine row; uv units). Across the
+        // stroke (acrossUv, pointing from the first tine to the last), cells within halfSpan of the middle are set
+        // to the sand just ahead of the rake (`ahead` past toUv, so untouched, and the same result however often a
+        // cell is combed: no digging deeper and deeper) plus a wave, lowest under each tine (the first at
+        // firstTine from the middle, then every `spacing`) and highest halfway between, `amplitude01` either way.
+        // The wave averages out, so about as much sand is moved up as down. Only where the rake (tip heights
+        // tipFirst01 / tipLast01 at its two ends) is within touch01 of the sand. Lengths in uv units along the
+        // width. Returns true if any sand changed.
+        public bool Comb(Vector2 fromUv, Vector2 toUv, Vector2 acrossUv, float halfSpan, float firstTine, float spacing,
+                         float ahead, float amplitude01, float tipFirst01, float tipLast01, float touch01, float maxStep01)
+        {
+            Vector2 a = new Vector2(fromUv.x * FRAME_WIDTH, fromUv.y * FRAME_HEIGHT);
+            Vector2 b = new Vector2(toUv.x * FRAME_WIDTH, toUv.y * FRAME_HEIGHT);
+            Vector2 dir = b - a;
+            float length = dir.magnitude;
+            if (length < 0.5f) return false;
+            dir /= length;
+            Vector2 across = new Vector2(acrossUv.x * FRAME_WIDTH, acrossUv.y * FRAME_HEIGHT);
+            // Across the stroke, square to it; tines seen at a slant are closer together.
+            across -= dir * Vector2.Dot(across, dir);
+            float sin = across.magnitude / Mathf.Max(1e-6f, new Vector2(acrossUv.x * FRAME_WIDTH, acrossUv.y * FRAME_HEIGHT).magnitude);
+            if (sin < 0.3f) return false;   // dragged sideways: no lines
+            across.Normalize();
+            float halfPx = halfSpan * FRAME_WIDTH * sin, firstPx = firstTine * FRAME_WIDTH * sin;
+            float spacingPx = Mathf.Max(1f, spacing * FRAME_WIDTH * sin), aheadPx = ahead * FRAME_WIDTH;
+            float edgePx = Mathf.Max(1f, spacingPx * 0.5f);
+
+            Vector2 lo = Vector2.Min(Vector2.Min(a - across * halfPx, a + across * halfPx), Vector2.Min(b - across * halfPx, b + across * halfPx));
+            Vector2 hi = Vector2.Max(Vector2.Max(a - across * halfPx, a + across * halfPx), Vector2.Max(b - across * halfPx, b + across * halfPx));
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(lo.x)), y0 = Mathf.Max(0, Mathf.FloorToInt(lo.y));
+            int x1 = Mathf.Min(FRAME_WIDTH, Mathf.CeilToInt(hi.x) + 1), y1 = Mathf.Min(FRAME_HEIGHT, Mathf.CeilToInt(hi.y) + 1);
+            if (x0 >= x1 || y0 >= y1) return false;
+
+            bool changed = false;
+            Vector2 aheadOf = b + dir * aheadPx;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    Vector2 rel = new Vector2(x + 0.5f, y + 0.5f) - a;
+                    float t = Vector2.Dot(rel, dir);
+                    if (t < 0f || t >= length) continue;
+                    float c = Vector2.Dot(rel, across);
+                    if (Mathf.Abs(c) > halfPx) continue;
+                    // The untouched sand ahead of the rake at this point across it.
+                    Vector2 q = aheadOf + across * c;
+                    int qx = Mathf.Clamp((int)q.x, 0, FRAME_WIDTH - 1), qy = Mathf.Clamp((int)q.y, 0, FRAME_HEIGHT - 1);
+                    float reference = heights[qy * FRAME_WIDTH + qx];
+                    float tip = Mathf.Lerp(tipFirst01, tipLast01, Mathf.Clamp01((c - firstPx) / Mathf.Max(1e-3f, -2f * firstPx)));
+                    if (reference - tip < -touch01) continue;
+                    float edge = Mathf.Clamp01((halfPx - Mathf.Abs(c)) / edgePx);
+                    float wave = -Mathf.Cos((c - firstPx) / spacingPx * 2f * Mathf.PI);
+                    float target = Mathf.Clamp01(reference + amplitude01 * wave * edge);
+                    int i = y * FRAME_WIDTH + x;
+                    float delta = Mathf.Clamp(target - heights[i], -maxStep01, maxStep01);
+                    if (Mathf.Abs(delta) < 1e-6f) continue;
+                    Add(i, delta);
+                    changed = true;
+                }
+            }
+            if (changed) DepthFromHeights(x0, y0, x1, y1);
+            return changed;
+        }
+
         // Add `volume` of sand around uv in a smooth mound (or, with innerRadius > 0, a ring from innerRadius to
         // radius, like the rim pushed up around a hand pressed into sand). Returns the volume that didn't fit
         // (where the sand reached the top of the range).
