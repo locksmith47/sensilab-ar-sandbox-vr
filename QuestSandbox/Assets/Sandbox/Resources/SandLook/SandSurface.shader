@@ -176,11 +176,11 @@ Shader "Hidden/Sandbox/SandSurface"
 			// A real place: depths in real metres.
 			float ground = max(0, dug) / _SandLayers.z + wobble * 1.5;
 			float3 soil = float3(0.30, 0.22, 0.15), subsoil = float3(0.55, 0.36, 0.22);
-			float3 clay = float3(0.66, 0.55, 0.42), rock = float3(0.47, 0.46, 0.45);
+			float3 clay = float3(0.60, 0.49, 0.36), rock = float3(0.34, 0.33, 0.32);
 			layer = lerp(soil, subsoil, smoothstep(1.0, 3.0, ground));
 			layer = lerp(layer, clay, smoothstep(6.0, 12.0, ground));
 			// Rock, with darker beds through it.
-			float beds = 0.85 + 0.15 * sin((ground + wobble * 6.0) * 0.6);
+			float beds = (0.8 + 0.2 * sin((ground + wobble * 6.0) * 0.6)) * (0.75 + 0.5 * LayerNoise(i.worldPos * 90.0));
 			layer = lerp(layer, rock * beds, smoothstep(20.0, 35.0, ground));
 			if (dug < 0) layer = subsoil;   // spoil piled on top
 			show = smoothstep(0.002, 0.006, abs(dug));
@@ -195,7 +195,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			show = smoothstep(0.003, 0.008, dug);
 			return lerp(colour, layer, show);
 		}
-		return lerp(colour, layer * (0.55 + 0.9 * grain), show);
+		return lerp(colour, layer * (0.6 + 0.6 * grain), show);
 	}
 
 	fixed4 fragSand(v2f i) : SV_Target

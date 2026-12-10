@@ -84,6 +84,8 @@ namespace ARSandbox
         private float nextLabelUpdateTime = 0f;
         // Main-thread time spent on label generation, read by VRPerformance.
         public static double LabelMsTotal;
+        // Diagnostics (read by checks): contour readbacks requested / processed, label positions found last time.
+        public static int DebugRequests, DebugProcessed, DebugPotential;
         private readonly System.Diagnostics.Stopwatch labelStopwatch = new System.Diagnostics.Stopwatch();
         private float texHeight = 256;
         private Point rT_Size;
@@ -333,12 +335,14 @@ namespace ARSandbox
 
             int generation = contourBufferGeneration;
             contourReadbackPending = true;
+            DebugRequests++;
             AsyncGPUReadback.Request(contourPathsBuffer, request =>
             {
                 if (generation != contourBufferGeneration) return;
                 contourReadbackPending = false;
                 if (request.hasError || !ContourLabelsEnabled) return;
 
+                DebugProcessed++;
                 labelStopwatch.Restart();
                 NativeArray<int>.Copy(request.GetData<int>(), 0, linePixels, 0, linePixels.Length);
                 ProcessContourLabels();
@@ -387,8 +391,10 @@ namespace ARSandbox
             CurrentMinElevationLevel = 0;
             if (possibleLabelPositions != null)
             {
+                DebugPotential = 0;
                 for (int i = 0; i < MaxElevationLevel; i++)
                 {
+                    DebugPotential += possibleLabelPositions[i].Count;
                     if (possibleLabelPositions[i].Count > 0)
                     {
                         CurrentMinElevationLevel = CurrentMinElevationLevel > i ? i : CurrentMinElevationLevel;
