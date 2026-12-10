@@ -69,7 +69,7 @@ namespace ARSandbox.RealTerrain
             switch (source)
             {
                 case Source.Terrain: return "Heights: Mapzen Terrain Tiles";
-                case Source.Satellite: return "Sentinel-2 cloudless by EOX (Copernicus data)";
+                case Source.Satellite: return "Sentinel-2 cloudless © EOX";
                 default: return "© OpenStreetMap contributors";
             }
         }

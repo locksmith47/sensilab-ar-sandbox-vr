@@ -535,8 +535,8 @@ namespace ARSandbox.RealTerrain
         {
             if (!Loaded) return;
             string ex = UsedExaggeration < Exaggeration - 0.05f
-                ? string.Format("heights {0:0.#}x (fitted)", UsedExaggeration)
-                : string.Format("heights {0:0.#}x", UsedExaggeration);
+                ? string.Format("{0:0.#}x (fitted)", UsedExaggeration)
+                : string.Format("{0:0.#}x", UsedExaggeration);
             string credit = imageTexture != null ? MapTiles.Attribution(Satellite ? MapTiles.Source.Satellite : MapTiles.Source.StreetMap)
                                                  : MapTiles.Attribution(MapTiles.Source.Terrain);
             Status = string.Format("{0}: {1} km, {2}, {3:0}-{4:0} m{5}\n{6}", PlaceName, AreaKm.ToString("0.#"), ex,
