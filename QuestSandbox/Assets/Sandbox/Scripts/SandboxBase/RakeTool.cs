@@ -305,19 +305,20 @@ namespace ARSandbox
                     rotation = Quaternion.LookRotation(-dir, Vector3.Cross(-dir, tilted));
                 }
                 transform.SetPositionAndRotation(p - rotation * tipsMid, rotation);
-                // Pressed down as a hand would: until the highest tine is `depth` in, or the lowest is in by its
-                // whole length.
+                // Pressed down as a hand would: until the highest tine is `depth` in, or the lowest is in twice that
+                // (or its whole length).
                 float shallowest = float.MaxValue, deepest = float.MinValue;
                 foreach (Vector3 t in tipLocal)
                 {
                     float tipAbove, tipSurface;
-                    if (!Sand.Probe(transform.TransformPoint(t), out uv, out tipAbove, out tipSurface, 100f)) continue;
+                    // Ahead of the tine, where it hasn't cut yet (in its own groove this pressed deeper every step).
+                    if (!Sand.Probe(transform.TransformPoint(t) + dir * 0.025f, out uv, out tipAbove, out tipSurface, 100f)) continue;
                     shallowest = Mathf.Min(shallowest, tipSurface - tipAbove);
                     deepest = Mathf.Max(deepest, tipSurface - tipAbove);
                 }
                 if (shallowest != float.MaxValue)
                 {
-                    float press = Mathf.Min(depth - shallowest, TineLengthMetres - deepest);
+                    float press = Mathf.Min(depth - shallowest, Mathf.Min(TineLengthMetres, depth * 2f) - deepest);
                     transform.position -= up * press;
                 }
                 if (Rake(up)) moved++;
@@ -355,19 +356,24 @@ namespace ARSandbox
             {
                 Vector3 tip = transform.TransformPoint(tipLocal[i]);
                 Vector3 from = lastValid ? lastTips[i] : tip;
+                // Which way the tine is going: the sand just ahead of it is what it hasn't cut yet.
+                Vector3 move = Vector3.ProjectOnPlane(tip - from, up);
+                bool moving = move.magnitude > 0.002f;
+                Vector3 ahead = moving ? move.normalized * (radius * 1.5f) : Vector3.zero;
                 for (int s = 1; s <= steps; s++)
                 {
                     Vector3 p = Vector3.Lerp(from, tip, s / (float)steps);
-                    // A ball resting on the tip: sand above it (within the groove's width) is cut away. A tine just
-                    // touching the sand still cuts minDepth: the ball sinks that far below the surface.
+                    // A ball resting on the tip: sand above it (within the groove's width) is cut away. A moving tine
+                    // just touching the sand (measured ahead of it, not in its own groove, or it would keep sinking)
+                    // still cuts minDepth below that surface.
                     float sink = 0f;
                     Vector2 uv;
                     float above, surface;
-                    if (minDepth > 0f && Sand.Probe(p, out uv, out above, out surface))
+                    if (minDepth > 0f && Sand.Probe(p + ahead, out uv, out above, out surface))
                     {
                         float inSand = surface - above;
                         if (inSand < -touch) continue;
-                        sink = Mathf.Max(0f, minDepth - inSand);
+                        if (moving) sink = Mathf.Max(0f, minDepth - inSand);
                     }
                     float removed = Sand.CarveAt(p + up * (radius - sink), radius, maxStep, relax: false);
                     if (removed <= 0) continue;
