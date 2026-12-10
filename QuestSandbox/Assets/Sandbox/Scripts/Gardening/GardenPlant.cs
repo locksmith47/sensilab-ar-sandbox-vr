@@ -75,6 +75,7 @@ namespace ARSandbox.Gardening
             PinchGrabDistance = 0.025f;
             FistGrab = true;
             FistGrabDistance = 0.05f;
+            RayGrab = false;   // pulling one up by pointing from afar would happen too easily by accident
             MassKg = 0.05f;
             Bounce = 0.1f;
             Friction = 0.9f;

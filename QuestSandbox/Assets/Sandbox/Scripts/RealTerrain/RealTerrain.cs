@@ -162,7 +162,10 @@ namespace ARSandbox.RealTerrain
         {
             Shader.SetGlobalFloat("_SandImageAmount", 0f);
             SandboxVRCamera.HideMapForImagery = false;
+            SandboxVRCamera.ContoursOnImagery = false;
             SandboxVRCamera.LayerGroundScale = 0;
+            SandboxVRCamera.LayerImageTint = 0;
+            SandPhysics.FreezeSlopes = false;
             if (imageTexture != null) Destroy(imageTexture);
             if (Instance == this) Instance = null;
         }
@@ -658,7 +661,11 @@ namespace ARSandbox.RealTerrain
             bool on = Loaded && imageTexture != null;
             if (on) Shader.SetGlobalTexture("_SandImageTex", imageTexture);
             Shader.SetGlobalFloat("_SandImageAmount", on ? 1f : 0f);
-            SandboxVRCamera.HideMapForImagery = on && !ShowHeightMap;
+            // The image stays; "Contour lines" adds just the lines (and labels) over it, no height colours.
+            SandboxVRCamera.HideMapForImagery = on;
+            SandboxVRCamera.ContoursOnImagery = on && ShowHeightMap;
+            // A photo's colours hint at the soil (red desert, pale salt); a street map's don't.
+            SandboxVRCamera.LayerImageTint = on && Satellite ? 1f : 0f;
         }
 
         private void UpdateStatus(string problem = null)
@@ -707,6 +714,7 @@ namespace ARSandbox.RealTerrain
                 }
                 sandbox.BlurSigma = 0;
                 sandbox.DownsampledBlurSigma = 0;
+                SandPhysics.FreezeSlopes = true;
             }
             else if (savedBlur >= 0)
             {
@@ -714,6 +722,7 @@ namespace ARSandbox.RealTerrain
                 sandbox.DownsampledBlurSigma = savedDsBlur;
                 savedBlur = savedDsBlur = -1;
             }
+            if (on) SandPhysics.FreezeSlopes = false;
         }
     }
 }

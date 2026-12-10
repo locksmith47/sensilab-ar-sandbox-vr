@@ -170,7 +170,7 @@ namespace ARSandbox.RealTerrain
                 mapToggle.SetIsOnWithoutNotify(terrain.ShowHeightMap);
                 mapToggle.onValueChanged.AddListener(terrain.SetShowHeightMap);
             }
-            SetText(mapRow.transform, "Description", "Contour map over it");
+            SetText(mapRow.transform, "Description", "Contour lines over it");
 
             if (button != null)
             {

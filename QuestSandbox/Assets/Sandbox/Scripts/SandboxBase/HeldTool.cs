@@ -43,10 +43,14 @@ namespace ARSandbox
         public float FistGrabDistance = 0.07f;
         // How far a held grip sits off the palm, inside the closed fist.
         public float FistDepthMetres = 0.025f;
-        // Also pick it up by starting a pinch with the pinch point this close to the grip (for things built at
-        // runtime without the Interaction SDK grab, such as the garden's flowers).
+        // Also pick it up by starting a pinch with the pinch point this close to the grip. With hand tracking every
+        // tool takes pinches this way (ToolGrabber picks the one nearest each hand); PinchGrab only matters without it.
         public bool PinchGrab = false;
-        public float PinchGrabDistance = 0.03f;
+        public float PinchGrabDistance = 0.04f;
+        // Point at it from a distance and pinch to pull it into the hand (ToolGrabber).
+        public bool RayGrab = true;
+        // How long a tool pulled in by a ray takes to fly to the hand.
+        public float RayFlySeconds = 0.25f;
 
         [Header("Physics when let go")]
         public bool PhysicsWhenFree = true;
@@ -132,12 +136,72 @@ namespace ARSandbox
             SetKinematic(true);
             contactPoints = BuildContactPoints();
             trayShell = FindFirstObjectByType<RoundedTrayMesh>(FindObjectsInactive.Include);
+            if (Hands != null && ToolGrabber.Ensure(Hands) != null)
+            {
+                // ToolGrabber decides every hand grab, one tool per hand. The Interaction SDK's own pinch grab (on
+                // the tools copied from the bucket) picked tools on its own as well, so one pinch could take two.
+                foreach (IInteractableView view in views)
+                    if (view is MonoBehaviour behaviour) behaviour.enabled = false;
+                views.Clear();
+            }
         }
 
         public bool IsNearGrip(Vector3 point, float distance)
         {
             return GripDistanceSqr(point) <= distance * distance;
         }
+
+        // How far `point` is from the grip (metres).
+        public float GripDistance(Vector3 point)
+        {
+            float d = GripDistanceSqr(point);
+            return d == float.MaxValue ? float.MaxValue : Mathf.Sqrt(d);
+        }
+
+        // The point on the grip nearest `point`.
+        public Vector3 ClosestGripPoint(Vector3 point)
+        {
+            float best = float.MaxValue;
+            Vector3 closest = transform.position;
+            if (GripColliders == null) return closest;
+            foreach (Collider c in GripColliders)
+            {
+                if (c == null || !c.enabled) continue;
+                Vector3 p = c.ClosestPoint(point);
+                float d = (p - point).sqrMagnitude;
+                if (d < best) { best = d; closest = p; }
+            }
+            return closest;
+        }
+
+        // Free to be picked up now: not held, shown, and not just let go of.
+        public bool CanBeGrabbed
+        {
+            get { return !IsHeld && !debugHeld && isActiveAndEnabled && Time.time - releasedAt > 0.4f; }
+        }
+
+        // Picked up by ToolGrabber this frame. `rayGrip`: for a grab from a distance, the point on the grip that
+        // goes to the pinch (the tool then flies to the hand).
+        private bool grabPending, grabByRay;
+        private Vector3 rayGripLocal;
+        public void GrabBy(bool left, bool byRay, Vector3 rayGrip)
+        {
+            if (!CanBeGrabbed) return;
+            IsHeld = true;
+            HeldByLeft = left;
+            grabPending = true;
+            grabByRay = byRay;
+            // Held by its main grip (the first grip collider, such as the rake's handle end), wherever it was pointed at.
+            Collider main = GripColliders != null && GripColliders.Length > 0 ? GripColliders[0] : null;
+            if (byRay && main != null && main.enabled) rayGrip = main.ClosestPoint(rayGrip);
+            rayGripLocal = transform.InverseTransformPoint(rayGrip);
+            handLostAt = -1f;
+        }
+
+        // Flying in from a ray grab.
+        private float flyStart = -1f;
+        private Vector3 flyFromPosition;
+        private Quaternion flyFromRotation;
 
         // Moves the tool with the hand that holds it, docks it when let go, then calls ToolUpdate.
         private void LateUpdate()
@@ -152,10 +216,26 @@ namespace ARSandbox
                 SetKinematic(true);
                 if (justPicked)
                 {
-                    RememberPoseInHand();
+                    if (grabByRay)
+                    {
+                        RememberRayPoseInHand();
+                        flyStart = Time.time;
+                        flyFromPosition = transform.position;
+                        flyFromRotation = transform.rotation;
+                    }
+                    else
+                    {
+                        RememberPoseInHand();
+                        flyStart = -1f;
+                    }
+                    grabByRay = false;
                     poseCount = 0;
                 }
-                if (!debugHeld) PlaceInHand();
+                if (!debugHeld)
+                {
+                    PlaceInHand();
+                    FlyIn();
+                }
                 RecordPose();
             }
             if (wasHeld && !IsHeld)
@@ -247,6 +327,30 @@ namespace ARSandbox
             heldRotation = inv * transform.rotation;
         }
 
+        // Pulled in by a ray: the grip point that was pointed at goes to the pinch, turned as it was relative to the hand.
+        private void RememberRayPoseInHand()
+        {
+            Vector3 handPos, pinch, fist, palmNormal, thumbSide;
+            Quaternion handRot;
+            if (!TryGetHandPose(HeldByLeft, out handPos, out handRot)) return;
+            if (!Hands.TryGetHandFrame(HeldByLeft, out pinch, out fist, out palmNormal, out thumbSide)) pinch = handPos;
+            Quaternion inv = Quaternion.Inverse(handRot);
+            Vector3 gripOffset = transform.position - transform.TransformPoint(rayGripLocal);
+            heldOffset = inv * (pinch + gripOffset - handPos);
+            heldRotation = inv * transform.rotation;
+        }
+
+        // Eases from where it was when pulled by a ray to where the hand holds it.
+        private void FlyIn()
+        {
+            if (flyStart < 0f) return;
+            float t = RayFlySeconds > 0f ? (Time.time - flyStart) / RayFlySeconds : 1f;
+            if (t >= 1f) { flyStart = -1f; return; }
+            t = t * t * (3f - 2f * t);
+            transform.SetPositionAndRotation(Vector3.Lerp(flyFromPosition, transform.position, t),
+                                             Quaternion.Slerp(flyFromRotation, transform.rotation, t));
+        }
+
         // Default: keep the pose it had in the hand when picked up.
         protected virtual void PlaceInHand()
         {
@@ -273,6 +377,14 @@ namespace ARSandbox
             }
 
             bool picked = false;
+            if (ToolGrabber.Instance != null)
+            {
+                // ToolGrabber picks it up (GrabBy); this only lets go.
+                picked = grabPending;
+                grabPending = false;
+                if (IsHeld && !picked) KeepOrRelease(grabbed);
+                return picked;
+            }
             bool leftFist = IsFist(true), rightFist = IsFist(false);
             bool leftPinch = PinchGrab && IsPinching(true), rightPinch = PinchGrab && IsPinching(false);
             if (!IsHeld)
@@ -296,26 +408,29 @@ namespace ARSandbox
                 }
                 handLostAt = -1f;
             }
-            else
-            {
-                float openness;
-                bool pinching;
-                if (Hands.TryGetGripState(HeldByLeft, out openness, out pinching))
-                {
-                    handLostAt = -1f;
-                    if (!grabbed && !pinching && openness > ReleaseWhenOpenerThan) Release();
-                }
-                else
-                {
-                    if (handLostAt < 0) handLostAt = Time.time;
-                    else if (Time.time - handLostAt > LostHandSeconds) Release();
-                }
-            }
+            else KeepOrRelease(grabbed);
             leftWasFist = leftFist;
             rightWasFist = rightFist;
             leftWasPinching = leftPinch;
             rightWasPinching = rightPinch;
             return picked;
+        }
+
+        // Held until the hand opens flat (and isn't pinching) or is lost for a moment.
+        private void KeepOrRelease(bool grabbed)
+        {
+            float openness;
+            bool pinching;
+            if (Hands.TryGetGripState(HeldByLeft, out openness, out pinching))
+            {
+                handLostAt = -1f;
+                if (!grabbed && !pinching && openness > ReleaseWhenOpenerThan) Release();
+            }
+            else
+            {
+                if (handLostAt < 0) handLostAt = Time.time;
+                else if (Time.time - handLostAt > LostHandSeconds) Release();
+            }
         }
 
         private bool IsPinching(bool left)
@@ -353,6 +468,7 @@ namespace ARSandbox
         private void Release()
         {
             IsHeld = false;
+            flyStart = -1f;
             releasedAt = Time.time;
             handLostAt = -1f;
         }

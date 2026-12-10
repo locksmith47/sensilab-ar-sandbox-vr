@@ -83,6 +83,8 @@ namespace ARSandbox
         // Set while real-world imagery is draped on the sand (RealTerrain) and its contour map is switched off: draw
         // the sand (with the imagery) and no map, like the sand button, without changing the saved choice.
         public static bool HideMapForImagery;
+        // With real imagery: draw just the contour lines over it (in the sand shader), no height colours.
+        public static bool ContoursOnImagery;
         // Dig layers: where the sand is dug below its starting surface (DepthSource.ReferenceTexture), the layers
         // underneath show: damp then wet sand, or for a real place soil, subsoil, clay and rock at their real depths.
         // Sand piled above the start shows as loose sand (or dirt). Saved; "Dig layers" on Sandbox Settings' General page.
@@ -90,6 +92,8 @@ namespace ARSandbox
         // Tray metres per metre of real ground for a loaded real place (RealTerrain sets it, with the exaggeration);
         // 0 = plain sand.
         public static float LayerGroundScale;
+        // 0..1: how much a real place's imagery colours its topsoil (RealTerrain: satellite photos only).
+        public static float LayerImageTint;
         private const string DigLayersKey = "SandLook/DigLayers";
         public static void SetShowDigLayers(bool on)
         {
@@ -300,17 +304,26 @@ namespace ARSandbox
             sandBlock.SetFloat("_SandAmbient", SandAmbient);
             sandBlock.SetFloat("_SandAlpha", sandAlpha);
             sandBlock.SetFloat("_OverlayShading", MapOverlayShading);
+            Matrix4x4 toRef = Matrix4x4.Translate(new Vector3(0.5f, 0f, 0.5f))
+                              * Matrix4x4.Scale(new Vector3(1f / size.x, 1f, 1f / size.y))
+                              * Placement.worldToLocalMatrix;
+            sandBlock.SetMatrix("_SandRefMatrix", toRef);
             Texture reference = ShowDigLayers ? Sandbox.DepthSource.ReferenceTexture : null;
             if (reference != null)
             {
-                Matrix4x4 toRef = Matrix4x4.Translate(new Vector3(0.5f, 0f, 0.5f))
-                                  * Matrix4x4.Scale(new Vector3(1f / size.x, 1f, 1f / size.y))
-                                  * Placement.worldToLocalMatrix;
                 sandBlock.SetTexture("_SandRefTex", reference);
-                sandBlock.SetMatrix("_SandRefMatrix", toRef);
-                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, 0));
+                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, LayerImageTint));
             }
             else sandBlock.SetVector("_SandLayers", Vector4.zero);
+            // Contour lines drawn over real imagery (no height colours): metres between major lines, minor lines
+            // per major + 1.
+            if (ContoursOnImagery)
+            {
+                float metresPerUnit = HeightToMetres(1f) / Mathf.Max(1f, Sandbox.DepthSource.FarDepth - Sandbox.DepthSource.NearDepth);
+                sandBlock.SetVector("_SandContours", new Vector4(1f, Sandbox.MajorContourSpacing * metresPerUnit,
+                                                                 Sandbox.MinorContours + 1, 1.6f));
+            }
+            else sandBlock.SetVector("_SandContours", Vector4.zero);
         }
 
         // Towards the room's key light (the one that lights the tray), so the sand matches the tray.

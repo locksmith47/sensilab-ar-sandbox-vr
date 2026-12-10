@@ -19,16 +19,21 @@ namespace ARSandbox
         public SandboxVRCamera VRCamera;
         public TopographyLabelManager Manager;
         // Text height in metres at arm's length; grows a little further away so it stays readable.
-        public float TextHeightMetres = 0.011f;
-        public float FarTextHeightMetres = 0.02f;
+        public float TextHeightMetres = 0.014f;
+        public float FarTextHeightMetres = 0.026f;
         public float LiftMetres = 0.006f;
         public Color TextColour = new Color(0.08f, 0.07f, 0.06f, 1f);
-        public Color HaloColour = new Color(1f, 1f, 0.95f, 0.85f);
+        public Color HaloColour = new Color(1f, 1f, 0.95f, 0.95f);
+        // The outline: four copies of the text in the halo colour, nudged this share of a line's height
+        // diagonally (an even edge all round, where one scaled-up copy left the outline thin on some letters).
+        public float OutlineShare = 0.06f;
+        private static readonly Vector2[] OutlineDirections = { new Vector2(1, 1), new Vector2(-1, 1), new Vector2(1, -1), new Vector2(-1, -1) };
 
         private class Item
         {
             public GameObject Root;
-            public TextMesh Front, Halo;
+            public TextMesh Front;
+            public TextMesh[] Halos;
             public Vector3 SandboxPos;
             public string Text;
         }
@@ -73,7 +78,7 @@ namespace ARSandbox
             if (f != font) return;
             frontMaterial.mainTexture = font.material.mainTexture;
             haloMaterial.mainTexture = font.material.mainTexture;
-            foreach (Item it in items) { it.Front.text = it.Text; it.Halo.text = it.Text; }
+            foreach (Item it in items) SetText(it, it.Text);
         }
 
         private void OnDestroy()
@@ -108,14 +113,30 @@ namespace ARSandbox
         {
             var root = new GameObject("Label");
             root.transform.SetParent(transform, false);
-            var it = new Item { Root = root };
-            it.Halo = MakeText(root.transform, "Halo", haloMaterial, HaloColour);
-            it.Halo.fontStyle = FontStyle.Bold;
-            it.Halo.transform.localScale = new Vector3(1.12f, 1.12f, 1f);
-            it.Halo.transform.localPosition = new Vector3(0, 0, 0.0005f);
+            var it = new Item { Root = root, Halos = new TextMesh[OutlineDirections.Length] };
+            for (int h = 0; h < it.Halos.Length; h++)
+            {
+                it.Halos[h] = MakeText(root.transform, "Outline", haloMaterial, HaloColour);
+                it.Halos[h].fontStyle = FontStyle.Bold;
+            }
             it.Front = MakeText(root.transform, "Text", frontMaterial, TextColour);
             it.Front.fontStyle = FontStyle.Bold;
+            PlaceOutline(it);
             return it;
+        }
+
+        // The outline copies sit just behind the text, offset by OutlineShare of a line (once a line is measured).
+        private void PlaceOutline(Item it)
+        {
+            float step = unitHeight > 0 ? unitHeight * OutlineShare : 0f;
+            for (int h = 0; h < it.Halos.Length; h++)
+                it.Halos[h].transform.localPosition = new Vector3(OutlineDirections[h].x * step, OutlineDirections[h].y * step, 0.0005f);
+        }
+
+        private static void SetText(Item it, string text)
+        {
+            it.Front.text = text;
+            foreach (TextMesh halo in it.Halos) halo.text = text;
         }
 
         private bool MapShowing
@@ -123,6 +144,7 @@ namespace ARSandbox
             get
             {
                 if (VRCamera == null || !VRCamera.isActiveAndEnabled) return false;
+                if (SandboxVRCamera.ContoursOnImagery && VRCamera.ShowSand) return true;
                 bool sandOnly = VRCamera.ShowSand && (VRCamera.SandOnly || SandboxVRCamera.ForceSandOnly || SandboxVRCamera.HideMapForImagery);
                 return !sandOnly && (!VRCamera.ShowSand || VRCamera.MapOverlayOpacity > 0.15f);
             }
@@ -156,8 +178,7 @@ namespace ARSandbox
                     if (it.Text != labels[i].Text)
                     {
                         it.Text = labels[i].Text;
-                        it.Front.text = it.Text;
-                        it.Halo.text = it.Text;
+                        SetText(it, it.Text);
                     }
                 }
                 if (unitHeight < 0 && n > 0)
@@ -167,6 +188,7 @@ namespace ARSandbox
                     it.Root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                     it.Root.transform.localScale = Vector3.one;
                     unitHeight = Mathf.Max(1e-4f, it.Front.GetComponent<MeshRenderer>().bounds.size.y);
+                    foreach (Item each in items) PlaceOutline(each);
                 }
             }
 
@@ -178,10 +200,14 @@ namespace ARSandbox
             foreach (Item it in items)
             {
                 if (!it.Root.activeSelf) continue;
-                Vector3 pos = sandboxToWorld.MultiplyPoint3x4(it.SandboxPos) + up * LiftMetres;
-                Vector3 toLabel = pos - eye;
-                float distance = toLabel.magnitude;
+                Vector3 surface = sandboxToWorld.MultiplyPoint3x4(it.SandboxPos);
+                float distance = Vector3.Distance(surface, eye);
                 float height = Mathf.Lerp(TextHeightMetres, FarTextHeightMetres, Mathf.InverseLerp(0.4f, 1.6f, distance));
+                // Lift the text clear of the sand and bring it a little towards you, so the slope it sits on
+                // doesn't cut off its lower half (on steep ground it left just a streak).
+                Vector3 pos = surface + up * (LiftMetres + height * 0.5f);
+                pos += (eye - pos).normalized * (height * 1.2f);
+                Vector3 toLabel = pos - eye;
                 it.Root.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(toLabel, camUp));
                 it.Root.transform.localScale = Vector3.one * (height / unitHeight);
             }
