@@ -200,10 +200,14 @@ namespace ARSandbox
             foreach (Item it in items)
             {
                 if (!it.Root.activeSelf) continue;
-                Vector3 pos = sandboxToWorld.MultiplyPoint3x4(it.SandboxPos) + up * LiftMetres;
-                Vector3 toLabel = pos - eye;
-                float distance = toLabel.magnitude;
+                Vector3 surface = sandboxToWorld.MultiplyPoint3x4(it.SandboxPos);
+                float distance = Vector3.Distance(surface, eye);
                 float height = Mathf.Lerp(TextHeightMetres, FarTextHeightMetres, Mathf.InverseLerp(0.4f, 1.6f, distance));
+                // Lift the text clear of the sand and bring it a little towards you, so the slope it sits on
+                // doesn't cut off its lower half (on steep ground it left just a streak).
+                Vector3 pos = surface + up * (LiftMetres + height * 0.5f);
+                pos += (eye - pos).normalized * (height * 1.2f);
+                Vector3 toLabel = pos - eye;
                 it.Root.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(toLabel, camUp));
                 it.Root.transform.localScale = Vector3.one * (height / unitHeight);
             }
