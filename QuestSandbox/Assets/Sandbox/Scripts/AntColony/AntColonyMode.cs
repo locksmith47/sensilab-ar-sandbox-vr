@@ -9,8 +9,8 @@
 //  is water, which the ants walk around.
 //
 //  Hands: ants near a hand on the sand run from it. Hold a hand still a few centimetres over the sand and food
-//  grows under it, then drops. The page has the water level, scent trails, Drop Food, Add Spider, Add
-//  Grasshopper and New Colony.
+//  grows under it, then drops. The sand shows dirt and grass instead of the contour map (AntColonyGround). The
+//  page has the water level, the ground, scent trails, Drop Food, Add Spider, Add Grasshopper and New Colony.
 //
 //  Built at startup like volcano mode (a main-menu button and a page copied from the wind simulation's), so the
 //  scene doesn't change. Exit Simulation turns it off and clears the colony.
@@ -34,6 +34,8 @@ namespace ARSandbox.AntColony
 
         [Range(0f, 0.6f)] public float WaterLevel = 0.2f;
         public bool ShowScent = false;
+        // Dirt and grass on the sand (as the original drew it) in place of the contour map.
+        public bool NaturalGround = true;
         // Steps a frame at most (at 72 Hz there's about one 50 Hz step a frame).
         public int MaxTicksPerFrame = 3;
         // Rows of the height grid read from the sand each frame (the whole grid about five times a second).
@@ -56,6 +58,7 @@ namespace ARSandbox.AntColony
 
         private AntColonySim sim;
         private readonly AntColonyRenderer drawer = new AntColonyRenderer();
+        private readonly AntColonyGround ground = new AntColonyGround();
         private Vector2 simSize;
         private bool needsStart;
         private float tickAccumulator;
@@ -86,6 +89,7 @@ namespace ARSandbox.AntColony
 
         private const string WaterKey = "AntColony.WaterLevel";
         private const string ScentKey = "AntColony.ShowScent";
+        private const string GroundKey = "AntColony.NaturalGround";
 
         // ------ Building it ------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -118,6 +122,7 @@ namespace ARSandbox.AntColony
             Instance = this;
             WaterLevel = Mathf.Clamp(PlayerPrefs.GetFloat(WaterKey, WaterLevel), 0f, 0.6f);
             ShowScent = PlayerPrefs.GetInt(ScentKey, ShowScent ? 1 : 0) == 1;
+            NaturalGround = PlayerPrefs.GetInt(GroundKey, NaturalGround ? 1 : 0) == 1;
             Status = "";
             if (!BuildMainMenuButton()) Debug.LogWarning("[AntColony] Couldn't add the Ant Colony button to the main menu");
             optionsMenu = UI_AntColonyMenu.Build(this, menus);
@@ -173,6 +178,7 @@ namespace ARSandbox.AntColony
             SandboxVRCamera.DrawOnTray -= DrawOnTray;
             if (sim != null) sim.Reset();
             drawer.Clear();
+            ground.Remove();
             foreach (Hover h in hovers) { h.Active = false; h.Grow = 0; }
         }
 
@@ -180,6 +186,7 @@ namespace ARSandbox.AntColony
         {
             SandboxVRCamera.DrawOnTray -= DrawOnTray;
             drawer.Release();
+            ground.Release();
             if (sim != null) sim.Scent.Release();
             if (Instance == this) Instance = null;
         }
@@ -232,6 +239,7 @@ namespace ARSandbox.AntColony
             Hover shown = hovers[0].Active && hovers[0].Grow >= hovers[1].Grow ? hovers[0] : hovers[1];
             drawer.Build(sim, VRCamera.Placement.localToWorldMatrix, size, shown.Active ? nextFoodType : -1, shown.Local, shown.Grow);
             LastBuildMs = (float)timer.Elapsed.TotalMilliseconds;
+            ground.Update(sim, VRCamera, size, NaturalGround);
 
             UpdateStatus();
         }
@@ -406,6 +414,13 @@ namespace ARSandbox.AntColony
                 sim.SetWaterLevel(WaterLevel);
             }
             PlayerPrefs.SetFloat(WaterKey, WaterLevel);
+            PlayerPrefs.Save();
+        }
+
+        public void SetNaturalGround(bool on)
+        {
+            NaturalGround = on;
+            PlayerPrefs.SetInt(GroundKey, on ? 1 : 0);
             PlayerPrefs.Save();
         }
 

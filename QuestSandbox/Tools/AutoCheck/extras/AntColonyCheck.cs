@@ -58,6 +58,8 @@ namespace ARSandbox.AntColony
             }
             if (frame % 144 == 0) Log();
             if (frame == 700) Shots("a0700", Nest(), 0.35f);
+            if (frame == 900 && sim.Foragers.Count > 0) Shots("a0900_close", sim.Foragers[sim.Foragers.Count / 2].Pos, 0.07f);
+            if (frame == 1000 && sim.Foragers.Count > 0) Shots("a1000_close", sim.Foragers[sim.Foragers.Count - 1].Pos, 0.12f);
             if (frame == 1100) Shots("a1100_food", Food(), 0.3f);
             if (frame == 1150)
             {

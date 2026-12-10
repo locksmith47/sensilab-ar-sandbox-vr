@@ -200,6 +200,10 @@ namespace ARSandbox.AntColony
         }
 
         public bool HeightsReady { get { return heightsReady; } }
+        // The height grid itself (metres, row-major, GridWidth x GridHeight samples at whole sim units). Read only.
+        public float[] HeightGrid { get { return heights; } }
+        public int HeightGridWidth { get { return hw; } }
+        public int HeightGridHeight { get { return hh; } }
 
         // The sand's height range now (2nd and 98th percentile), which the water level and the "high ground"
         // the queen wants are measured against. Kept until frozen again, so digging doesn't move the water.

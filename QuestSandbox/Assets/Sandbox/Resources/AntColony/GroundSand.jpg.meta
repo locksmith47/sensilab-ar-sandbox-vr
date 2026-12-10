@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: cf99f60c8d5740eb822d2b75889a5995
+guid: 762f6547e5ea43a5812c1da7a2c5d0d8
 TextureImporter:
   externalObjects: {}
   serializedVersion: 13
@@ -7,21 +7,21 @@ TextureImporter:
     enableMipMap: 1
     sRGBTexture: 1
     borderMipMap: 0
-    mipMapsPreserveCoverage: 1
+    mipMapsPreserveCoverage: 0
     alphaTestReferenceValue: 0.5
   textureSettings:
     serializedVersion: 2
-    filterMode: 1
-    aniso: 4
+    filterMode: 2
+    aniso: 1
     mipBias: 0
-    wrapU: 1
-    wrapV: 1
-    wrapW: 1
-  alphaUsage: 1
-  alphaIsTransparency: 1
+    wrapU: 0
+    wrapV: 0
+    wrapW: 0
+  alphaUsage: 0
+  alphaIsTransparency: 0
   textureType: 0
   textureShape: 1
-  maxTextureSize: 256
+  maxTextureSize: 1024
   userData: 
   assetBundleName: 
   assetBundleVariant: 

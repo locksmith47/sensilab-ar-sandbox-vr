@@ -2,7 +2,7 @@
 //  AntColonyMeshes.cs
 //
 //  Low-poly meshes for the ant colony, built in code (the original's spider and grasshopper were Asset Store
-//  models, which can't go in this repository): the sprite quad the ants are drawn on, a spider's and a
+//  models, which can't go in this repository): the ants (a frame of their walk each), the water quad, a spider's and a
 //  grasshopper's bodies (their legs are separate segments posed each frame), a blueberry, the food piles, the
 //  nest mound and the crumb an ant carries. Vertex colour alpha 1 marks parts tinted by the instance colour
 //  (AntBody.shader). Sizes are about 1 unit; AntColonyRenderer scales them.
@@ -84,6 +84,28 @@ namespace ARSandbox.AntColony
                 Quad(p[2], p[6], p[7], p[3], col);   // +y
             }
 
+            // A thin three-sided prism from a (thickness ta) to b (thickness tb), no end caps: a leg segment,
+            // antenna or mandible.
+            public void Limb(Vector3 a, Vector3 b, float ta, float tb, Color col)
+            {
+                Vector3 d = b - a;
+                if (d.sqrMagnitude < 1e-10f) return;
+                Vector3 f = d.normalized;
+                Vector3 side = Vector3.Cross(Mathf.Abs(f.y) > 0.9f ? Vector3.forward : Vector3.up, f).normalized;
+                Vector3 up = Vector3.Cross(f, side);
+                Vector3[] o = new Vector3[3];
+                for (int k = 0; k < 3; k++)
+                {
+                    float ang = k * 2f * Mathf.PI / 3f + Mathf.PI / 2f;
+                    o[k] = side * Mathf.Cos(ang) + up * Mathf.Sin(ang);
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    int j = (k + 1) % 3;
+                    Quad(a + o[k] * ta * 0.5f, a + o[j] * ta * 0.5f, b + o[j] * tb * 0.5f, b + o[k] * tb * 0.5f, col);
+                }
+            }
+
             public Mesh ToMesh(string name)
             {
                 var m = new Mesh { name = name };
@@ -99,7 +121,87 @@ namespace ARSandbox.AntColony
 
         private static readonly Color Tinted = new Color(1, 1, 1, 1);
 
-        // A quad on the x/z plane, 1 x 1, centred; uv v runs along +z (the way the ant sprites face).
+        public const int Forager = 0, Soldier = 1, Queen = 2;
+        public const int AntFrames = 6;
+
+        // An ant 1 long (+z forward, from z = -0.5 to 0.5) standing on its feet at y = 0: gaster, petiole node,
+        // thorax, head with eyes, mandibles and elbowed antennae, and six legs posed at `frame` (0..AntFrames-1)
+        // of an alternating-tripod walk. Soldiers have a big head and jaws, the queen a long, heavy gaster.
+        // `dead`: legs curled in (drawn upside down by the renderer). Body tinted by the instance colour (the
+        // gaster a little darker), eyes fixed.
+        public static Mesh Ant(int caste, int frame, bool dead)
+        {
+            var b = new Builder();
+            Color body = Tinted;
+            Color gaster = new Color(0.62f, 0.62f, 0.62f, 1);
+            Color legCol = new Color(0.85f, 0.85f, 0.85f, 1);
+            Color eye = new Color(0.02f, 0.02f, 0.02f, 0);
+            bool soldier = caste == Soldier, queen = caste == Queen;
+
+            float headR = soldier ? 0.13f : 0.095f;
+            Vector3 head = new Vector3(0, 0.19f, soldier ? 0.3f : 0.28f);
+            Vector3 thorax = new Vector3(0, 0.18f, queen ? 0.1f : 0.05f);
+            Vector3 thoraxR = queen ? new Vector3(0.09f, 0.09f, 0.14f) : new Vector3(0.065f, 0.07f, 0.13f);
+            Vector3 gasterC = queen ? new Vector3(0, 0.19f, -0.25f) : new Vector3(0, 0.18f, -0.28f);
+            Vector3 gasterR = queen ? new Vector3(0.15f, 0.14f, 0.25f) : new Vector3(0.12f, 0.115f, 0.19f);
+
+            b.Ellipsoid(gasterC, gasterR, 4, 7, gaster);
+            b.Ellipsoid(new Vector3(0, 0.16f, queen ? -0.04f : -0.07f), new Vector3(0.04f, 0.05f, 0.04f), 3, 4, body);
+            b.Ellipsoid(thorax, thoraxR, 3, 6, body);
+            b.Ellipsoid(head, new Vector3(headR, headR * 0.85f, headR * 1.05f), 4, 6, body);
+            for (int i = -1; i <= 1; i += 2)
+            {
+                b.Ellipsoid(head + new Vector3(i * headR * 0.85f, headR * 0.2f, headR * 0.35f), Vector3.one * 0.025f, 2, 4, eye);
+                // Mandibles, closing in front of the head.
+                float jaw = soldier ? 1.6f : 1f;
+                Vector3 jawRoot = head + new Vector3(i * headR * 0.45f, -headR * 0.35f, headR * 0.8f);
+                b.Limb(jawRoot, jawRoot + new Vector3(-i * 0.03f, -0.01f, 0.08f) * jaw, 0.035f * jaw, 0.015f, body);
+                // Antennae: scape up and out, then the funiculus forward.
+                Vector3 ant0 = head + new Vector3(i * headR * 0.4f, headR * 0.5f, headR * 0.6f);
+                Vector3 ant1 = ant0 + new Vector3(i * 0.1f, 0.1f, 0.04f);
+                Vector3 ant2 = ant1 + (dead ? new Vector3(i * 0.02f, -0.05f, 0.08f) : new Vector3(i * 0.05f, -0.02f, 0.17f));
+                b.Limb(ant0, ant1, 0.022f, 0.016f, legCol);
+                b.Limb(ant1, ant2, 0.016f, 0.012f, legCol);
+            }
+
+            // Legs: front, middle and hind, from the thorax. Tripods: left front, right middle, left hind swing
+            // together, then the others.
+            float[] hipZ = { 0.1f, 0.04f, -0.03f };
+            Vector3[] footRest = { new Vector3(0.27f, 0, 0.33f), new Vector3(0.33f, 0, 0.03f), new Vector3(0.3f, 0, -0.33f) };
+            float cycle = 2f * Mathf.PI * frame / AntFrames;
+            for (int i = -1; i <= 1; i += 2)
+            {
+                for (int l = 0; l < 3; l++)
+                {
+                    Vector3 hip = new Vector3(i * 0.05f, 0.14f, hipZ[l] + (queen ? 0.05f : 0f));
+                    Vector3 foot, knee;
+                    if (dead)
+                    {
+                        // Curled in under the (upturned) body.
+                        knee = hip + new Vector3(i * 0.12f, -0.1f, (l - 1) * -0.05f);
+                        foot = hip + new Vector3(i * 0.05f, -0.2f, (l - 1) * -0.08f);
+                    }
+                    else
+                    {
+                        bool groupA = (l == 1) == (i > 0);
+                        float ph = cycle + (groupA ? 0f : Mathf.PI);
+                        foot = footRest[l];
+                        foot.x *= i;
+                        foot.z += Mathf.Sin(ph) * 0.09f;
+                        foot.y = Mathf.Max(0f, Mathf.Cos(ph)) * 0.05f;
+                        knee = Vector3.Lerp(hip, foot, 0.45f);
+                        knee.x = i * Mathf.Max(Mathf.Abs(knee.x), Mathf.Abs(foot.x) * 0.7f);
+                        knee.y = 0.27f + foot.y * 0.5f;
+                    }
+                    b.Limb(hip, knee, 0.03f, 0.022f, legCol);
+                    b.Limb(knee, foot, 0.022f, 0.012f, legCol);
+                }
+            }
+            string name = (caste == Soldier ? "Soldier" : caste == Queen ? "Queen" : "Ant") + (dead ? " (dead)" : " " + frame);
+            return b.ToMesh("Ant Colony " + name);
+        }
+
+        // A quad on the x/z plane, 1 x 1, centred; uv v runs along +z.
         public static Mesh Quad()
         {
             var m = new Mesh { name = "Ant Sprite Quad" };

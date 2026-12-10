@@ -3,7 +3,7 @@
 //
 //  Ant Colony mode's page on the panel, built at startup from a copy of the Wind Simulation page (its title, a
 //  slider row and a toggle row) plus copies of the Water page's button, like the volcano page: a status line
-//  (the colony's numbers and what just happened), Water Level, "Show scent trails", and Drop Food, Add Spider,
+//  (the colony's numbers and what just happened), Water Level, "Dirt and grass ground", "Show scent trails", and Drop Food, Add Spider,
 //  Add Grasshopper and New Colony. Exit Simulation (the panel's own button) leaves the mode.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -19,7 +19,7 @@ namespace ARSandbox.AntColony
         private AntColonyMode mode;
         private Slider waterSlider;
         private UI_SliderText waterText;
-        private Toggle scentToggle;
+        private Toggle scentToggle, groundToggle;
         private Text statusText;
         private float nextStatus;
 
@@ -119,6 +119,19 @@ namespace ARSandbox.AntColony
             SetText(sliderRow, "SliderMinTitle", "Dry");
             SetText(sliderRow, "SliderMaxTitle", "Flooded");
 
+            // Dirt and grass (a copy of the toggle row, made before it's changed).
+            GameObject groundRow = Instantiate(toggleRow.gameObject, panel, false);
+            groundRow.name = "NaturalGroundToggle";
+            groundRow.transform.SetSiblingIndex(index++);
+            groundToggle = groundRow.GetComponentInChildren<Toggle>(true);
+            if (groundToggle != null)
+            {
+                groundToggle.onValueChanged = new Toggle.ToggleEvent();
+                groundToggle.SetIsOnWithoutNotify(mode.NaturalGround);
+                groundToggle.onValueChanged.AddListener(mode.SetNaturalGround);
+            }
+            SetText(groundRow.transform, "Description", "Dirt and grass ground");
+
             // Scent trails.
             toggleRow.SetSiblingIndex(index++);
             toggleRow.name = "ShowScentToggle";
@@ -173,6 +186,7 @@ namespace ARSandbox.AntColony
             if (waterSlider != null) waterSlider.SetValueWithoutNotify(mode.WaterLevel);
             if (waterText != null) waterText.UpdateText(mode.WaterLevel);
             if (scentToggle != null) scentToggle.SetIsOnWithoutNotify(mode.ShowScent);
+            if (groundToggle != null) groundToggle.SetIsOnWithoutNotify(mode.NaturalGround);
         }
 
         private void Update()

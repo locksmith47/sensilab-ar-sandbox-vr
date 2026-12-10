@@ -1,8 +1,8 @@
 //
 //  AntColonyRenderer.cs
 //
-//  Draws the ant colony on the tray (SandboxVRCamera.DrawOnTray): the ants as the original sandbox's top-down
-//  sprites on quads that lie on the slope under them (walk-cycle frames while they move), the crumbs they carry,
+//  Draws the ant colony on the tray (SandboxVRCamera.DrawOnTray): the ants as low-poly 3D models standing on the
+//  slope under them (a frame of their walk each, by how far they've walked), the crumbs they carry,
 //  spiders and grasshoppers (bodies plus leg segments posed each frame), berries, food piles and nests (low-poly
 //  meshes, AntColonyMeshes), then the water level and the scent trails over the sand. Everything is instanced:
 //  instances are gathered once a frame in Build and the draws added to the tray's command buffer in Draw.
@@ -30,52 +30,43 @@ namespace ARSandbox.AntColony
         {
             public Mesh Mesh;
             public Material Material;
-            public Texture Texture;
             public int Count;
             public readonly List<Matrix4x4[]> Matrices = new List<Matrix4x4[]>();
             public readonly List<Vector4[]> Colours = new List<Vector4[]>();
-            public readonly List<Vector4[]> Rects = new List<Vector4[]>();
             public readonly List<MaterialPropertyBlock> Blocks = new List<MaterialPropertyBlock>();
 
-            public void Add(Matrix4x4 m, Color c, Vector4 rect)
+            public void Add(Matrix4x4 m, Color c)
             {
                 int k = Count / Chunk, i = Count % Chunk;
                 if (k >= Matrices.Count)
                 {
                     Matrices.Add(new Matrix4x4[Chunk]);
                     Colours.Add(new Vector4[Chunk]);
-                    Rects.Add(new Vector4[Chunk]);
                     Blocks.Add(new MaterialPropertyBlock());
                 }
                 Matrices[k][i] = m;
                 Colours[k][i] = c;
-                Rects[k][i] = rect;
                 Count++;
             }
 
-            public void Draw(CommandBuffer buffer, Vector4 light, bool sprite)
+            public void Draw(CommandBuffer buffer, Vector4 light)
             {
                 for (int k = 0; k * Chunk < Count; k++)
                 {
                     int n = Mathf.Min(Chunk, Count - k * Chunk);
                     MaterialPropertyBlock b = Blocks[k];
                     b.SetVectorArray("_Color", Colours[k]);
-                    if (sprite)
-                    {
-                        b.SetVectorArray("_UVRect", Rects[k]);
-                        b.SetTexture("_MainTex", Texture);
-                    }
                     b.SetVector("_LightDir", light);
                     buffer.DrawMeshInstanced(Mesh, 0, Material, 0, Matrices[k], n, b);
                 }
             }
         }
 
-        private Material spriteMaterial, bodyMaterial, overlayMaterial;
-        private Batch walk, soldier, queen, deadAnt, deadAnt2, deadSoldier;
+        private Material bodyMaterial, overlayMaterial;
+        private readonly Batch[,] ants = new Batch[3, AntColonyMeshes.AntFrames];
+        private readonly Batch[] deadAnts = new Batch[3];
         private Batch bits, berries, spiders, hoppers, legs, nests, brokenNests;
         private readonly Batch[] foods = new Batch[FoodSource.Types];
-        private readonly List<Batch> spriteBatches = new List<Batch>();
         private readonly List<Batch> bodyBatches = new List<Batch>();
         private Mesh waterQuad, scentMesh;
         private MaterialPropertyBlock overlayBlock;
@@ -86,33 +77,29 @@ namespace ARSandbox.AntColony
         private Vector2 half;
         private AntColonySim sim;
 
-        public bool Ready { get { return spriteMaterial != null; } }
+        public bool Ready { get { return bodyMaterial != null; } }
 
         public bool EnsureResources()
         {
-            if (spriteMaterial != null) return true;
+            if (bodyMaterial != null) return true;
             if (failed) return false;
-            Shader sprite = Resources.Load<Shader>("AntColony/AntSprite");
             Shader body = Resources.Load<Shader>("AntColony/AntBody");
             Shader overlay = Resources.Load<Shader>("AntColony/AntOverlay");
-            if (sprite == null || body == null || overlay == null || !sprite.isSupported || !body.isSupported || !SystemInfo.supportsInstancing)
+            if (body == null || overlay == null || !body.isSupported || !SystemInfo.supportsInstancing)
             {
                 Debug.LogWarning("[AntColony] Shaders missing or instancing unsupported; the colony can't be drawn");
                 failed = true;
                 return false;
             }
-            spriteMaterial = new Material(sprite) { name = "Ant Sprites", enableInstancing = true };
             bodyMaterial = new Material(body) { name = "Ant Colony Bodies", enableInstancing = true };
             overlayMaterial = new Material(overlay) { name = "Ant Colony Overlay" };
             overlayBlock = new MaterialPropertyBlock();
 
-            Mesh quad = AntColonyMeshes.Quad();
-            walk = SpriteBatch(quad, "AntColony/AntWalk");
-            soldier = SpriteBatch(quad, "AntColony/SoldierAnt");
-            queen = SpriteBatch(quad, "AntColony/QueenAnt");
-            deadAnt = SpriteBatch(quad, "AntColony/DeadAnt");
-            deadAnt2 = SpriteBatch(quad, "AntColony/DeadAnt2");
-            deadSoldier = SpriteBatch(quad, "AntColony/DeadSoldierAnt");
+            for (int c = 0; c < 3; c++)
+            {
+                for (int f = 0; f < AntColonyMeshes.AntFrames; f++) ants[c, f] = BodyBatch(AntColonyMeshes.Ant(c, f, false));
+                deadAnts[c] = BodyBatch(AntColonyMeshes.Ant(c, 0, true));
+            }
 
             bits = BodyBatch(AntColonyMeshes.Bit());
             berries = BodyBatch(AntColonyMeshes.Berry());
@@ -127,14 +114,6 @@ namespace ARSandbox.AntColony
             return true;
         }
 
-        private Batch SpriteBatch(Mesh quad, string texture)
-        {
-            var b = new Batch { Mesh = quad, Material = spriteMaterial, Texture = Resources.Load<Texture2D>(texture) };
-            if (b.Texture == null) Debug.LogWarning("[AntColony] Missing sprite " + texture);
-            spriteBatches.Add(b);
-            return b;
-        }
-
         private Batch BodyBatch(Mesh mesh)
         {
             var b = new Batch { Mesh = mesh, Material = bodyMaterial };
@@ -144,21 +123,18 @@ namespace ARSandbox.AntColony
 
         public void Release()
         {
-            foreach (Material m in new[] { spriteMaterial, bodyMaterial, overlayMaterial }) if (m != null) Object.Destroy(m);
+            foreach (Material m in new[] { bodyMaterial, overlayMaterial }) if (m != null) Object.Destroy(m);
             var meshes = new HashSet<Mesh>();
-            foreach (Batch b in spriteBatches) meshes.Add(b.Mesh);
             foreach (Batch b in bodyBatches) meshes.Add(b.Mesh);
             meshes.Add(waterQuad);
             meshes.Add(scentMesh);
             foreach (Mesh m in meshes) if (m != null) Object.Destroy(m);
-            spriteBatches.Clear();
             bodyBatches.Clear();
-            spriteMaterial = null;
+            bodyMaterial = null;
         }
 
         public void Clear()
         {
-            foreach (Batch b in spriteBatches) b.Count = 0;
             foreach (Batch b in bodyBatches) b.Count = 0;
             sim = null;
         }
@@ -167,7 +143,6 @@ namespace ARSandbox.AntColony
         // `hover`: food held under a still palm before it drops (type, tray-local position, 0..1 grown), or type -1.
         public void Build(AntColonySim s, Matrix4x4 trayLocalToWorld, Vector2 sizeMetres, int hoverType, Vector3 hoverLocal, float hoverGrow)
         {
-            foreach (Batch b in spriteBatches) b.Count = 0;
             foreach (Batch b in bodyBatches) b.Count = 0;
             sim = s;
             trayToWorld = trayLocalToWorld;
@@ -181,7 +156,7 @@ namespace ARSandbox.AntColony
             {
                 float size = 0.026f * Mathf.Lerp(0.2f, 0.6f, hoverGrow);
                 Matrix4x4 m = Matrix4x4.TRS(hoverLocal, Quaternion.Euler(0, hoverGrow * 90f, 0), Vector3.one * size);
-                foods[hoverType].Add(trayToWorld * m, Color.white, Vector4.zero);
+                foods[hoverType].Add(trayToWorld * m, Color.white);
             }
 
             for (int i = 0; i < s.Foragers.Count; i++) AddAnt(s.Foragers[i], AntLengthMetres);
@@ -227,30 +202,39 @@ namespace ARSandbox.AntColony
             return m;
         }
 
-        private static readonly Vector4 FullRect = new Vector4(1, 1, 0, 0);
+        // Ant colours (the instance tint; the models darken the gaster and lighten the legs).
+        public static readonly Color ForagerColour = new Color(0.16f, 0.09f, 0.06f);
+        public static readonly Color FrightenedColour = new Color(0.3f, 0.1f, 0.07f);
+        public static readonly Color SoldierColour = new Color(0.42f, 0.13f, 0.06f);
+        public static readonly Color QueenColour = new Color(0.3f, 0.15f, 0.07f);
+
+        private static int Caste(Agent a)
+        {
+            return a.Kind == AgentKind.Soldier ? AntColonyMeshes.Soldier : a.Kind == AgentKind.Queen ? AntColonyMeshes.Queen : AntColonyMeshes.Forager;
+        }
 
         private void AddAnt(Agent a, float length)
         {
             if (!a.Active) return;
             Vector2 p = a.Pos + a.Lunge;
-            Vector3 up = Normal(p, 1.5f);
-            float side = length / 0.72f;
-            Vector3 pos = Local(p, 0.0012f);
-            float scale = a.Kind == AgentKind.Queen ? a.Shrink : 1f;
-            Matrix4x4 m = trayToWorld * Basis(pos, up, a.Dir, new Vector3(side, side, side) * scale);
-            Color tint = a.Kind == AgentKind.Forager && a.FearMode ? new Color(1f, 0.85f, 0.85f, 1) : Color.white;
-            switch (a.Kind)
-            {
-                case AgentKind.Forager:
-                {
-                    int frame = ((int)(a.WalkPhase / 0.9f) + a.Variant) & 3;
-                    walk.Add(m, tint, new Vector4(0.25f, 0.25f, frame * 0.25f, 0.75f));
-                    if (a.HasFood) AddBit(pos, up, a.Dir, length, a.FoodType);
-                    break;
-                }
-                case AgentKind.Soldier: soldier.Add(m, tint, FullRect); break;
-                case AgentKind.Queen: queen.Add(m, tint, FullRect); break;
-            }
+            // The slope under the whole body (about its length), so neither end sinks into the sand.
+            float reach = Mathf.Max(1.5f, length / U * 0.45f);
+            Vector3 up = Normal(p, reach);
+            float scale = length * (a.Kind == AgentKind.Queen ? a.Shrink : 1f);
+            // Lift by however much the sand under the head or gaster stands above the slope through the middle.
+            float r = a.Dir * Mathf.Deg2Rad;
+            Vector2 f = new Vector2(Mathf.Cos(r), Mathf.Sin(r)) * (length / U * 0.4f);
+            float h = sim.HeightAt(p);
+            float slope = (sim.HeightAt(p + f) - sim.HeightAt(p - f)) * 0.5f;
+            float lift = Mathf.Max(0f, Mathf.Max(sim.HeightAt(p + f) - (h + slope), sim.HeightAt(p - f) - (h - slope)));
+            Vector3 pos = Local(p, 0.0003f + lift);
+            Matrix4x4 m = trayToWorld * Basis(pos, up, a.Dir, Vector3.one * scale);
+            int caste = Caste(a);
+            Color tint = caste == AntColonyMeshes.Soldier ? SoldierColour : caste == AntColonyMeshes.Queen ? QueenColour
+                       : a.FearMode ? FrightenedColour : ForagerColour;
+            int frame = ((int)(a.WalkPhase / (length / U * 0.12f)) + a.Variant) % AntColonyMeshes.AntFrames;
+            ants[caste, frame].Add(m, tint);
+            if (a.Kind == AgentKind.Forager && a.HasFood) AddBit(pos, up, a.Dir, length, a.FoodType);
         }
 
         private static readonly Color[] BitColours =
@@ -262,24 +246,25 @@ namespace ARSandbox.AntColony
         {
             float r = dirDeg * Mathf.Deg2Rad;
             Vector3 f = new Vector3(Mathf.Cos(r), 0, Mathf.Sin(r));
-            Vector3 at = pos + f * (length * 0.55f) + up * 0.0018f;
+            Vector3 at = pos + f * (length * 0.52f) + up * (length * 0.14f);
             Matrix4x4 m = trayToWorld * Basis(at, up, dirDeg, Vector3.one * length * 0.38f);
-            bits.Add(m, BitColours[Mathf.Clamp(type, 0, BitColours.Length - 1)], Vector4.zero);
+            bits.Add(m, BitColours[Mathf.Clamp(type, 0, BitColours.Length - 1)]);
         }
 
         private void AddDead(Agent a, float now)
         {
             float age = now - a.DeathTime;
             float fade = Mathf.Clamp01((sim.DeadFadeSeconds - age) / 5f);
-            float length = a.Kind == AgentKind.Soldier ? SoldierLengthMetres : a.Kind == AgentKind.Queen ? QueenLengthMetres : AntLengthMetres;
-            Vector3 up = Normal(a.Pos, 1.5f);
-            float side = length / 0.72f;
-            Matrix4x4 m = trayToWorld * Basis(Local(a.Pos, 0.001f), up, a.Dir, new Vector3(side, side, side));
-            var tint = new Color(0.8f, 0.8f, 0.8f, 0.5f + 0.5f * fade);
             if (fade <= 0) return;
-            if (a.Kind == AgentKind.Soldier) deadSoldier.Add(m, tint, FullRect);
-            else if (a.Variant == 0) deadAnt.Add(m, tint, FullRect);
-            else deadAnt2.Add(m, tint, FullRect);
+            float length = a.Kind == AgentKind.Soldier ? SoldierLengthMetres : a.Kind == AgentKind.Queen ? QueenLengthMetres : AntLengthMetres;
+            Vector3 up = Normal(a.Pos, Mathf.Max(1.5f, length / U * 0.45f));
+            // On its back (the model turned over about its length), shrinking into the sand as it fades.
+            float scale = length * Mathf.Sqrt(fade);
+            Matrix4x4 m = trayToWorld * Basis(Local(a.Pos, 0f), up, a.Dir, Vector3.one * scale)
+                          * Matrix4x4.Translate(new Vector3(0, 0.3f, 0)) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, 180));
+            int caste = Caste(a);
+            Color c = caste == AntColonyMeshes.Soldier ? SoldierColour : caste == AntColonyMeshes.Queen ? QueenColour : ForagerColour;
+            deadAnts[caste].Add(m, c * 0.8f);
         }
 
         private void AddNest(Nest n, float now)
@@ -289,8 +274,8 @@ namespace ARSandbox.AntColony
             Vector3 pos = Local(n.Pos, -0.001f);
             Matrix4x4 m = trayToWorld * Basis(pos, Vector3.up, 0, new Vector3(size, size * 0.6f, size));
             Color sand = new Color(0.78f, 0.62f, 0.42f);
-            if (n.Destroyed) brokenNests.Add(m, sand * 0.8f, Vector4.zero);
-            else nests.Add(m, sand, Vector4.zero);
+            if (n.Destroyed) brokenNests.Add(m, sand * 0.8f);
+            else nests.Add(m, sand);
         }
 
         private void AddFood(FoodSource f, float now)
@@ -301,7 +286,7 @@ namespace ARSandbox.AntColony
             if (t < 1f) pos.y += f.DropFrom * (1f - t * t);
             Vector3 up = Vector3.Slerp(Vector3.up, Normal(f.Pos, 3f), 0.6f);
             Matrix4x4 m = trayToWorld * Basis(pos, up, f.Rotation, Vector3.one * size);
-            foods[f.Type].Add(m, Color.white, Vector4.zero);
+            foods[f.Type].Add(m, Color.white);
         }
 
         private static readonly Color BerryBlue = new Color(0.22f, 0.24f, 0.55f);
@@ -314,7 +299,7 @@ namespace ARSandbox.AntColony
             float grow = Mathf.Clamp01((now - b.SpawnTime) / 0.3f);
             Matrix4x4 m = trayToWorld * Basis(pos, Vector3.up, b.Dir, Vector3.one * d * grow);
             Color c = b.Variant == 1 ? new Color(0.28f, 0.22f, 0.5f) : b.Variant == 2 ? new Color(0.2f, 0.28f, 0.6f) : BerryBlue;
-            berries.Add(m, c, Vector4.zero);
+            berries.Add(m, c);
         }
 
         // ------ Spiders ------
@@ -338,7 +323,7 @@ namespace ARSandbox.AntColony
             Matrix4x4 frame = Basis(centre, up, dir, Vector3.one);
             if (pitch != 0) frame = frame * Matrix4x4.Rotate(Quaternion.Euler(-pitch, 0, 0));
             if (!s.Alive) frame = frame * Matrix4x4.Translate(new Vector3(0, B * 0.45f, 0)) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, 180));
-            spiders.Add(trayToWorld * frame * Matrix4x4.Scale(Vector3.one * B), SpiderColour, Vector4.zero);
+            spiders.Add(trayToWorld * frame * Matrix4x4.Scale(Vector3.one * B), SpiderColour);
 
             float phase = s.WalkPhase * U / (B * 0.5f) * Mathf.PI + s.Dir * 0.08f;
             for (int side = -1; side <= 1; side += 2)
@@ -387,7 +372,7 @@ namespace ARSandbox.AntColony
             m.SetColumn(1, up * thick);
             m.SetColumn(2, f * len);
             m.SetColumn(3, new Vector4(a.x, a.y, a.z, 1));
-            legs.Add(trayToWorld * m, c, Vector4.zero);
+            legs.Add(trayToWorld * m, c);
         }
 
         // ------ Grasshoppers ------
@@ -408,7 +393,7 @@ namespace ARSandbox.AntColony
             Vector3 centre = Local(g.Pos, hop + (carried ? 0.004f : 0f));
             Matrix4x4 frame = Basis(centre, up, g.Dir, Vector3.one);
             if (!g.Alive) frame = frame * Matrix4x4.Translate(new Vector3(0, G * 0.1f, 0)) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, 90));
-            hoppers.Add(trayToWorld * frame * Matrix4x4.Scale(Vector3.one * G), HopperColour, Vector4.zero);
+            hoppers.Add(trayToWorld * frame * Matrix4x4.Scale(Vector3.one * G), HopperColour);
 
             float extend = hopping ? Mathf.Clamp01(hop / (G * 0.2f)) : 0f;
             for (int side = -1; side <= 1; side += 2)
@@ -436,9 +421,8 @@ namespace ARSandbox.AntColony
         // ------ Drawing ------
         public void Draw(CommandBuffer buffer, Vector4 light)
         {
-            if (spriteMaterial == null || sim == null || !sim.HeightsReady) return;
-            foreach (Batch b in bodyBatches) if (b.Count > 0) b.Draw(buffer, light, false);
-            foreach (Batch b in spriteBatches) if (b.Count > 0 && b.Texture != null) b.Draw(buffer, light, true);
+            if (bodyMaterial == null || sim == null || !sim.HeightsReady) return;
+            foreach (Batch b in bodyBatches) if (b.Count > 0) b.Draw(buffer, light);
 
             overlayBlock.SetVector("_LightDir", light);
             if (sim.WaterHeight >= 0)
