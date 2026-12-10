@@ -3,12 +3,11 @@
 // tray's local space (metres, up = +Y, the sand bed at Y = 0).
 //   Bin        particles into a uniform grid of cells one smoothing radius across (fixed slots per cell; each
 //              cell's count carries the substep's stamp, so the grid never needs clearing)
-//   Predict    gravity and the particle's velocity move it to a predicted position (kept out of hands, tools,
-//              the sand and the pit's walls; a cupped hand is a bowl that holds water in)
-//   Lambda     each particle's density from its neighbours (poly6 kernel) and its density constraint multiplier
-//   Delta      moves that bring the density back to rest (spiky kernel gradient), bounded, colliders again
-//   Final      the last Delta, which also sets the velocity from the substep's move, with XSPH smoothing
-// That is position based fluids: unlike pressure-based SPH it stays calm in deep water and when hands push.
+//   Density    each particle's density from its neighbours (poly6 kernel) and its pressure (Tait, never negative)
+//   Integrate  pressure (spiky kernel), Monaghan artificial viscosity, XSPH smoothing and gravity; then the
+//              particle moves; hands and tools push it (bodies made of spheres), a cupped hand holds it (a bowl),
+//              and it is pushed out of the sand (the rendered sand: Terrain samples the sandbox's procedural
+//              mesh) and kept inside the pit's walls
 // For drawing, the particles that are pooled (on the sand, or in water already there) are splatted into a 2D
 // grid of water depth and flow (Splat), which is smoothed in space and time (Display) into a continuous water
 // surface; Gather lists the grid quads that have water. Particles in the air are flagged as spray drops.
@@ -20,10 +19,8 @@
 #pragma kernel Terrain
 #pragma kernel Spawn
 #pragma kernel Bin
-#pragma kernel Predict
-#pragma kernel Lambda
-#pragma kernel Delta
-#pragma kernel Final
+#pragma kernel Density
+#pragma kernel Integrate
 #pragma kernel Splat
 #pragma kernel Display
 #pragma kernel Gather
@@ -47,8 +44,7 @@ StructuredBuffer<float4> Pos;             // xyz position, w unused
 StructuredBuffer<float4> Vel;             // xyz velocity
 RWStructuredBuffer<float4> PosOut;
 RWStructuredBuffer<float4> VelOut;
-StructuredBuffer<float4> Prev;            // the substep's starting positions (Delta, Final)
-StructuredBuffer<float2> DensityIn;       // density, constraint multiplier (lambda)
+StructuredBuffer<float2> DensityIn;       // density, pressure
 RWStructuredBuffer<float2> DensityOut;
 RWStructuredBuffer<uint> Flags;           // 1 = spray (in the air, drawn as a drop)
 StructuredBuffer<float4> SpawnPos;
@@ -73,8 +69,10 @@ float H;             // smoothing radius
 float H2;
 float Mass;
 float Rho0;          // rest density (the kernel sum of a particle in a full lattice)
-float Relaxation;    // constraint force mixing: softens the density correction (PBF's epsilon)
-float MaxMove;       // the most a particle moves per density round
+float Stiffness;     // Tait B = rho0 c^2 / 7
+float MaxCompression;  // density ratio past which pressure stops growing
+float SoundSpeed;
+float Viscosity;     // Monaghan alpha
 float Xsph;          // XSPH velocity smoothing
 float Poly6;         // 315 / (64 pi h^9)
 float SpikyGrad;     // 45 / (pi h^6)
@@ -93,9 +91,10 @@ float4 BodyBounds[MAX_BODIES];            // per body: centre + radius around al
 StructuredBuffer<float4> Cups;            // threes: centre + radius, opening direction + rim height, velocity
 uint CupCount;
 float CupShell;      // how far outside the bowl a particle is still caught by it
-float CupDrag;       // share of the cup's velocity water in it takes each substep
+float CupFriction;
 // Per hand, 4 uints: water particles in its cup (counted by Splat), then (Probe) the water surface, the ground
-// and the water depth under its palm, as floats.
+// and the water depth under its palm, as floats. Then (Display) the deepest water anywhere, as a float (for
+// choosing the substep: deep water needs smaller steps).
 RWStructuredBuffer<uint> HandInfo;
 float4 ProbeXZ;      // left palm x, z; right palm x, z
 
@@ -195,15 +194,107 @@ void Bin(uint3 id : SV_DispatchThreadID)
 	if (slot < MaxPerCell) CellItems[c * MaxPerCell + slot] = i;
 }
 
-// ------ Colliders (positions only: the solver turns moves into velocity) ------
-// Hands and tools (spheres push water aside), cupped hands (a bowl, the part of a sphere below its rim, that
-// keeps water in), the sand and the pit's walls. Returns the ground height under the particle.
-float Collide(inout float3 p)
+[numthreads(64, 1, 1)]
+void Density(uint3 id : SV_DispatchThreadID)
 {
+	uint i = id.x;
+	if (i >= Count) return;
+	float3 pi = Pos[i].xyz;
+	int3 c = CellOf(pi);
+	float sum = 0;
+	for (int z = -1; z <= 1; z++)
+	for (int y = -1; y <= 1; y++)
+	for (int x = -1; x <= 1; x++)
+	{
+		int3 n = c + int3(x, y, z);
+		if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= GridDim.x || n.y >= GridDim.y || n.z >= GridDim.z) continue;
+		uint cell = CellIndex(n);
+		uint count = CellCountAt(cell);
+		for (uint k = 0; k < count; k++)
+		{
+			float3 d = pi - Pos[CellItems[cell * MaxPerCell + k]].xyz;
+			float r2 = dot(d, d);
+			if (r2 < H2)
+			{
+				float t = H2 - r2;
+				sum += t * t * t;
+			}
+		}
+	}
+	float rho = max(sum * Mass * Poly6, 1e-3);
+	// Capped: water squeezed harder than this (by a hand, or a collapse) pushes back no harder, so it spreads
+	// out over a few steps instead of exploding. (A CPU copy of 15 cm deep water blew up without it.)
+	float ratio = min(rho / Rho0, MaxCompression);
+	float sq = ratio * ratio;
+	float r7 = sq * sq * sq * ratio;
+	float pressure = max(0, Stiffness * (r7 - 1));
+	DensityOut[i] = float2(rho, pressure);
+}
+
+[numthreads(64, 1, 1)]
+void Integrate(uint3 id : SV_DispatchThreadID)
+{
+	uint i = id.x;
+	if (i >= Count) return;
+	float3 pi = Pos[i].xyz;
+	float3 vi = Vel[i].xyz;
+	float2 di = DensityIn[i];
+	float rhoi = di.x;
+	float pTermI = di.y / (rhoi * rhoi);
+	float3 acc = float3(0, -Gravity, 0);
+	float3 smoothV = 0;
+	int3 c = CellOf(pi);
+	for (int z = -1; z <= 1; z++)
+	for (int y = -1; y <= 1; y++)
+	for (int x = -1; x <= 1; x++)
+	{
+		int3 n = c + int3(x, y, z);
+		if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= GridDim.x || n.y >= GridDim.y || n.z >= GridDim.z) continue;
+		uint cell = CellIndex(n);
+		uint count = CellCountAt(cell);
+		for (uint k = 0; k < count; k++)
+		{
+			uint j = CellItems[cell * MaxPerCell + k];
+			if (j == i) continue;
+			float3 d = pi - Pos[j].xyz;
+			float r2 = dot(d, d);
+			if (r2 >= H2) continue;
+			if (r2 < 1e-12)
+			{
+				// On top of each other: nudge apart along x, either way.
+				d = float3(i < j ? 1e-5 : -1e-5, 0, 0);
+				r2 = 1e-10;
+			}
+			float r = sqrt(r2);
+			float hr = H - r;
+			float3 gradW = -SpikyGrad * hr * hr * (d / r);   // points towards j
+			float2 dj = DensityIn[j];
+			float rhoj = dj.x;
+			acc -= Mass * (pTermI + dj.y / (rhoj * rhoj)) * gradW;
+			float3 vj = Vel[j].xyz;
+			float3 vij = vi - vj;
+			float vr = dot(vij, d);
+			if (vr < 0)
+			{
+				float mu = H * vr / (r2 + 0.01 * H2);
+				float piij = -Viscosity * SoundSpeed * mu / (0.5 * (rhoi + rhoj));
+				acc -= Mass * piij * gradW;
+			}
+			float t = H2 - r2;
+			smoothV += (Mass / (0.5 * (rhoi + rhoj))) * (vj - vi) * (t * t * t * Poly6);
+		}
+	}
+	vi += acc * Dt;
+	vi += Xsph * smoothV;
+	float speed = length(vi);
+	if (speed > MaxSpeed) vi *= MaxSpeed / speed;
+	pi += vi * Dt;
+
+	// Hands and tools: spheres push water aside, moving with the body.
 	for (uint body = 0; body < BodyCount; body++)
 	{
 		float4 bound = BodyBounds[body];
-		float3 toBody = p - bound.xyz;
+		float3 toBody = pi - bound.xyz;
 		float reach = bound.w + ParticleRadius;
 		if (bound.w <= 0 || dot(toBody, toBody) > reach * reach) continue;
 		uint first = body * SpheresPerBody;
@@ -211,177 +302,60 @@ float Collide(inout float3 p)
 		for (uint k = first; k < last; k++)
 		{
 			float4 sphere = Spheres[k * 2];
-			float3 q = p - sphere.xyz;
+			float3 q = pi - sphere.xyz;
 			float r = sphere.w + ParticleRadius;
 			float d2 = dot(q, q);
 			if (sphere.w <= 0 || d2 >= r * r) continue;
 			float d = sqrt(d2);
 			float3 nrm = d > 1e-6 ? q / d : float3(0, 1, 0);
-			p = sphere.xyz + nrm * r;
+			pi = sphere.xyz + nrm * r;
+			float3 sv = Spheres[k * 2 + 1].xyz;
+			float3 vr = vi - sv;
+			float vn = dot(vr, nrm);
+			if (vn < 0) vr -= vn * nrm;
+			vi = sv + vr;
 		}
 	}
-	for (uint cup = 0; cup < CupCount; cup++)
-	{
-		float4 a = Cups[cup * 3];
-		float4 b = Cups[cup * 3 + 1];
-		float3 q = p - a.xyz;
-		float d = length(q);
-		float inner = a.w - ParticleRadius;
-		if (dot(q, b.xyz) >= b.w || d <= inner || d >= a.w + CupShell) continue;
-		p = a.xyz + q / max(d, 1e-6) * inner;
-	}
-	float ground = GroundAt(p.xz);
-	p.y = max(p.y, ground + ParticleRadius);
-	float2 lim = Grid2D.zw - ParticleRadius;
-	p.xz = clamp(p.xz, -lim, lim);
-	return ground;
-}
-
-// ------ Solver: position based fluids (Macklin & Mueller 2013) ------
-// Each substep: Predict moves every particle by its velocity and gravity; Bin sorts the predicted positions
-// into the grid; then Iterations rounds of Lambda (density and its constraint multiplier) and Delta (moves
-// that bring each particle's density back to rest, never pulling particles together); the last round is
-// Final, which also sets the velocity from how far the particle went, with XSPH smoothing and friction.
-// Unlike pressure (which needs tiny steps in deep water and blows up when a hand crams particles together),
-// these moves stay bounded, so deep water and hands stay calm at 1/144 s steps.
-
-[numthreads(64, 1, 1)]
-void Predict(uint3 id : SV_DispatchThreadID)
-{
-	uint i = id.x;
-	if (i >= Count) return;
-	float3 v = Vel[i].xyz;
-	v.y -= Gravity * Dt;
-	float speed = length(v);
-	if (speed > MaxSpeed) v *= MaxSpeed / speed;
-	float3 p = Pos[i].xyz + v * Dt;
-	Collide(p);
-	PosOut[i] = float4(p, 0);
-}
-
-// The gradient of particle i's density constraint with respect to its position, from neighbour j (d = pi - pj).
-float3 ConstraintGrad(float3 d, float r2, uint i, uint j)
-{
-	if (r2 < 1e-12)
-	{
-		// On top of each other: push apart along x, either way.
-		d = float3(i < j ? 1e-5 : -1e-5, 0, 0);
-		r2 = 1e-10;
-	}
-	float r = sqrt(r2);
-	float hr = H - r;
-	return -SpikyGrad * hr * hr * (d / r) * (Mass / Rho0);
-}
-
-[numthreads(64, 1, 1)]
-void Lambda(uint3 id : SV_DispatchThreadID)
-{
-	uint i = id.x;
-	if (i >= Count) return;
-	float3 pi = Pos[i].xyz;
-	int3 c = CellOf(pi);
-	float sum = 0, grad2 = 0;
-	float3 gradI = 0;
-	for (int z = -1; z <= 1; z++)
-	for (int y = -1; y <= 1; y++)
-	for (int x = -1; x <= 1; x++)
-	{
-		int3 n = c + int3(x, y, z);
-		if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= GridDim.x || n.y >= GridDim.y || n.z >= GridDim.z) continue;
-		uint cell = CellIndex(n);
-		uint count = CellCountAt(cell);
-		for (uint k = 0; k < count; k++)
-		{
-			uint j = CellItems[cell * MaxPerCell + k];
-			float3 d = pi - Pos[j].xyz;
-			float r2 = dot(d, d);
-			if (r2 >= H2) continue;
-			float t = H2 - r2;
-			sum += t * t * t;
-			if (j == i) continue;
-			float3 g = ConstraintGrad(d, r2, i, j);
-			gradI += g;
-			grad2 += dot(g, g);
-		}
-	}
-	float rho = sum * Mass * Poly6;
-	// Only compression is corrected (C >= 0), so a surface with few neighbours isn't pulled into clumps.
-	float constraint = max(rho / Rho0 - 1, 0);
-	float lambda = -constraint / (grad2 + dot(gradI, gradI) + Relaxation);
-	DensityOut[i] = float2(rho, lambda);
-}
-
-float3 DensityMove(uint i, float3 pi, float lambdaI, out float3 smoothV)
-{
-	float3 vi = (pi - Prev[i].xyz) / Dt;
-	float3 move = 0;
-	smoothV = 0;
-	int3 c = CellOf(pi);
-	for (int z = -1; z <= 1; z++)
-	for (int y = -1; y <= 1; y++)
-	for (int x = -1; x <= 1; x++)
-	{
-		int3 n = c + int3(x, y, z);
-		if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= GridDim.x || n.y >= GridDim.y || n.z >= GridDim.z) continue;
-		uint cell = CellIndex(n);
-		uint count = CellCountAt(cell);
-		for (uint k = 0; k < count; k++)
-		{
-			uint j = CellItems[cell * MaxPerCell + k];
-			if (j == i) continue;
-			float3 pj = Pos[j].xyz;
-			float3 d = pi - pj;
-			float r2 = dot(d, d);
-			if (r2 >= H2) continue;
-			move += (lambdaI + DensityIn[j].y) * ConstraintGrad(d, r2, i, j);
-			float t = H2 - r2;
-			float3 vj = (pj - Prev[j].xyz) / Dt;
-			smoothV += (vj - vi) * (t * t * t * Poly6 * Mass / Rho0);
-		}
-	}
-	// Bounded, so a hand pressing into the water pushes it aside over a few steps rather than flinging it.
-	float len = length(move);
-	if (len > MaxMove) move *= MaxMove / len;
-	return move;
-}
-
-[numthreads(64, 1, 1)]
-void Delta(uint3 id : SV_DispatchThreadID)
-{
-	uint i = id.x;
-	if (i >= Count) return;
-	float3 pi = Pos[i].xyz;
-	float3 smoothV;
-	pi += DensityMove(i, pi, DensityIn[i].y, smoothV);
-	Collide(pi);
-	PosOut[i] = float4(pi, 0);
-}
-
-[numthreads(64, 1, 1)]
-void Final(uint3 id : SV_DispatchThreadID)
-{
-	uint i = id.x;
-	if (i >= Count) return;
-	float3 pi = Pos[i].xyz;
-	float3 smoothV;
-	pi += DensityMove(i, pi, DensityIn[i].y, smoothV);
-	float ground = Collide(pi);
-	float3 v = (pi - Prev[i].xyz) / Dt + Xsph * smoothV;
-	// Sliding on the sand loses a little speed.
-	if (pi.y <= ground + ParticleRadius + 1e-4) v.xz *= 1 - Friction;
-	// Water in a cupped hand is dragged along with it (so it rides with the hand instead of sloshing out).
+	// Cupped hands: a bowl (the part of a sphere below the rim) that holds water in and carries it along.
 	for (uint cup = 0; cup < CupCount; cup++)
 	{
 		float4 a = Cups[cup * 3];
 		float4 b = Cups[cup * 3 + 1];
 		float3 q = pi - a.xyz;
-		if (dot(q, q) < a.w * a.w && dot(q, b.xyz) < b.w + ParticleRadius * 2)
-			v = lerp(v, Cups[cup * 3 + 2].xyz, CupDrag);
+		float d = length(q);
+		float inner = a.w - ParticleRadius;
+		if (dot(q, b.xyz) >= b.w || d <= inner || d >= a.w + CupShell) continue;
+		float3 nrm = q / max(d, 1e-6);
+		pi = a.xyz + nrm * inner;
+		float3 cv = Cups[cup * 3 + 2].xyz;
+		float3 vr = vi - cv;
+		float vn = dot(vr, nrm);
+		if (vn > 0) vr -= vn * nrm;
+		vi = cv + vr * (1 - CupFriction);
 	}
-	float speed = length(v);
-	if (speed > MaxSpeed) v *= MaxSpeed / speed;
+
+	// The sand.
+	float ground = GroundAt(pi.xz);
+	float floorY = ground + ParticleRadius;
+	if (pi.y < floorY)
+	{
+		pi.y = floorY;
+		float e = Grid2D.x;
+		float gx = (GroundAt(pi.xz + float2(e, 0)) - GroundAt(pi.xz - float2(e, 0))) / (2 * e);
+		float gz = (GroundAt(pi.xz + float2(0, e)) - GroundAt(pi.xz - float2(0, e))) / (2 * e);
+		float3 normal = normalize(float3(-gx, 1, -gz));
+		float vn = dot(vi, normal);
+		if (vn < 0) vi -= vn * normal;
+		vi -= (vi - dot(vi, normal) * normal) * Friction;
+	}
+	// The pit's walls.
+	float2 lim = Grid2D.zw - ParticleRadius;
+	if (pi.x < -lim.x) { pi.x = -lim.x; vi.x = max(vi.x, 0); }
+	if (pi.x >  lim.x) { pi.x =  lim.x; vi.x = min(vi.x, 0); }
+	if (pi.z < -lim.y) { pi.z = -lim.y; vi.z = max(vi.z, 0); }
+	if (pi.z >  lim.y) { pi.z =  lim.y; vi.z = min(vi.z, 0); }
 	PosOut[i] = float4(pi, 0);
-	VelOut[i] = float4(v, 0);
+	VelOut[i] = float4(vi, 0);
 }
 
 // ------ Drawing ------
@@ -457,6 +431,7 @@ void Display(uint3 id : SV_DispatchThreadID)
 	float4 prev = PrevDisplay.Load(int3(p, 0));
 	depth = lerp(prev.y, depth, TimeBlend);
 	if (depth < 1e-5) depth = 0;
+	InterlockedMax(HandInfo[8], asuint(depth));   // non-negative floats sort like their bits
 	flow = lerp(prev.zw, flow, TimeBlend);
 	DisplayOut[p] = float4(TerrainIn.Load(int3(p, 0)) + GroundBias + depth, depth, flow);
 }

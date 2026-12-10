@@ -607,6 +607,12 @@ namespace ARSandbox.SphWater
                 for (int ix = 0; ix < n; ix += 2)
                     baseY = Mathf.Max(baseY, GroundLocal(centre.x + (ix - n * 0.5f) * s, centre.y + (iz - n * 0.5f) * s));
             baseY += s;
+            // The block drops onto the lowest ground under it: deep water for a while, which needs small steps.
+            float lowY = baseY;
+            for (int iz = 0; iz < n; iz += 2)
+                for (int ix = 0; ix < n; ix += 2)
+                    lowY = Mathf.Min(lowY, GroundLocal(centre.x + (ix - n * 0.5f) * s, centre.y + (iz - n * 0.5f) * s));
+            fluid.DepthHint(baseY - lowY + FloodLayers * s);
             for (int layer = 0; layer < FloodLayers; layer++)
                 for (int iz = 0; iz < n; iz++)
                     for (int ix = 0; ix < n; ix++)

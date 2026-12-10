@@ -119,8 +119,8 @@ namespace ARSandbox.SphWater
         void Log()
         {
             var f = water.Fluid;
-            string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, held up {6}, cup {7} at {8:F2} m, substeps {9}, step {10:F2} ms (max {11:F2}), rms speed {12:F3} m/s",
-                f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.HeldParticles, water.DebugCup, cupHeight, f.LastSubsteps, f.LastStepMs, maxStepMs, f.RmsSpeed);
+            string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, held up {6}, cup {7} at {8:F2} m, substeps {9}, step {10:F2} ms (max {11:F2}), rms speed {12:F3} m/s, deepest {13:F1} mm, substep 1/{14:F0} s",
+                f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.HeldParticles, water.DebugCup, cupHeight, f.LastSubsteps, f.LastStepMs, maxStepMs, f.RmsSpeed, f.DeepestMetres * 1000, f.SubstepSeconds > 0 ? 1f / f.SubstepSeconds : 0);
             string hand = "";
             if (f != null)
             {
