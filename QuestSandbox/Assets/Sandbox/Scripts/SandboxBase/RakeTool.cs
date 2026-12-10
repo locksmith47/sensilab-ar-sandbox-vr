@@ -45,10 +45,17 @@ namespace ARSandbox
 
         [Header("At half resolution (Settings > Quest)")]
         // The sand is drawn with cells twice as wide then, which smoothed the fine grooves almost away. So the rake
-        // gets fewer, wider-spaced tines (same crossbar), wider grooves and cuts a little deeper than the tines reach.
+        // gets fewer, wider-spaced tines (same crossbar), wider grooves, and every tine touching the sand cuts at
+        // least HalfResMinGrooveDepthMetres deep.
         public float HalfResTineSpacingScale = 2f;
         public float HalfResGrooveScale = 2f;
-        public float HalfResExtraDepthMetres = 0.004f;
+        public float HalfResMinGrooveDepthMetres = 0.007f;
+
+        [Header("Groove depth")]
+        // A tine whose tip is in the sand (or within TouchToleranceMetres above it) cuts at least this deep, so on
+        // uneven sand every tine leaves a line, not only the ones that happen to reach deepest.
+        public float MinGrooveDepthMetres = 0.003f;
+        public float TouchToleranceMetres = 0.003f;
 
         [Header("Smoothing with the back")]
         public bool SmoothWhenFlipped = true;
@@ -309,8 +316,7 @@ namespace ARSandbox
         {
             bool half = tinesForHalf;
             float radius = Mathf.Max(GrooveRadiusMetres * (half ? Mathf.Max(1f, HalfResGrooveScale) : 1f), Sand.PixelMetres * 1.2f);
-            // The ball that cuts sits this far below resting on the tip.
-            float sink = half ? HalfResExtraDepthMetres : 0f;
+            float minDepth = half ? HalfResMinGrooveDepthMetres : MinGrooveDepthMetres;
             float maxStep = DigSpeedMetresPerSecond * Time.deltaTime;
             Vector3 across = Vector3.ProjectOnPlane(transform.right, up);
             across = across.sqrMagnitude > 1e-6f ? across.normalized * (tineSpacing * 0.5f) : Vector3.zero;
@@ -334,7 +340,17 @@ namespace ARSandbox
                 for (int s = 1; s <= steps; s++)
                 {
                     Vector3 p = Vector3.Lerp(from, tip, s / (float)steps);
-                    // A ball resting on the tip: sand above it (within the groove's width) is cut away.
+                    // A ball resting on the tip: sand above it (within the groove's width) is cut away. A tine just
+                    // touching the sand still cuts minDepth: the ball sinks that far below the surface.
+                    float sink = 0f;
+                    Vector2 uv;
+                    float above, surface;
+                    if (minDepth > 0f && Sand.Probe(p, out uv, out above, out surface))
+                    {
+                        float inSand = surface - above;
+                        if (inSand < -TouchToleranceMetres) continue;
+                        sink = Mathf.Max(0f, minDepth - inSand);
+                    }
                     float removed = Sand.CarveAt(p + up * (radius - sink), radius, maxStep, relax: false);
                     if (removed <= 0) continue;
                     changed = true;
