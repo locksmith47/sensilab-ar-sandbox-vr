@@ -143,7 +143,12 @@ namespace ARSandbox.SphWater
             optionsMenu = UI_SphWaterMenu.Build(this, menus);
         }
 
-        // A copy of the Water Simulation button, under it.
+        // The main menu's water button. SPH Water replaces the old (metaball) water simulation there: its button is
+        // copied and the original hidden (the old simulation stays in the project, unused, while
+        // ShowOldWaterButton is off).
+        public static bool ShowOldWaterButton = false;
+        public const string MenuName = "Water";
+
         private bool BuildMainMenuButton()
         {
             if (menuManager.UI_MainMenu == null) return false;
@@ -151,8 +156,10 @@ namespace ARSandbox.SphWater
             if (water == null) return false;
             GameObject copy = Instantiate(water.gameObject, water.parent, false);
             copy.name = "SphWaterBtn";
+            copy.SetActive(true);
             copy.transform.SetSiblingIndex(water.GetSiblingIndex() + 1);
-            foreach (Text text in copy.GetComponentsInChildren<Text>(true)) text.text = "SPH Water";
+            foreach (Text text in copy.GetComponentsInChildren<Text>(true)) text.text = MenuName;
+            if (!ShowOldWaterButton) water.gameObject.SetActive(false);
             Button button = copy.GetComponentInChildren<Button>(true);
             if (button == null) return false;
             button.onClick = new Button.ButtonClickedEvent();
@@ -164,7 +171,7 @@ namespace ARSandbox.SphWater
         public void Open()
         {
             modeSelector.EnableMode(gameObject);
-            if (optionsMenu != null) menuManager.OpenCustomMenu("SPH Water", optionsMenu);
+            if (optionsMenu != null) menuManager.OpenCustomMenu(MenuName, optionsMenu);
         }
 
         // ------ Running ------

@@ -46,7 +46,7 @@ namespace ARSandbox.SphWater
         private bool Fill(UI_MenuManager menus)
         {
             foreach (Text t in GetComponentsInChildren<Text>(true))
-                if (t.text.Contains("Wind")) t.text = t.text.Replace("Wind", "SPH Water");
+                if (t.text.Contains("Wind")) t.text = t.text.Replace("Wind", SphWaterMode.MenuName);
 
             Transform panel = null;
             foreach (Transform t in GetComponentsInChildren<Transform>(true))
