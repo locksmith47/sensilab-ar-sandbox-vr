@@ -4,8 +4,9 @@
 //     draw from SphFluid.compute's Gather), each vertex lifted to the sand plus the water there. Clear and pale
 //     where shallow, deeper blue where deep, with a moving ripple, sky reflection, a sun glint and white foam
 //     where it runs fast.
-//   Pass 1 "Drops": a camera-facing round drop per particle in the air (spray, falling rain), or every particle
-//     when "Show particles" is on.
+//   Pass 1 "Drops": water above the surface (held in a hand, splashing, raining) as soft overlapping blobs
+//     that blend into one mass, streaked along their motion, fading out as they reach the surface so nothing
+//     pops; or every particle when "Show particles" is on.
 // Colour blends over the sand but the eye buffer's alpha is left alone, so the passthrough never shows through
 // the water. Lives in Resources so it is included in builds.
 //
@@ -137,7 +138,7 @@ Shader "Hidden/Sandbox/SphWater"
 		{
 			Name "Drops"
 			Cull Off
-			ZWrite On
+			ZWrite Off
 			ZTest LEqual
 			Blend SrcAlpha OneMinusSrcAlpha, Zero One
 
@@ -149,18 +150,23 @@ Shader "Hidden/Sandbox/SphWater"
 
 			StructuredBuffer<float4> _Pos;
 			StructuredBuffer<float4> _Vel;
-			StructuredBuffer<uint> _Flags;
+			Texture2D<float4> _Display;   // surface height, depth, flow x, flow z (SphFluid.compute)
+			float4 _Size;
+			float4 _Grid;
 			float4x4 _TrayToWorld;
 			float _DropRadius;
+			float _Spacing;
+			float _MinShow;
 			float _ShowAll;
 			float4 _LightDir;
-			float4 _Shallow, _Deep;
+			float4 _Shallow, _Deep, _Sky;
 
 			struct v2f
 			{
 				float4 vertex : SV_POSITION;
-				float2 corner : TEXCOORD0;
-				float speed : TEXCOORD1;
+				float2 corner : TEXCOORD0;   // -1..1 across the blob, x along its streak
+				float fade : TEXCOORD1;
+				float3 world : TEXCOORD2;
 			};
 
 			v2f vert(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -169,18 +175,35 @@ Shader "Hidden/Sandbox/SphWater"
 				uint k = vid % 6;
 				float2 corner = float2(k == 1 || k == 2 || k == 4 ? 1 : -1, k == 2 || k == 4 || k == 5 ? 1 : -1);
 				o.corner = corner;
-				o.speed = length(_Vel[iid].xyz);
-				if (_ShowAll < 0.5 && _Flags[iid] == 0)
+				float3 local = _Pos[iid].xyz;
+
+				// Water that has joined the surface is drawn by it: blobs fade out as they reach it, so nothing
+				// pops, and water above it (held in a hand, splashing, raining) stays liquid-looking blobs.
+				float2 g = (local.xz + _Grid.zw) / _Grid.xy;
+				int2 n = clamp(int2(round(g)), int2(0, 0), int2(_Size.xy) - 1);
+				float4 d = _Display.Load(int3(n, 0));
+				float above = local.y - d.x;
+				float fade = _ShowAll > 0.5 ? 1 : smoothstep(_Spacing * 0.3, _Spacing * 1.6, above);
+				o.fade = fade;
+				if (fade < 0.01)
 				{
-					// Pooled: part of the surface, so no drop. A zero-area triangle draws nothing.
-					o.vertex = float4(0, 0, 2, 1);
+					o.vertex = float4(0, 0, 2, 1);   // zero-area: nothing drawn
+					o.world = 0;
 					return o;
 				}
-				float3 centre = mul(_TrayToWorld, float4(_Pos[iid].xyz, 1)).xyz;
-				float3 right = UNITY_MATRIX_V[0].xyz;
-				float3 up = UNITY_MATRIX_V[1].xyz;
-				float3 world = centre + (right * corner.x + up * corner.y) * _DropRadius;
+
+				// A camera-facing quad, stretched along the motion so fast drops read as streaks, not balls.
+				float3 centre = mul(_TrayToWorld, float4(local, 1)).xyz;
+				float3 vel = mul((float3x3)_TrayToWorld, _Vel[iid].xyz);
+				float3 toCam = normalize(_WorldSpaceCameraPos - centre);
+				float3 along = vel - toCam * dot(vel, toCam);
+				float speed = length(along);
+				along = speed > 1e-4 ? along / speed : UNITY_MATRIX_V[1].xyz;
+				float3 across = normalize(cross(toCam, along));
+				float stretch = 1 + min(speed * 0.035, 0.03) / _DropRadius;
+				float3 world = centre + along * corner.x * _DropRadius * stretch + across * corner.y * _DropRadius;
 				o.vertex = mul(UNITY_MATRIX_VP, float4(world, 1));
+				o.world = world;
 				return o;
 			}
 
@@ -188,13 +211,18 @@ Shader "Hidden/Sandbox/SphWater"
 			{
 				float r2 = dot(i.corner, i.corner);
 				clip(1 - r2);
-				// Shade as a little sphere lit from above-ish.
+				// Soft-edged blobs that overlap their neighbours and blend into one mass of water, lit as if
+				// they were a rounded surface: body colour, sky at the rim, a sun glint.
 				float3 n = float3(i.corner, sqrt(1 - r2));
-				float light = 0.55 + 0.45 * saturate(dot(n, normalize(float3(-0.4, 0.6, 0.7))));
-				float3 c = lerp(_Shallow.rgb, _Deep.rgb, 0.35) * light;
-				c += pow(saturate(dot(n, normalize(float3(-0.3, 0.5, 0.8)))), 30) * 0.6;
-				c = lerp(c, float3(0.92, 0.96, 1.0), saturate((i.speed - 0.8) * 0.6));
-				return fixed4(c, 0.9);
+				float rim = 1 - n.z;
+				float3 body = lerp(_Shallow.rgb, _Deep.rgb, 0.45);
+				float3 h = normalize(float3(-0.35, 0.55, 0.75));
+				float spec = saturate(dot(n, h));
+				spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec;   // ^32
+				float3 c = lerp(body, _Sky.rgb, rim * rim * 0.7) + spec * 0.7;
+				float edge = 1 - r2;
+				float alpha = saturate(edge * edge * 1.6) * 0.85 * i.fade;
+				return fixed4(c, alpha);
 			}
 			ENDCG
 		}

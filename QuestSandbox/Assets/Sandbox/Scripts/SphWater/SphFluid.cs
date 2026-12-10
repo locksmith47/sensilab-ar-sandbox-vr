@@ -497,9 +497,14 @@ namespace ARSandbox.SphWater
             {
                 dropBlock.SetBuffer("_Pos", posA);
                 dropBlock.SetBuffer("_Vel", velA);
-                dropBlock.SetBuffer("_Flags", flags);
+                dropBlock.SetTexture("_Display", displayA);
+                dropBlock.SetVector("_Size", new Vector4(SurfaceWidth, SurfaceHeight, 0, 0));
+                dropBlock.SetVector("_Grid", grid);
                 dropBlock.SetMatrix("_TrayToWorld", trayToWorld);
-                dropBlock.SetFloat("_DropRadius", Spacing * (ShowParticles ? 0.5f : 0.6f));
+                // Blobs overlap their neighbours (the spacing) so held or splashing water reads as one mass.
+                dropBlock.SetFloat("_DropRadius", Spacing * (ShowParticles ? 0.5f : 1.05f));
+                dropBlock.SetFloat("_Spacing", Spacing);
+                dropBlock.SetFloat("_MinShow", MinShowMetres);
                 dropBlock.SetFloat("_ShowAll", ShowParticles ? 1 : 0);
                 dropBlock.SetVector("_LightDir", lightDirection);
                 buffer.DrawProcedural(Matrix4x4.identity, material, 1, MeshTopology.Triangles, 6, Count, dropBlock);
