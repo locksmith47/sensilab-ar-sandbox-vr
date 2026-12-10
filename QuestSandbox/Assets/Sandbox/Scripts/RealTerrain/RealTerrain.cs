@@ -524,7 +524,14 @@ namespace ARSandbox.RealTerrain
             float fit = relief > MaxReliefMetres ? MaxReliefMetres / relief : 1f;
             UsedExaggeration = Exaggeration * fit;
             float scale = trayPerGround * UsedExaggeration / metresPerUnit;
-            float base01 = BaseMetres / metresPerUnit;
+            // Contours at round real heights: a round interval (about ContourTarget lines over the place), and the
+            // bed at a multiple of it, so every line (k intervals above the bed) is a round height. Labels in metres.
+            float depthRange = DepthSource.FarDepth - DepthSource.NearDepth;   // mm-like units per height 1
+            float unitsPerMetre = scale * depthRange;
+            float interval = NiceInterval(Mathf.Max(MinContourUnits / unitsPerMetre, (max - min) / ContourTarget));
+            float bedElevation = Mathf.Floor((min - BaseMetres / metresPerUnit / scale) / interval) * interval;
+            float base01 = (min - bedElevation) * scale;
+            SetContours(interval * unitsPerMetre, bedElevation, interval);
             // Stretched a long way (flat places), the height data's noise (a few metres) becomes spikes: take it out,
             // more the more it's stretched. Real landforms that tall are wider than a few samples, so they stay.
             float noiseInTray = DataNoiseMetres * trayPerGround * UsedExaggeration;
@@ -549,6 +556,50 @@ namespace ARSandbox.RealTerrain
             highestMetres = max;
         }
         private float lowestMetres, highestMetres;
+
+        // ------ Contours in real metres ------
+        public float ContourTarget = 10f;      // about this many contour lines over a place
+        public float MinContourUnits = 10f;    // contour spacing at least this (sandbox depth mm), so lines don't crowd
+        private float savedContourSpacing = -1;
+        private TopographyLabelManager labelManager;
+
+        private static float NiceInterval(float metres)
+        {
+            float[] steps = { 1, 2, 2.5f, 5 };
+            float p = Mathf.Pow(10, Mathf.Floor(Mathf.Log10(Mathf.Max(0.1f, metres))));
+            foreach (float s in steps) if (s * p >= metres) return s * p;
+            return 10 * p;
+        }
+
+        // Major contours every `units` of sandbox depth from the bed, labelled bed + k * interval metres.
+        private void SetContours(float units, float bedElevation, float interval)
+        {
+            Sandbox sandbox = VRCamera.Sandbox;
+            if (savedContourSpacing < 0) savedContourSpacing = sandbox.MajorContourSpacing;
+            sandbox.UI_ChangeMajorContourSpacing(units * 2f);   // the slider's value is twice the spacing
+            TopographyLabel.TextOverride = k =>
+            {
+                float metres = bedElevation + k * interval;
+                return (interval < 1f ? metres.ToString("0.0") : metres.ToString("0")) + " m";
+            };
+            RefreshLabels();
+        }
+
+        private void RestoreContours()
+        {
+            TopographyLabel.TextOverride = null;
+            if (savedContourSpacing > 0) VRCamera.Sandbox.UI_ChangeMajorContourSpacing(savedContourSpacing * 2f);
+            savedContourSpacing = -1;
+            RefreshLabels();
+        }
+
+        private void RefreshLabels()
+        {
+            if (labelManager == null) labelManager = FindFirstObjectByType<TopographyLabelManager>(FindObjectsInactive.Include);
+            if (labelManager == null || !VRCamera.Sandbox.SandboxReady) return;
+            labelManager.UpdateMaxElevationLevel();
+            labelManager.RefreshLabelText();
+        }
         private int lastDenoise;
         // Typical noise in the terrain tiles' heights (SRTM is a few metres), and the size in the tray, metres, at
         // which it starts to show as spikes.
@@ -635,6 +686,7 @@ namespace ARSandbox.RealTerrain
             imageTexture = null;
             ApplyImagery();
             SandboxVRCamera.LayerGroundScale = 0;
+            RestoreContours();
             SetSmoothing(true);
             DepthSource.GeneratePerlin(DepthSource.PerlinSeed);
             Status = "Search for a place, or try a sample";

@@ -270,9 +270,14 @@ namespace ARSandbox
 
         public void UpdateMaxElevationLevel()
         {
-            MaxElevationLevel = Mathf.CeilToInt((sandboxDescriptor.MaxDepth - sandboxDescriptor.MinDepth) / Sandbox.MajorContourSpacing);
+            // At most the contour processor's 64 levels (a fine spacing could ask for more).
+            MaxElevationLevel = Mathf.Min(64, Mathf.CeilToInt((sandboxDescriptor.MaxDepth - sandboxDescriptor.MinDepth) / Sandbox.MajorContourSpacing));
             UpdateLabelText();
         }
+
+        public IReadOnlyList<TopographyLabel> Labels { get { return ActiveTopographyTexts; } }
+        // Re-text every label (after TopographyLabel.TextOverride changes).
+        public void RefreshLabelText() { UpdateLabelText(); }
 
         void DestroyAllLabels()
         {

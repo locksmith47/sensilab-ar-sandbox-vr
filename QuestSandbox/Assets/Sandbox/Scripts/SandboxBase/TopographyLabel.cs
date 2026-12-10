@@ -32,6 +32,12 @@ namespace ARSandbox
         public MeshRenderer MeshRenderer;
 
         public ContourLabelProps ContourLabelProps { get; private set; }
+        // The label's text (also drawn as crisp text facing the viewer by VRContourLabels).
+        public string Text { get; private set; }
+        // VR: the text isn't baked into the map (VRContourLabels draws it); only the gap in the contour line is.
+        public static bool HideBakedText;
+        // Text for a contour level (a loaded real place gives its real heights); null = the elevation settings.
+        public static System.Func<int, string> TextOverride;
         private Sandbox sandbox;
         private SandboxDescriptor sandboxDescriptor;
 
@@ -44,8 +50,12 @@ namespace ARSandbox
         }
         public void UpdateDepthText(int depthOffset, float depthStep)
         {
-            TextMesh.text = (depthOffset + ContourLabelProps.Depth * depthStep).ToString("f0");
+            Text = TextOverride != null ? TextOverride(ContourLabelProps.Depth)
+                                        : (depthOffset + ContourLabelProps.Depth * depthStep).ToString("f0");
+            TextMesh.text = Text;
+            MeshRenderer.enabled = true;   // sized while visible
             UpdateMaskSize();
+            MeshRenderer.enabled = !HideBakedText;
         }
         public void UpdateProps(ContourLabelProps contourLabelProps)
         {

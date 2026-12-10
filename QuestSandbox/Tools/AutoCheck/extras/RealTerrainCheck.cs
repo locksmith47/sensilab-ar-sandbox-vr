@@ -157,6 +157,15 @@ namespace ARSandbox.RealTerrain
         void Log()
         {
             var s = terrain.VRCamera.Sandbox;
+            var lm = FindFirstObjectByType<TopographyLabelManager>();
+            string labels = "";
+            if (lm != null && lm.Labels != null)
+            {
+                for (int i = 0; i < lm.Labels.Count && i < 8; i++) labels += lm.Labels[i].Text + "; ";
+                labels = lm.Labels.Count + " labels: " + labels;
+            }
+            var vrl = FindFirstObjectByType<VRContourLabels>();
+            Debug.Log("[RealTerrainCheck] contour spacing " + s.MajorContourSpacing + ", " + labels + " VR labels " + (vrl != null ? vrl.transform.childCount + " (" + vrl.GetComponentsInChildren<TextMesh>().Length / 2 + " shown)" : "none"));
             Debug.Log(string.Format("[RealTerrainCheck] frame {0}: loaded {1}, \"{2}\", used x{3:F2}, blur {4}/{5}",
                 frame, terrain.Loaded, terrain.Status.Replace("\n", " | "), terrain.UsedExaggeration, s.BlurSigma, s.DownsampledBlurSigma));
         }

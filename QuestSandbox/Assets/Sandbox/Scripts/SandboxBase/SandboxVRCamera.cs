@@ -133,6 +133,7 @@ namespace ARSandbox
             MapOverlayOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat(OpacityKey, MapOverlayOpacity));
             ShowDigLayers = PlayerPrefs.GetInt(DigLayersKey, ShowDigLayers ? 1 : 0) == 1;
             AddSandLookSettingsTab();
+            VRContourLabels.Attach(this);
         }
 
         public void SetShowSand(bool show)
