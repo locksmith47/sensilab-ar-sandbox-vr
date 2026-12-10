@@ -48,8 +48,9 @@ namespace ARSandbox.RealTerrain
         public bool Satellite = true;
         public bool ShowHeightMap = false;
         // Height-map samples per tray width the tiles are chosen for (about the sand grid's width).
-        public int TargetSamples = 512;
-        public int ImageMaxTiles = 6;   // per side
+        public const int TargetSamples = 512;
+        public const int TerrainMaxTiles = 8, ImageMaxTiles = 6;   // per side
+        public const int ImageSamplesPerHeight = 2;
 
         [Serializable]
         public struct SamplePlace
@@ -59,7 +60,9 @@ namespace ARSandbox.RealTerrain
             public int AreaIndex;
             public float Exaggeration;
         }
-        public SamplePlace[] Samples =
+        public SamplePlace[] Samples = DefaultSamples;
+        // Shipped in the landmark pack (heights + satellite at their own area), so they load without the internet.
+        public static readonly SamplePlace[] DefaultSamples =
         {
             new SamplePlace { Name = "Uluru", Lat = -25.3444, Lon = 131.0369, AreaIndex = 5, Exaggeration = 3f },
             new SamplePlace { Name = "Mount Fuji", Lat = 35.3606, Lon = 138.7274, AreaIndex = 8, Exaggeration = 1.5f },
@@ -278,7 +281,7 @@ namespace ARSandbox.RealTerrain
             StartCoroutine(LoadRoutine(++loadVersion));
         }
 
-        private struct Area
+        public struct Area
         {
             public int Zoom;
             public Vector2d Centre;      // global pixels at Zoom
@@ -290,16 +293,22 @@ namespace ARSandbox.RealTerrain
         private Area AreaAt(double metresPerSample, int maxZoom, int maxTilesPerSide)
         {
             Vector2 size = VRCamera.SandpitSizeMetres();
-            double widthM = AreaKm * 1000.0;
-            double heightM = widthM * size.y / size.x;
-            double zf = Math.Log(MapTiles.MetresPerPixel(Lat, 0) / Math.Max(0.01, metresPerSample), 2);
+            return AreaFor(Lat, Lon, AreaKm * 1000.0, size.y / size.x, metresPerSample, maxZoom, maxTilesPerSide);
+        }
+
+        // Also used by the landmark pack builder (Editor/LandmarkPackBuilder), so it fetches the same tiles.
+        public static Area AreaFor(double lat, double lon, double widthM, double aspect, double metresPerSample,
+                                   int maxZoom, int maxTilesPerSide)
+        {
+            double heightM = widthM * aspect;
+            double zf = Math.Log(MapTiles.MetresPerPixel(lat, 0) / Math.Max(0.01, metresPerSample), 2);
             int z = Mathf.Clamp((int)Math.Round(zf), 0, maxZoom);
             Area a = new Area();
             while (true)
             {
                 a.Zoom = z;
-                a.Centre = MapTiles.LatLonToPixel(Lat, Lon, z);
-                double mpp = MapTiles.MetresPerPixel(Lat, z);
+                a.Centre = MapTiles.LatLonToPixel(lat, lon, z);
+                double mpp = MapTiles.MetresPerPixel(lat, z);
                 a.HalfW = widthM / 2 / mpp;
                 a.HalfH = heightM / 2 / mpp;
                 a.TileX0 = (int)Math.Floor((a.Centre.x - a.HalfW) / MapTiles.TileSize);
@@ -312,7 +321,7 @@ namespace ARSandbox.RealTerrain
             return a;
         }
 
-        private static List<MapTiles.Request> Requests(MapTiles.Source source, Area a)
+        public static List<MapTiles.Request> Requests(MapTiles.Source source, Area a)
         {
             var list = new List<MapTiles.Request>();
             int n = 1 << a.Zoom;
@@ -337,7 +346,7 @@ namespace ARSandbox.RealTerrain
 
             // Heights.
             Point frame = DepthSource.GetFrameSize();
-            Area a = AreaAt(AreaKm * 1000.0 / TargetSamples, MapTiles.MaxZoom(MapTiles.Source.Terrain), 8);
+            Area a = AreaAt(AreaKm * 1000.0 / TargetSamples, MapTiles.MaxZoom(MapTiles.Source.Terrain), TerrainMaxTiles);
             List<MapTiles.Request> tiles = Requests(MapTiles.Source.Terrain, a);
             yield return MapTiles.FetchAll(tiles, 4, cancelled);
             if (cancelled()) yield break;
@@ -409,8 +418,8 @@ namespace ARSandbox.RealTerrain
             ApplyHeights();
             SetSmoothing(false);
             if (missing > 0) Debug.LogWarning("[RealTerrain] " + missing + " of " + tiles.Count + " height tiles missing");
-            Debug.Log(string.Format("[RealTerrain] {0} ({1:F4}, {2:F4}): {3} km, height tiles z{4} {5}x{6} ({7} cached)",
-                PlaceName, Lat, Lon, AreaKm, a.Zoom, a.TilesX, a.TilesY, tiles.FindAll(t => t.FromCache).Count));
+            Debug.Log(string.Format("[RealTerrain] {0} ({1:F4}, {2:F4}): {3} km, height tiles z{4} {5}x{6} ({7} cached, {8} from the pack)",
+                PlaceName, Lat, Lon, AreaKm, a.Zoom, a.TilesX, a.TilesY, tiles.FindAll(t => t.FromCache).Count, tiles.FindAll(t => t.FromPack).Count));
 
             yield return LoadImagery(version);
         }
@@ -437,7 +446,7 @@ namespace ARSandbox.RealTerrain
             NotifyChanged();
 
             // About two image pixels per sand sample, within ImageMaxTiles a side.
-            Area a = AreaAt(AreaKm * 1000.0 / (TargetSamples * 2), MapTiles.MaxZoom(source), ImageMaxTiles);
+            Area a = AreaAt(AreaKm * 1000.0 / (TargetSamples * ImageSamplesPerHeight), MapTiles.MaxZoom(source), ImageMaxTiles);
             List<MapTiles.Request> tiles = Requests(source, a);
             yield return MapTiles.FetchAll(tiles, source == MapTiles.Source.StreetMap ? 2 : 4, cancelled);
             if (cancelled()) yield break;
@@ -492,9 +501,9 @@ namespace ARSandbox.RealTerrain
             imageScale = new Vector2((float)(2 * a.HalfW / mw), (float)(2 * a.HalfH / mh));
             ApplyImagery();
             Busy = false;
-            Debug.Log(string.Format("[RealTerrain] {0}: {1} tiles z{2} {3}x{4}, {5} loaded ({6} cached){7}",
+            Debug.Log(string.Format("[RealTerrain] {0}: {1} tiles z{2} {3}x{4}, {5} loaded ({6} cached, {8} from the pack){7}",
                 PlaceName, source, a.Zoom, a.TilesX, a.TilesY, loaded, tiles.FindAll(t => t.FromCache).Count,
-                error != null ? ", error " + error : ""));
+                error != null ? ", error " + error : "", tiles.FindAll(t => t.FromPack).Count));
             UpdateStatus(loaded == 0 ? "no imagery" + (error != null ? " (" + error + ")" : "") : null);
         }
 
@@ -523,9 +532,12 @@ namespace ARSandbox.RealTerrain
             if (noiseInTray > NoiseVisibleMetres && frame.x * frame.y == elevations.Length)
             {
                 source = Median3(elevations, frame.x, frame.y);
-                int passes = Mathf.Clamp(Mathf.RoundToInt(noiseInTray / NoiseVisibleMetres) - 1, 0, 4);
-                for (int p = 0; p < passes; p++) source = Box3(source, frame.x, frame.y);
-                lastDenoise = passes + 1;
+                // A Gaussian up to NoiseBlurMetres of ground (the data's noise is blobs a few of its 30-90 m
+                // samples wide), growing with how far the noise shows above NoiseVisibleMetres.
+                float t = Mathf.Clamp01((noiseInTray / NoiseVisibleMetres - 1f) / 4f);
+                float sigmaPx = t * NoiseBlurMetres / (AreaKm * 1000f / frame.x);
+                if (sigmaPx > 0.5f) source = Gaussian(source, frame.x, frame.y, Mathf.Min(sigmaPx, 12f));
+                lastDenoise = Mathf.RoundToInt(sigmaPx * AreaKm * 1000f / frame.x);
             }
             else lastDenoise = 0;
             var heights = new float[elevations.Length];
@@ -540,6 +552,7 @@ namespace ARSandbox.RealTerrain
         // which it starts to show as spikes.
         public float DataNoiseMetres = 3f;
         public float NoiseVisibleMetres = 0.002f;
+        public float NoiseBlurMetres = 70f;
 
         private static float[] Median3(float[] src, int w, int h)
         {
@@ -561,19 +574,29 @@ namespace ARSandbox.RealTerrain
             return dst;
         }
 
-        private static float[] Box3(float[] src, int w, int h)
+        private static float[] Gaussian(float[] src, int w, int h, float sigma)
         {
+            int r = Mathf.CeilToInt(sigma * 2.5f);
+            var k = new float[2 * r + 1];
+            float sum = 0;
+            for (int i = -r; i <= r; i++) { k[i + r] = Mathf.Exp(-i * i / (2 * sigma * sigma)); sum += k[i + r]; }
+            for (int i = 0; i < k.Length; i++) k[i] /= sum;
             var tmp = new float[src.Length];
             var dst = new float[src.Length];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
-                    int i = y * w + x;
-                    tmp[i] = (src[y * w + Mathf.Max(0, x - 1)] + src[i] + src[y * w + Mathf.Min(w - 1, x + 1)]) / 3f;
+                    float v = 0;
+                    for (int i = -r; i <= r; i++) v += k[i + r] * src[y * w + Mathf.Clamp(x + i, 0, w - 1)];
+                    tmp[y * w + x] = v;
                 }
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
-                    dst[y * w + x] = (tmp[Mathf.Max(0, y - 1) * w + x] + tmp[y * w + x] + tmp[Mathf.Min(h - 1, y + 1) * w + x]) / 3f;
+                {
+                    float v = 0;
+                    for (int i = -r; i <= r; i++) v += k[i + r] * tmp[Mathf.Clamp(y + i, 0, h - 1) * w + x];
+                    dst[y * w + x] = v;
+                }
             return dst;
         }
 
@@ -593,7 +616,7 @@ namespace ARSandbox.RealTerrain
                 : string.Format("{0:0.#}x", UsedExaggeration);
             string credit = imageTexture != null ? MapTiles.Attribution(Satellite ? MapTiles.Source.Satellite : MapTiles.Source.StreetMap)
                                                  : MapTiles.Attribution(MapTiles.Source.Terrain);
-            if (lastDenoise > 0) Debug.Log("[RealTerrain] " + PlaceName + " at " + UsedExaggeration.ToString("0.#") + "x: noise filtered (" + lastDenoise + " passes)");
+            if (lastDenoise > 0) Debug.Log("[RealTerrain] " + PlaceName + " at " + UsedExaggeration.ToString("0.#") + "x: noise smoothed over ~" + lastDenoise + " m");
             Status = string.Format("{0}: {1} km, {2}, {3:0}-{4:0} m{5}\n{6}", PlaceName, AreaKm.ToString("0.#"), ex,
                                    lowestMetres, highestMetres, problem != null ? ", " + problem : "", credit);
             NotifyChanged();

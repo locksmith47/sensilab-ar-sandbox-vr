@@ -115,6 +115,7 @@ namespace ARSandbox.RealTerrain
             public int Z, X, Y;
             public byte[] Data;      // null: missing (404, offline...)
             public bool FromCache;
+            public bool FromPack;
             public string Error;
         }
 
@@ -135,8 +136,26 @@ namespace ARSandbox.RealTerrain
             }
         }
 
+        // Tiles shipped with the app (the landmark pack: the sample places at their own area), in
+        // Resources/RealTerrainPack/<Source>/<z>/<x>/<y>.bytes. Built by Sandbox > Real Places > Build Landmark Pack.
+        public const string PackFolder = "RealTerrainPack";
+        public static string PackResourcePath(Source source, int z, int x, int y)
+        {
+            return PackFolder + "/" + source + "/" + z + "/" + x + "/" + y;
+        }
+
         private static IEnumerator Fetch(Request r, Action done)
         {
+            var packed = Resources.Load<TextAsset>(PackResourcePath(r.Source, r.Z, r.X, r.Y));
+            if (packed != null)
+            {
+                r.Data = packed.bytes;
+                r.FromCache = true;
+                r.FromPack = true;
+                Resources.UnloadAsset(packed);
+                done();
+                yield break;
+            }
             string path = CachePath(r.Source, r.Z, r.X, r.Y);
             try
             {

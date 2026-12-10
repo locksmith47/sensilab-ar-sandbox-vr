@@ -136,6 +136,18 @@ namespace ARSandbox.RealTerrain
                     if (!Ready()) return;
                     Log();
                     Shots("8_flat_100x", true);
+                    foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+                        if (t.name == "MapCredits" && t.gameObject.scene.IsValid())
+                        {
+                            var b = t.GetComponentInChildren<UnityEngine.UI.Button>(true);
+                            if (b != null) b.onClick.Invoke();
+                            break;
+                        }
+                    Begin("credits");
+                    break;
+                case 10:
+                    if (++waitFrames < 20) return;
+                    Shots("9_credits", true);
                     Debug.Log("[RealTerrainCheck] done at frame " + frame);
                     step++;
                     break;

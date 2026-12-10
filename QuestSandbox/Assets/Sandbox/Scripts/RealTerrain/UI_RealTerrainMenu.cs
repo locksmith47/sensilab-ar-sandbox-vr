@@ -176,6 +176,7 @@ namespace ARSandbox.RealTerrain
             {
                 AddButton(button, panel, index++, "SamplePlace", "Sample Place", terrain.NextSample);
                 AddButton(button, panel, index++, "BackToSand", "Back to Sand", terrain.BackToSand);
+                AddButton(button, panel, index++, "MapCredits", "Map Data Credits", OpenCredits);
             }
             if (fill != null) fill.SetAsLastSibling();
             return true;
@@ -244,6 +245,86 @@ namespace ARSandbox.RealTerrain
             if (t == null) return;
             var label = t.GetComponent<Text>();
             if (label != null) label.text = text;
+        }
+
+        // ------ Credits page ------
+        private GameObject creditsPage;
+        public static readonly string[] Credits =
+        {
+            "Heights: Terrain Tiles (Mapzen, AWS Open Data), from SRTM, GMTED2010, ETOPO1, NED, Geoscience Australia and others",
+            "Satellite: Sentinel-2 cloudless (s2maps.eu) by EOX IT Services GmbH, modified Copernicus Sentinel data 2024. CC BY-NC-SA 4.0: non-commercial use",
+            "Street map: © OpenStreetMap contributors (openstreetmap.org/copyright), ODbL",
+            "Place search: Nominatim, © OpenStreetMap contributors",
+        };
+
+        private void OpenCredits()
+        {
+            if (creditsPage == null) creditsPage = BuildCredits();
+            if (creditsPage != null) menus.OpenCustomMenu("Map Data Credits", creditsPage);
+        }
+
+        private GameObject BuildCredits()
+        {
+            GameObject source = menus.UI_WindSimulationMenu;
+            if (source == null) return null;
+            bool wasActive = source.activeSelf;
+            source.SetActive(false);
+            GameObject page = Instantiate(source, source.transform.parent, false);
+            source.SetActive(wasActive);
+            page.name = "RealPlacesCreditsMenu";
+            page.transform.SetSiblingIndex(transform.GetSiblingIndex() + 1);
+            foreach (var old in page.GetComponents<WindSimulation.UI_WindSimulationMenu>()) DestroyImmediate(old);
+            foreach (Text t in page.GetComponentsInChildren<Text>(true))
+                if (t.text.Contains("Wind")) t.text = "Credits";
+
+            Transform panel = null;
+            foreach (Transform t in page.GetComponentsInChildren<Transform>(true))
+                if (t != page.transform && t.name == "WindSimulationMenu") { panel = t; break; }
+            if (panel == null) { Destroy(page); return null; }
+            panel.name = "CreditsOptions";
+            Transform toggleRow = panel.Find("EnableWindToggle");
+            Transform fill = panel.Find("ExtraFill");
+            if (toggleRow == null) { Destroy(page); return null; }
+            foreach (Transform child in panel)
+                if (child != toggleRow && child != fill) Destroy(child.gameObject);
+            int index = 0;
+            foreach (string line in Credits)
+            {
+                GameObject row = Instantiate(toggleRow.gameObject, panel, false);
+                row.name = "Credit";
+                row.transform.SetSiblingIndex(index++);
+                Toggle toggle = row.GetComponentInChildren<Toggle>(true);
+                if (toggle != null)
+                {
+                    toggle.onValueChanged = new Toggle.ToggleEvent();
+                    toggle.interactable = false;
+                    if (toggle.targetGraphic != null) toggle.targetGraphic.gameObject.SetActive(false);
+                    if (toggle.graphic != null) toggle.graphic.gameObject.SetActive(false);
+                }
+                Transform d = Volcano.VolcanoMode.FindDeep(row.transform, "Description");
+                Text text = d != null ? d.GetComponent<Text>() : row.GetComponentInChildren<Text>(true);
+                if (text != null)
+                {
+                    text.text = line;
+                    text.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    text.verticalOverflow = VerticalWrapMode.Truncate;
+                    text.resizeTextForBestFit = true;
+                    text.resizeTextMaxSize = text.fontSize;
+                    text.resizeTextMinSize = Mathf.Max(9, Mathf.RoundToInt(text.fontSize * 0.5f));
+                }
+                var le = row.GetComponent<LayoutElement>();
+                if (le == null) le = row.AddComponent<LayoutElement>();
+                float h = ((RectTransform)row.transform).rect.height;
+                float baseHeight = le.preferredHeight > 1 ? le.preferredHeight : (h > 1 ? h : 36f);
+                le.preferredHeight = baseHeight * 2f;
+                le.minHeight = le.preferredHeight;
+            }
+            Destroy(toggleRow.gameObject);
+            Transform button = menus.UI_WaterSimulation != null
+                ? Volcano.VolcanoMode.FindDeep(menus.UI_WaterSimulation.transform, "ResetLandscapeBG") : null;
+            if (button != null) AddButton(button, panel, index++, "BackToRealPlaces", "Back", terrain.Open);
+            if (fill != null) fill.SetAsLastSibling();
+            return page;
         }
 
         private void OpenSearch()
