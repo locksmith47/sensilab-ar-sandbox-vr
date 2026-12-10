@@ -69,6 +69,11 @@ namespace ARSandbox.SphWater
         public float LastStepMs { get; private set; }
         public int LastSubsteps { get; private set; }
         public bool HasTerrain { get { return hasTerrain; } }
+        // This frame's water grid (SurfaceWidth x SurfaceHeight, tray-local metres): x surface height, y depth,
+        // zw flow (x, z) in metres per second. Node (i, j) is at (-SizeLocal.x / 2 + i * NodeSpacing.x, -SizeLocal.y / 2
+        // + j * NodeSpacing.y). For reading back (the boats and fish); swaps every Step.
+        public RenderTexture DisplayTexture { get { return displayA; } }
+        public Vector2 NodeSpacing { get { return nodeSpacing; } }
         public float Litres { get { return Count * Spacing * Spacing * Spacing * 1000f; } }
 
         private const int MaxPerCell = 16;
