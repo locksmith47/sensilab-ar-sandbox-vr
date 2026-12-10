@@ -232,7 +232,7 @@ namespace ARSandbox
 
             // Pinches that start outside the pit, or at the spade's handle, are grabs; skip the hand until the
             // pinch ends plus a cooldown. A hand holding the spade doesn't sculpt either.
-            if (pinching && !state.WasPinching) state.PinchIsGrab = !inside || NearToolGrip(point, 0.06f);
+            if (pinching && !state.WasPinching) state.PinchIsGrab = !inside || NearToolGrip(point, 0.06f) || ToolGrabber.HasTarget(isLeft);
             if (!pinching && state.WasPinching && state.PinchIsGrab) state.IgnoreUntil = Time.time + GrabCooldownSeconds;
             state.WasPinching = pinching;
             bool holdingSpade = HoldingTool(isLeft);
