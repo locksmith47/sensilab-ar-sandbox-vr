@@ -42,6 +42,11 @@ Shader "Hidden/Sandbox/SandSurface"
 	sampler2D _SandWetTex;
 	float4x4 _SandWetMatrix;
 	float _SandWetAmount;
+	// Real-world imagery (satellite or street map) draped over the sand in place of its texture. _SandImageAmount
+	// is a global left at 0 unless a real place is loaded; _SandImageMatrix maps world space to the image's uv (.xz).
+	sampler2D _SandImageTex;
+	float4x4 _SandImageMatrix;
+	float _SandImageAmount;
 
 	struct v2f
 	{
@@ -49,6 +54,7 @@ Shader "Hidden/Sandbox/SandSurface"
 		float2 uv : TEXCOORD0;
 		float3 normal : TEXCOORD1;
 		float2 wetUV : TEXCOORD2;
+		float2 imageUV : TEXCOORD3;
 	};
 
 	// Same triangle layout as SandboxShaderHelper.cginc's GetVertexID.
@@ -104,6 +110,7 @@ Shader "Hidden/Sandbox/SandSurface"
 		o.uv = UVBuffer[vi];
 		o.normal = n + up * 1e-7;   // never zero length
 		o.wetUV = mul(_SandWetMatrix, world).xz;
+		o.imageUV = mul(_SandImageMatrix, world).xz;
 		return o;
 	}
 
@@ -128,6 +135,14 @@ Shader "Hidden/Sandbox/SandSurface"
 	fixed4 fragSand(v2f i) : SV_Target
 	{
 		float3 colour = SandAlbedo(i.uv) * SandLighting(i.normal);
+		if (_SandImageAmount > 0)
+		{
+			// Photos already have the sun's shading in them, so the terrain's own lighting is gentler on them
+			// (but still there: the heights are exaggerated, and the relief should read in 3D).
+			float3 image = tex2D(_SandImageTex, i.imageUV).rgb;
+			float diffuse = saturate(dot(normalize(i.normal), normalize(_SandLightDir.xyz)));
+			colour = lerp(colour, image * lerp(0.62, 1.12, diffuse), _SandImageAmount);
+		}
 		if (_SandWetAmount > 0)
 		{
 			float wet = tex2D(_SandWetTex, i.wetUV).r * _SandWetAmount;

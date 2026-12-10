@@ -80,6 +80,9 @@ namespace ARSandbox
         // When set (non-zero), the sand is lit from this direction (world, towards the light) instead of the
         // room's key light: the garden's sun.
         public static Vector3 LightDirectionOverride;
+        // Set while real-world imagery is draped on the sand (RealTerrain) and its contour map is switched off: draw
+        // the sand (with the imagery) and no map, like the sand button, without changing the saved choice.
+        public static bool HideMapForImagery;
         private const string SandShaderPath = "SandLook/SandSurface";
         private const string SandTexturePath = "SandLook/SandAlbedo";
         private const string ShowSandKey = "SandLook/ShowSand";
@@ -204,7 +207,7 @@ namespace ARSandbox
             bool sand = ShowSand && EnsureSandMaterial() && meshVertices != null;
             // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
             // half visible, since hiding them isn't what the slider is for.
-            float chosenOpacity = (SandOnly || ForceSandOnly) && sand ? 0f : MapOverlayOpacity;
+            float chosenOpacity = (SandOnly || ForceSandOnly || HideMapForImagery) && sand ? 0f : MapOverlayOpacity;
             float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(chosenOpacity, 0.5f) : chosenOpacity;
             bool drawMap = !sand || mapOpacity > 0f;
 

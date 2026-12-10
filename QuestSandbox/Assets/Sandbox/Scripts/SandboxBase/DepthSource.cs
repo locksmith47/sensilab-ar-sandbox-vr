@@ -299,6 +299,22 @@ namespace ARSandbox
                 heights[i] = Mathf.Lerp(PerlinMinHeight, PerlinMaxHeight, (heights[i] - min) / range);
             DepthFromHeights(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
         }
+        // A whole new terrain (heights 0..1, row-major FrameWidth x FrameHeight, row 0 at the sandpit's -Z edge).
+        // keepShape: the GPU sand doesn't slump it as a whole, only where it's dug or built on afterwards (real
+        // terrain has slopes steeper than loose sand holds).
+        public void LoadHeights(float[] newHeights, bool keepShape)
+        {
+            if (newHeights == null || newHeights.Length != heights.Length)
+            {
+                Debug.LogWarning("DepthSource.LoadHeights: expected " + heights.Length + " heights");
+                return;
+            }
+            for (int i = 0; i < heights.Length; i++) heights[i] = Mathf.Clamp01(newHeights[i]);
+            keepShapeOnReplace = keepShape;
+            DepthFromHeights(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+            keepShapeOnReplace = false;
+        }
+        private bool keepShapeOnReplace;
         public void SetFlat(float height)
         {
             for (int i = 0; i < heights.Length; i++) heights[i] = height;
@@ -537,7 +553,7 @@ namespace ARSandbox
             {
                 // Edits reach the GPU through Add; a whole new terrain is uploaded as it is. Either way the
                 // sand settles from here.
-                if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll();
+                if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT) gpu.ReplaceAll(keepShapeOnReplace);
                 slumpUntil = Time.time + SlumpMinSeconds;
                 lastEditTime = Time.time;
                 return;
