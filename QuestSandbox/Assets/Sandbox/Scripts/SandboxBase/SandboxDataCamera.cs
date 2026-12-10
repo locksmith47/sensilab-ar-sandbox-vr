@@ -42,6 +42,9 @@ namespace ARSandbox
         private CommandBuffer drawSandboxBuffer;
         private Vector3 cameraOriginalPosition;
         private CalibrationDescriptor calibrationDescriptor;
+        // Raised after each render of the height texture (Sandbox.CurrentDepthTexture), so simulations that read it
+        // (geology) can redraw as soon as it holds the new sand instead of polling on a timer.
+        public static event System.Action OnHeightTextureRendered;
 
         private void Start()
         {
@@ -126,6 +129,7 @@ namespace ARSandbox
             if (Sandbox.SandboxReady)
             {
                 Sandbox.SetHeightTexture(floatRT);
+                if (OnHeightTextureRendered != null) OnHeightTextureRendered();
             }
         }
     }

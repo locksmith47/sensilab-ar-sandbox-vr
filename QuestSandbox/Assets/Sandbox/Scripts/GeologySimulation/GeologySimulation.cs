@@ -77,7 +77,7 @@ namespace ARSandbox.GeologySimulation
                 DisposeRenderTextures();
             }
             CreateRenderTextures();
-            pendingRedraws = 2;
+            redrawNeeded = true;
 
             Vector3 simulationCentre = CalculateSimulationCentre();
             GeologicalTransformHandler.ChangeSimulationCentre(simulationCentre);
@@ -134,6 +134,7 @@ namespace ARSandbox.GeologySimulation
         {
             CalibrationManager.OnCalibration += OnCalibration;
             Sandbox.OnSandboxReady += OnSandboxReady;
+            SandboxDataCamera.OnHeightTextureRendered += OnHeightTextureRendered;
 
             if (Sandbox.SandboxReady)
             {
@@ -144,6 +145,7 @@ namespace ARSandbox.GeologySimulation
         {
             CalibrationManager.OnCalibration -= OnCalibration;
             Sandbox.OnSandboxReady -= OnSandboxReady;
+            SandboxDataCamera.OnHeightTextureRendered -= OnHeightTextureRendered;
             Sandbox.OnNewProcessedData -= OnNewProcessedData;
             Sandbox.SetDefaultShader();
         }
@@ -160,14 +162,14 @@ namespace ARSandbox.GeologySimulation
             Sandbox.OnNewProcessedData += OnNewProcessedData;
         }
         // The Kinect sent a new frame 30 times a second, so recomputing on new data also picked up every change
-        // made in the geology menus. The height map only sends a frame when the sand changes, which left the
-        // surface never drawn (blank) until someone sculpted. Check for changes at the Kinect's rate instead, and
-        // only run the compute shaders when the sand or the geology settings have changed.
-        public const float UpdateRateHz = 30f;
-        private float nextUpdate;
-        // Redraws still owed. The height texture comes from the data camera, which renders after this
-        // Update, so new sand is redrawn on two ticks to be sure the second one sees it.
-        private int pendingRedraws = 2;
+        // made in the geology menus. The height map only sends a frame when the sand changes, so:
+        //  - the sand: redraw as soon as the data camera has rendered the new height texture (same frame when it
+        //    renders on demand in VRPerformance.LateUpdate, which renders it on every frame the sand changes
+        //    while geology runs). No timer, so the layers keep pace with the sand.
+        //  - the geology menus: compare the settings every frame and redraw when they change.
+        private bool redrawNeeded = true;
+        // Times the layers have been recomputed (for checks and the performance overlay).
+        public int RedrawCount { get; private set; }
         private GeologicalTransform_CSS[] lastTransforms;
         private GeologicalLayer_CSS[] lastLayers;
         private Color[] lastFaultColours, lastFoldColours;
@@ -175,14 +177,23 @@ namespace ARSandbox.GeologySimulation
 
         private void OnNewProcessedData()
         {
-            pendingRedraws = 2;
+            // Nothing to do until the height texture holds the new sand (OnHeightTextureRendered).
+        }
+
+        private void OnHeightTextureRendered()
+        {
+            if (!isActiveAndEnabled) return;
+            Redraw(true);
         }
 
         private void Update()
         {
+            Redraw(redrawNeeded);
+        }
+
+        private void Redraw(bool force)
+        {
             if (!_SimulationReady || geologySurfaceRT == null || Sandbox.CurrentDepthTexture == null) return;
-            if (Time.time < nextUpdate) return;
-            nextUpdate = Time.time + 1f / UpdateRateHz;
 
             GeologicalTransform_CSS[] transforms = GeologicalTransformHandler.GetGeologicalTransformBuffer();
             GeologicalLayer_CSS[] layers = GeologicalLayerHandler.GetGeologicalLayerBuffer();
@@ -190,12 +201,13 @@ namespace ARSandbox.GeologySimulation
             Color[] foldColours = GeologicalTransformHandler.GetFoldColours();
             float startingDepth = GeologicalLayerHandler.GetStartingDepth();
 
-            bool changed = pendingRedraws > 0 || startingDepth != lastStartingDepth ||
+            bool changed = force || startingDepth != lastStartingDepth ||
                            !SameContents(transforms, lastTransforms) || !SameContents(layers, lastLayers) ||
                            !SameContents(faultColours, lastFaultColours) || !SameContents(foldColours, lastFoldColours);
             if (!changed) return;
 
-            if (pendingRedraws > 0) pendingRedraws--;
+            redrawNeeded = false;
+            RedrawCount++;
             lastTransforms = transforms;
             lastLayers = layers;
             lastFaultColours = faultColours;
