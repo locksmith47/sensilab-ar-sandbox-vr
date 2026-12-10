@@ -1,7 +1,7 @@
 // RealTerrainCheck.cs - a driver for AutoCheck runs of Real Places (real-world terrain). NOT part of the project:
 // copy it into the checked copy's Assets (e.g. Assets/_RealTerrainCheck/RealTerrainCheck.cs) and set
 // SANDBOX_REALTERRAINCHECK=1, then run
-//   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 6000
+//   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 80000   (frames run unthrottled: ~2500 a second on the PC)
 // Needs the internet. It loads the first sample place (Uluru) with satellite imagery, then the street map, then
 // searches for "Mount Kosciuszko" (Nominatim), digs a hole in it, and goes back to sand, logging each step and
 // saving screenshots (front, above, standing, and the panel's page) to SANDBOX_REALTERRAINCHECK_OUT.
