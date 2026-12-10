@@ -12,8 +12,9 @@ using UnityEngine.Rendering;
 namespace ARSandbox.SphWater
 {
     // The SPH water mode's fluid, on the GPU (Resources/SphWater/SphFluid.compute and SphWater.shader): up to
-    // MaxParticles particles of water in the tray's local space (metres, up = +Y), weakly compressible SPH with a
-    // uniform neighbour grid, colliding with the rendered sand and the pit's walls. New particles go into a ring:
+    // MaxParticles particles of water in the tray's local space (metres, up = +Y), position based fluids (SPH
+    // density with a constraint solver, which stays calm in deep water and when hands push) with a uniform
+    // neighbour grid, colliding with the rendered sand and the pit's walls. New particles go into a ring:
     // when it is full, the oldest are reused.
     //
     // Drawn on the tray through SandboxVRCamera.DrawOnTray: the particles that have pooled are splatted into a
@@ -24,9 +25,9 @@ namespace ARSandbox.SphWater
     // push water aside, and a bowl for each cupped hand (it holds water, so it can be scooped up and carried).
     // HandWater reports, a few frames late, how much water each cup holds and the water under each palm.
     //
-    // Quest cost: each compute dispatch costs a GPU barrier, so a frame is kept to 3 per substep (Bin, Density,
-    // Integrate; the grid and splat never need clearing passes) plus 3 for the surface, and the ground is only
-    // re-read when the sand changes.
+    // Quest cost: each compute dispatch costs a GPU barrier, so a frame is kept to 2 substeps of 2 + 2 x
+    // Iterations dispatches (Predict, Bin, then Lambda + Delta rounds; the grid and splat never need clearing
+    // passes) plus 3 for the surface, and the ground is only re-read when the sand changes.
     public class SphFluid
     {
         public int MaxParticles { get; private set; }
@@ -39,16 +40,21 @@ namespace ARSandbox.SphWater
         // Tuning (see SphFluid.compute). Spacing is the rest distance between particles.
         public readonly float Spacing;
         public readonly float SmoothingRadius;
-        public float SoundSpeed = 2.5f;
-        public float Viscosity = 0.12f;
+        // Density rounds per substep, and how soft each is (PBF's epsilon; higher is softer but calmer).
+        // A CPU copy of the solver held a 17 cm column of water still at 1/144 s with 2 rounds; the old
+        // pressure-based solver boiled at 1/216 s in anything deeper than a few centimetres.
+        public int Iterations = 2;
+        public float Relaxation = 1000f;
+        // The most a particle moves per round, in particle spacings.
+        public float MaxMoveSpacings = 0.4f;
         public float Xsph = 0.05f;
         public float Gravity = 9.81f;
-        public float Friction = 0.04f;
+        public float Friction = 0.06f;
         public float MaxSpeed = 2.5f;
         public float GroundBias = 0.0015f;
-        // 1/216 s: three substeps a frame at 72 Hz. (A CPU copy of the solver blew up at 1/144 s.)
-        public float SubstepSeconds = 1f / 216f;
-        public int MaxSubsteps = 3;
+        // 1/144 s: two substeps a frame at 72 Hz.
+        public float SubstepSeconds = 1f / 144f;
+        public int MaxSubsteps = 2;
         public float MinShowMetres = 0.0015f;
         public float TimeBlend = 0.45f;
         public bool ShowParticles;
@@ -57,7 +63,7 @@ namespace ARSandbox.SphWater
         public bool StatsEnabled;
         // Hand colliders.
         public float CupShell = 0.015f;
-        public float CupFriction = 0.03f;
+        public float CupDrag = 0.1f;
         // Particles counted as held up when this high above the bed (for checks).
         public float HeldAboveMetres = 0.18f;
 
@@ -66,6 +72,8 @@ namespace ARSandbox.SphWater
         public float MaxDepthMetres { get; private set; }
         public float SurfaceLitres { get; private set; }
         public int HeldParticles { get; private set; }
+        // Root mean square particle speed (m/s): still water is near 0; "boiling" water stays high.
+        public float RmsSpeed { get; private set; }
         public float LastStepMs { get; private set; }
         public int LastSubsteps { get; private set; }
         public bool HasTerrain { get { return hasTerrain; } }
@@ -88,9 +96,9 @@ namespace ARSandbox.SphWater
         private readonly Material material;
         private readonly MaterialPropertyBlock surfaceBlock = new MaterialPropertyBlock();
         private readonly MaterialPropertyBlock dropBlock = new MaterialPropertyBlock();
-        private readonly int kTerrain, kSpawn, kBin, kDensity, kIntegrate, kSplat, kDisplay, kGather, kClearDisplay, kProbe;
+        private readonly int kTerrain, kSpawn, kBin, kPredict, kLambda, kDelta, kFinal, kSplat, kDisplay, kGather, kClearDisplay, kProbe;
         private RenderTexture terrain, displayA, displayB;
-        private ComputeBuffer posA, posB, velA, velB, density, flags, cellCount, cellItems, splatA, splatB, cells, args,
+        private ComputeBuffer posA, posB, posC, velA, velB, density, flags, cellCount, cellItems, splatA, splatB, cells, args,
                               spawnPos, spawnVel, spheres, cups, handInfo;
         private readonly Vector4[] sphereData = new Vector4[SpheresPerBody * MaxBodies * 2];
         private readonly Vector4[] cupData = new Vector4[MaxCups * 3];
@@ -143,8 +151,10 @@ namespace ARSandbox.SphWater
             kTerrain = shader.FindKernel("Terrain");
             kSpawn = shader.FindKernel("Spawn");
             kBin = shader.FindKernel("Bin");
-            kDensity = shader.FindKernel("Density");
-            kIntegrate = shader.FindKernel("Integrate");
+            kPredict = shader.FindKernel("Predict");
+            kLambda = shader.FindKernel("Lambda");
+            kDelta = shader.FindKernel("Delta");
+            kFinal = shader.FindKernel("Final");
             kSplat = shader.FindKernel("Splat");
             kDisplay = shader.FindKernel("Display");
             kGather = shader.FindKernel("Gather");
@@ -159,7 +169,7 @@ namespace ARSandbox.SphWater
             int cellTotal = gridDim.x * gridDim.y * gridDim.z;
 
             // Kernel constants, and the rest density: a particle's kernel sum in a full cubic lattice at Spacing,
-            // so water packed at Spacing has no pressure.
+            // so water packed at Spacing is at rest.
             poly6 = 315f / (64f * Mathf.PI * Mathf.Pow(h, 9));
             spikyGrad = 45f / (Mathf.PI * Mathf.Pow(h, 6));
             mass = 1000f * Spacing * Spacing * Spacing;
@@ -175,6 +185,7 @@ namespace ARSandbox.SphWater
 
             posA = new ComputeBuffer(MaxParticles, 16);
             posB = new ComputeBuffer(MaxParticles, 16);
+            posC = new ComputeBuffer(MaxParticles, 16);
             velA = new ComputeBuffer(MaxParticles, 16);
             velB = new ComputeBuffer(MaxParticles, 16);
             density = new ComputeBuffer(MaxParticles, 8);
@@ -382,7 +393,11 @@ namespace ARSandbox.SphWater
                 nextStats = Time.unscaledTime + 1f;
                 readbackPending = posReadbackPending = true;
                 AsyncGPUReadback.Request(displayA, 0, OnStats);
-                if (Count > 0) AsyncGPUReadback.Request(posA, Count * 16, 0, OnPositions);
+                if (Count > 0)
+                {
+                    AsyncGPUReadback.Request(posA, Count * 16, 0, OnPositions);
+                    AsyncGPUReadback.Request(velA, Count * 16, 0, OnVelocities);
+                }
                 else posReadbackPending = false;
             }
         }
@@ -400,9 +415,8 @@ namespace ARSandbox.SphWater
             shader.SetFloat("H2", h * h);
             shader.SetFloat("Mass", mass);
             shader.SetFloat("Rho0", rho0);
-            shader.SetFloat("Stiffness", rho0 * SoundSpeed * SoundSpeed / 7f);
-            shader.SetFloat("SoundSpeed", SoundSpeed);
-            shader.SetFloat("Viscosity", Viscosity);
+            shader.SetFloat("Relaxation", Relaxation);
+            shader.SetFloat("MaxMove", MaxMoveSpacings * Spacing);
             shader.SetFloat("Xsph", Xsph);
             shader.SetFloat("Poly6", poly6);
             shader.SetFloat("SpikyGrad", spikyGrad);
@@ -423,7 +437,7 @@ namespace ARSandbox.SphWater
             shader.SetVectorArray("BodyBounds", bodyBounds);
             shader.SetInt("CupCount", cupCount);
             shader.SetFloat("CupShell", CupShell);
-            shader.SetFloat("CupFriction", CupFriction);
+            shader.SetFloat("CupDrag", CupDrag);
         }
 
         private void SpawnPending()
@@ -457,31 +471,52 @@ namespace ARSandbox.SphWater
             stamp = stamp % 0xFFFFF + 1;
             shader.SetInt("Stamp", (int)stamp);
 
-            shader.SetBuffer(kBin, "Pos", posA);
+            // Predict: posA (start) -> posB.
+            shader.SetBuffer(kPredict, "Pos", posA);
+            shader.SetBuffer(kPredict, "Vel", velA);
+            shader.SetTexture(kPredict, "TerrainIn", terrain);
+            shader.SetBuffer(kPredict, "Spheres", spheres);
+            shader.SetBuffer(kPredict, "Cups", cups);
+            shader.SetBuffer(kPredict, "PosOut", posB);
+            shader.Dispatch(kPredict, Groups(Count, 64), 1, 1);
+
+            shader.SetBuffer(kBin, "Pos", posB);
             shader.SetBuffer(kBin, "CellCount", cellCount);
             shader.SetBuffer(kBin, "CellItems", cellItems);
             shader.Dispatch(kBin, Groups(Count, 64), 1, 1);
 
-            shader.SetBuffer(kDensity, "Pos", posA);
-            shader.SetBuffer(kDensity, "CellCount", cellCount);
-            shader.SetBuffer(kDensity, "CellItems", cellItems);
-            shader.SetBuffer(kDensity, "DensityOut", density);
-            shader.Dispatch(kDensity, Groups(Count, 64), 1, 1);
+            // Density rounds, ping-ponging between posB and posC; posA keeps the start for the velocity.
+            ComputeBuffer cur = posB, other = posC;
+            int rounds = Mathf.Max(1, Iterations);
+            for (int round = 0; round < rounds; round++)
+            {
+                shader.SetBuffer(kLambda, "Pos", cur);
+                shader.SetBuffer(kLambda, "CellCount", cellCount);
+                shader.SetBuffer(kLambda, "CellItems", cellItems);
+                shader.SetBuffer(kLambda, "DensityOut", density);
+                shader.Dispatch(kLambda, Groups(Count, 64), 1, 1);
 
-            shader.SetBuffer(kIntegrate, "Pos", posA);
-            shader.SetBuffer(kIntegrate, "Vel", velA);
-            shader.SetBuffer(kIntegrate, "DensityIn", density);
-            shader.SetBuffer(kIntegrate, "CellCount", cellCount);
-            shader.SetBuffer(kIntegrate, "CellItems", cellItems);
-            shader.SetTexture(kIntegrate, "TerrainIn", terrain);
-            shader.SetBuffer(kIntegrate, "Spheres", spheres);
-            shader.SetBuffer(kIntegrate, "Cups", cups);
-            shader.SetBuffer(kIntegrate, "PosOut", posB);
-            shader.SetBuffer(kIntegrate, "VelOut", velB);
-            shader.Dispatch(kIntegrate, Groups(Count, 64), 1, 1);
+                int k = round == rounds - 1 ? kFinal : kDelta;
+                shader.SetBuffer(k, "Pos", cur);
+                shader.SetBuffer(k, "Prev", posA);
+                shader.SetBuffer(k, "DensityIn", density);
+                shader.SetBuffer(k, "CellCount", cellCount);
+                shader.SetBuffer(k, "CellItems", cellItems);
+                shader.SetTexture(k, "TerrainIn", terrain);
+                shader.SetBuffer(k, "Spheres", spheres);
+                shader.SetBuffer(k, "Cups", cups);
+                shader.SetBuffer(k, "PosOut", other);
+                if (k == kFinal) shader.SetBuffer(k, "VelOut", velB);
+                shader.Dispatch(k, Groups(Count, 64), 1, 1);
+                ComputeBuffer t = cur; cur = other; other = t;
+            }
 
-            ComputeBuffer t = posA; posA = posB; posB = t;
-            t = velA; velA = velB; velB = t;
+            // cur holds the end positions: it becomes posA; the old start and the spare are the scratch buffers.
+            ComputeBuffer start = posA;
+            posA = cur;
+            posB = start;
+            posC = other;
+            ComputeBuffer tv = velA; velA = velB; velB = tv;
         }
 
         private void OnHandInfo(AsyncGPUReadbackRequest request)
@@ -510,6 +545,15 @@ namespace ARSandbox.SphWater
             for (int i = 0; i < data.Length; i++)
                 if (data[i].y > HeldAboveMetres) held++;
             HeldParticles = held;
+        }
+
+        private void OnVelocities(AsyncGPUReadbackRequest request)
+        {
+            if (request.hasError) return;
+            NativeArray<Vector4> data = request.GetData<Vector4>();
+            double sum = 0;
+            for (int i = 0; i < data.Length; i++) sum += ((Vector3)data[i]).sqrMagnitude;
+            RmsSpeed = data.Length > 0 ? (float)System.Math.Sqrt(sum / data.Length) : 0;
         }
 
         private void OnStats(AsyncGPUReadbackRequest request)
@@ -571,10 +615,10 @@ namespace ARSandbox.SphWater
             foreach (RenderTexture rt in new[] { terrain, displayA, displayB })
                 if (rt != null) rt.Release();
             terrain = displayA = displayB = null;
-            foreach (ComputeBuffer b in new[] { posA, posB, velA, velB, density, flags, cellCount, cellItems, splatA, splatB, cells,
+            foreach (ComputeBuffer b in new[] { posA, posB, posC, velA, velB, density, flags, cellCount, cellItems, splatA, splatB, cells,
                                                  args, spawnPos, spawnVel, spheres, cups, handInfo })
                 if (b != null) b.Release();
-            posA = posB = velA = velB = density = flags = cellCount = cellItems = splatA = splatB = cells = args = spawnPos = spawnVel = null;
+            posA = posB = posC = velA = velB = density = flags = cellCount = cellItems = splatA = splatB = cells = args = spawnPos = spawnVel = null;
             spheres = cups = handInfo = null;
             if (material != null) Object.Destroy(material);
         }
