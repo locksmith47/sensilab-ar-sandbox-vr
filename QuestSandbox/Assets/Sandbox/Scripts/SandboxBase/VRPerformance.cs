@@ -75,6 +75,12 @@ namespace ARSandbox
         public float IdleRenderHz = 2f;
         // While the sand keeps changing (digging), at most this often: they are previews and label data.
         public float ChangingRenderHz = 8f;
+        // Cameras whose picture feeds a simulation: geology colours the sand from the data camera's height texture,
+        // and wind particles read it too. While one of those runs, these render on every frame the sand changed,
+        // so the simulation keeps pace with the sand instead of trailing it at ChangingRenderHz.
+        public string[] DepthFeedCameraNames = { "SandboxDataCamera" };
+        private bool depthDirty = true;
+        private MonoBehaviour[] depthSimulations;
         private readonly List<Camera> throttled = new List<Camera>();
         private int takeOverTries;
         private float nextTakeOver;
@@ -199,6 +205,7 @@ namespace ARSandbox
             DisableUnusedCameras();
             Sandbox.OnNewProcessedData += OnSandboxUpdated;
             simulations = FindSimulations();
+            depthSimulations = FindDepthSimulations();
             KeepOffscreenCamerasOutOfStereo();
             ScalePreview();
             // The VR scene has no shadow-casting lights; skip shadow-map setup for every camera.
@@ -227,6 +234,7 @@ namespace ARSandbox
         private void OnSandboxUpdated()
         {
             sandChanged = true;
+            depthDirty = true;
             sandboxUpdates++;
         }
 
@@ -272,6 +280,24 @@ namespace ARSandbox
                         offscreenRenders++;
                     }
                 }
+                if (due)
+                {
+                    depthDirty = false;
+                }
+                else if (depthDirty)
+                {
+                    depthDirty = false;
+                    if (AnyRunning(depthSimulations))
+                    {
+                        foreach (Camera c in throttled)
+                        {
+                            if (c == null || !c.gameObject.activeInHierarchy) continue;
+                            if (System.Array.IndexOf(DepthFeedCameraNames, c.name) < 0) continue;
+                            c.Render();
+                            offscreenRenders++;
+                        }
+                    }
+                }
             }
             UpdateOverlay();
         }
@@ -303,9 +329,25 @@ namespace ARSandbox
 
         private bool AnySimulationRunning()
         {
-            if (simulations == null) return false;
-            foreach (MonoBehaviour sim in simulations) if (sim != null && sim.isActiveAndEnabled) return true;
+            return AnyRunning(simulations);
+        }
+
+        private static bool AnyRunning(MonoBehaviour[] sims)
+        {
+            if (sims == null) return false;
+            foreach (MonoBehaviour sim in sims) if (sim != null && sim.isActiveAndEnabled) return true;
             return false;
+        }
+
+        // Simulations that read the sand's height texture every time they update.
+        private static MonoBehaviour[] FindDepthSimulations()
+        {
+            var list = new List<MonoBehaviour>();
+            var wind = FindFirstObjectByType<WindSimulation.WindSimulation>(FindObjectsInactive.Include);
+            var geology = FindFirstObjectByType<GeologySimulation.GeologySimulation>(FindObjectsInactive.Include);
+            if (wind != null) list.Add(wind);
+            if (geology != null) list.Add(geology);
+            return list.ToArray();
         }
 
         // ------ Overlay ------
