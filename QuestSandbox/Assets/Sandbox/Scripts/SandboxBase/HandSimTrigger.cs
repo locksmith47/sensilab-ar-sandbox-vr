@@ -6,8 +6,11 @@
 //    Water: rain falls from the hand and adds water where it lands (either water simulation).
 //    Fire:  lightning strikes from the hand and starts fires where it hits.
 //    Wind:  orange dust streams down from the hand and is picked up by the wind.
-//  The hand has to be open, palm down, above the sand (not in it) and held there for HoldSeconds, so digging,
-//  scooping and carrying sand don't set it off. Added at runtime by HandSculpt.
+//  The hand has to be open, palm down, at least StartHoverMetres above the sand and held still there for
+//  HoldSeconds, so reaching down to dig, scoop or carry sand doesn't set it off. While it is held, a cloud
+//  fades in under the hand, so you can see it coming (and move away if you didn't mean it). Once going, it
+//  follows the hand and stops when the hand drops below MinHoverMetres, closes or turns over.
+//  Added at runtime by HandSculpt.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 //
@@ -26,11 +29,21 @@ namespace ARSandbox
         public float OpenAbove = 0.08f;
         // How squarely the palm faces down (1 = straight down).
         [Range(0, 1)] public float PalmDownAbove = 0.6f;
-        // Height of the palm above the sand surface under it.
-        public float MinHoverMetres = 0.05f;
+        // Height of the palm above the sand surface under it: to start, and to keep going once started.
+        public float StartHoverMetres = 0.12f;
+        public float MinHoverMetres = 0.07f;
         public float MaxHoverMetres = 0.6f;
-        public float HoldSeconds = 0.35f;
+        // Held still (the palm slower than StillSpeed) this long to start. Moving drains the build-up twice as fast.
+        public float HoldSeconds = 0.9f;
+        public float StillSpeed = 0.12f;
         public float ReleaseSeconds = 0.15f;
+
+        [Header("Cloud")]
+        public float CloudBelowPalmMetres = 0.035f;
+        public float CloudRadiusMetres = 0.05f;
+        public Color RainCloudColour = new Color(0.86f, 0.89f, 0.93f, 0.55f);
+        public Color StormCloudColour = new Color(0.32f, 0.33f, 0.38f, 0.7f);
+        public Color DustCloudColour = new Color(0.85f, 0.6f, 0.3f, 0.45f);
 
         [Header("Effects")]
         public float RainRadiusMetres = 0.06f;
@@ -64,6 +77,10 @@ namespace ARSandbox
             public float HoverTime, LostTime;
             public bool Active, Touching;
             public Vector3 Palm, Surface;
+            public Vector3 LastPalm;
+            public bool HasLastPalm;
+            public float Speed;
+            public ParticleSystem Cloud;
             public float NextStrike, StrikeEnd, NextBoltShape;
             public Vector3 StrikePoint;
             public ParticleSystem Rain, Dust, Sparks;
@@ -71,7 +88,7 @@ namespace ARSandbox
         }
 
         private HandState left, right;
-        private Material dotMaterial, lineMaterial;
+        private Material dotMaterial, lineMaterial, cloudMaterial;
         private WaterSimulation.WaterSimulation water;
         private FireSimulation.FireSimulation fire;
         private WindSimulation.WindSimulation wind;
@@ -88,6 +105,9 @@ namespace ARSandbox
             dotMaterial = new Material(shader) { name = "Hand Effect Dots" };
             dotMaterial.SetFloat("_Shape", 0);
             dotMaterial.SetFloat("_Core", 1.6f);
+            cloudMaterial = new Material(shader) { name = "Hand Effect Cloud" };
+            cloudMaterial.SetFloat("_Shape", 0);
+            cloudMaterial.SetFloat("_Core", 0.6f);
             lineMaterial = new Material(shader) { name = "Hand Effect Bolt" };
             lineMaterial.SetFloat("_Shape", 1);
             lineMaterial.SetFloat("_Core", 2.5f);
@@ -131,13 +151,21 @@ namespace ARSandbox
         private void UpdateHand(HandState h)
         {
             Vector3 palm = Vector3.zero, surface = Vector3.zero;
-            bool hovering = ActiveMode != Mode.None && HandInput != null && Hovering(h.Left, out palm, out surface);
+            float minHover = h.Active ? MinHoverMetres : StartHoverMetres;
+            bool hovering = ActiveMode != Mode.None && HandInput != null && Hovering(h.Left, minHover, out palm, out surface);
             if (hovering)
             {
+                // How fast the palm moves (smoothed): building up needs a still hand.
+                float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+                float speed = h.HasLastPalm ? Vector3.Distance(palm, h.LastPalm) / dt : 0f;
+                h.Speed = Mathf.Lerp(h.Speed, speed, Mathf.Clamp01(dt * 10f));
+                h.LastPalm = palm;
+                h.HasLastPalm = true;
                 h.Palm = palm;
                 h.Surface = surface;
                 h.LostTime = 0;
-                h.HoverTime += Time.deltaTime;
+                if (h.Active || h.Speed <= StillSpeed) h.HoverTime += Time.deltaTime;
+                else h.HoverTime = Mathf.Max(0, h.HoverTime - 2f * Time.deltaTime);
                 if (!h.Active && h.HoverTime >= HoldSeconds)
                 {
                     h.Active = true;
@@ -148,12 +176,15 @@ namespace ARSandbox
             else
             {
                 h.HoverTime = 0;
+                h.HasLastPalm = false;
+                h.Speed = 0;
                 if (h.Active)
                 {
                     h.LostTime += Time.deltaTime;
                     if (h.LostTime >= ReleaseSeconds || ActiveMode == Mode.None) Stop(h);
                 }
             }
+            UpdateCloud(h, hovering);
             if (!h.Active) return;
 
             Mode mode = ActiveMode;
@@ -181,6 +212,7 @@ namespace ARSandbox
                     // Rain into the SPH water: particles start just above the sand under the hand.
                     Aim(h.Rain, h.Palm, down, height, RainSpeed);
                     SphWater.SphWaterMode.Instance.AddRainWorld(h.Palm, h.Surface, RainRadiusMetres, Time.deltaTime, h.Left ? 0 : 1);
+                    TouchFrames++;
                     break;
                 case Mode.Wind:
                     Aim(h.Dust, h.Palm, down, height, DustSpeed);
@@ -194,7 +226,7 @@ namespace ARSandbox
 
         // Open hand, palm down, over the sand and clear of it. palm/surface: the palm centre and the sand
         // surface point under it (world).
-        private bool Hovering(bool isLeft, out Vector3 palm, out Vector3 surface)
+        private bool Hovering(bool isLeft, float minHover, out Vector3 palm, out Vector3 surface)
         {
             palm = surface = Vector3.zero;
             SandPhysics sand = Sand;
@@ -220,7 +252,7 @@ namespace ARSandbox
             float above, top;
             if (!sand.Probe(palm, out uv, out above, out top)) return false;
             float clearance = above - top;
-            if (clearance < MinHoverMetres || clearance > MaxHoverMetres) return false;
+            if (clearance < minHover || clearance > MaxHoverMetres) return false;
             surface = palm - up * clearance;
             return true;
         }
@@ -264,6 +296,38 @@ namespace ARSandbox
             SetEmitting(h.Dust, false);
             if (h.Bolt != null) h.Bolt.enabled = false;
             if (h.Branch != null) h.Branch.enabled = false;
+        }
+
+        // ------ The cloud ------
+        // Puffs under the palm, more and denser as the hold builds up, steady while it runs.
+        private void UpdateCloud(HandState h, bool hovering)
+        {
+            if (h.Cloud == null) return;
+            float charge = h.Active ? 1f : Mathf.Clamp01(h.HoverTime / HoldSeconds);
+            bool show = hovering && charge > 0.05f && ActiveMode != Mode.None;
+            var emission = h.Cloud.emission;
+            emission.enabled = false;
+            if (!show) return;
+            Color colour = ActiveMode == Mode.Fire ? StormCloudColour : ActiveMode == Mode.Wind ? DustCloudColour : RainCloudColour;
+            Vector3 up = Sand != null ? Sand.Up : Vector3.up;
+            Vector3 centre = h.Palm - up * CloudBelowPalmMetres;
+            Transform placement = Sand != null && Sand.SandboxVRCamera != null ? Sand.SandboxVRCamera.Placement : null;
+            Vector3 right = placement != null ? placement.right : Vector3.right;
+            Vector3 fwd = placement != null ? placement.forward : Vector3.forward;
+            int puffs = Mathf.FloorToInt(charge * 30f * Time.deltaTime + Random.value);
+            for (int i = 0; i < puffs; i++)
+            {
+                Vector2 r = Random.insideUnitCircle * CloudRadiusMetres * (0.5f + 0.5f * charge);
+                var p = new ParticleSystem.EmitParams();
+                p.position = centre + right * r.x + fwd * r.y + up * Random.Range(-0.008f, 0.008f);
+                p.velocity = (Vector3)(Random.insideUnitSphere * 0.01f);
+                p.startSize = Random.Range(0.03f, 0.05f) * (0.6f + 0.4f * charge);
+                p.startLifetime = Random.Range(0.8f, 1.3f);
+                Color c = colour;
+                c.a *= Mathf.Lerp(0.25f, 1f, charge);
+                p.startColor = c;
+                h.Cloud.Emit(p, 1);
+            }
         }
 
         // ------ Lightning ------
@@ -361,6 +425,16 @@ namespace ARSandbox
             h.Sparks = MakeParticles(side + " Lightning Sparks", new Color(1f, 0.8f, 0.45f, 1f), 0.006f, 0.7f, 70f, 0.005f, 0, false, 1f, 0);
             var sparksMain = h.Sparks.main;
             sparksMain.startLifetime = 0.35f;
+            h.Cloud = MakeParticles(side + " Cloud", Color.white, 0.04f, 0f, 0f, 0.001f, 0, false, 0, 0.02f);
+            var cloudMain = h.Cloud.main;
+            cloudMain.maxParticles = 120;
+            var cloudFade = h.Cloud.colorOverLifetime;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                      new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(1, 0.25f), new GradientAlphaKey(1, 0.6f), new GradientAlphaKey(0, 1) });
+            cloudFade.color = g;
+            var cloudRenderer = h.Cloud.GetComponent<ParticleSystemRenderer>();
+            if (cloudRenderer != null && cloudMaterial != null) cloudRenderer.sharedMaterial = cloudMaterial;
             h.Bolt = MakeLine(side + " Lightning", 0.007f, 0.003f);
             h.Branch = MakeLine(side + " Lightning Fork", 0.004f, 0.001f);
             return h;

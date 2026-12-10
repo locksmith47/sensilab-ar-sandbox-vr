@@ -212,6 +212,13 @@ namespace ARSandbox
             state.Load.Track(carry);
             state.Load.Update(Sand, carry + palmNormal * 0.01f, palmNormal, PourPalmUp, PourSeconds, ThrowSpeed, 0.08f);
 
+            // A hand in the water (or holding some) works the water, not the sand.
+            if (WaterOwnsHand != null && state.Load.Units <= 0 && WaterOwnsHand(isLeft))
+            {
+                if (logLabel != null) Debug.Log("[HandSculpt] " + logLabel + ": in the water, leaving the sand alone");
+                return;
+            }
+
             bool pinching = hand.GetFingerIsPinching(OVRHand.HandFinger.Index)
                             && hand.GetFingerPinchStrength(OVRHand.HandFinger.Index) >= PinchThreshold;
             Vector3 indexTip = bones[IndexTip].position;
@@ -403,6 +410,17 @@ namespace ARSandbox
             foreach (Transform bone in bones)
                 if (bone != null) joints.Add(bone.position);
             return true;
+        }
+
+        // Set by the SPH water while it runs: true when a hand is working the water (in it, or holding some), and
+        // then this leaves the sand alone so scooping water doesn't grab sand too.
+        public static System.Func<bool, bool> WaterOwnsHand;
+
+        // Whether a hand is carrying sand (so it can't also hold water).
+        public bool IsCarryingSand(bool left)
+        {
+            HandState state = left ? this.left : this.right;
+            return state != null && state.Load.Units > 0;
         }
 
         public bool IsHoldingTool(bool left)

@@ -20,8 +20,9 @@ namespace ARSandbox.SphWater
     // smooth 2D water surface (drawn only where there is water, an indirect draw like the lava's), and particles
     // in the air are drawn as drops. ShowParticles draws every particle as a drop instead.
     //
-    // Hands: SetHands gives it spheres on each tracked hand's joints (they push water aside) and a bowl for each
-    // cupped hand (it holds water, so it can be scooped up and carried).
+    // Hands and tools: SetBodies gives it bodies made of spheres (a tracked hand's joints, a tool's shape) that
+    // push water aside, and a bowl for each cupped hand (it holds water, so it can be scooped up and carried).
+    // HandWater reports, a few frames late, how much water each cup holds and the water under each palm.
     //
     // Quest cost: each compute dispatch costs a GPU barrier, so a frame is kept to 3 per substep (Bin, Density,
     // Integrate; the grid and splat never need clearing passes) plus 3 for the surface, and the ground is only
@@ -72,19 +73,33 @@ namespace ARSandbox.SphWater
 
         private const int MaxPerCell = 16;
         private const int MaxSpawnPerFrame = 4096;
-        public const int SpheresPerHand = 24, MaxCups = 2;
+        public const int SpheresPerBody = 32, MaxBodies = 8, MaxCups = 2;
+
+        // Per hand (0 left, 1 right), from a small readback ten times a second.
+        public struct HandWaterInfo
+        {
+            public int Held;              // particles in its cup
+            public float Surface;         // water surface under the palm (tray-local height)
+            public float Ground;          // the sand there
+            public float Depth;           // water depth there
+        }
+        public HandWaterInfo[] HandWater { get; private set; }
         private readonly ComputeShader shader;
         private readonly Material material;
         private readonly MaterialPropertyBlock surfaceBlock = new MaterialPropertyBlock();
         private readonly MaterialPropertyBlock dropBlock = new MaterialPropertyBlock();
-        private readonly int kTerrain, kSpawn, kBin, kDensity, kIntegrate, kSplat, kDisplay, kGather, kClearDisplay;
+        private readonly int kTerrain, kSpawn, kBin, kDensity, kIntegrate, kSplat, kDisplay, kGather, kClearDisplay, kProbe;
         private RenderTexture terrain, displayA, displayB;
         private ComputeBuffer posA, posB, velA, velB, density, flags, cellCount, cellItems, splatA, splatB, cells, args,
-                              spawnPos, spawnVel, spheres, cups;
-        private readonly Vector4[] sphereData = new Vector4[SpheresPerHand * 2 * 2];
+                              spawnPos, spawnVel, spheres, cups, handInfo;
+        private readonly Vector4[] sphereData = new Vector4[SpheresPerBody * MaxBodies * 2];
         private readonly Vector4[] cupData = new Vector4[MaxCups * 3];
-        private readonly Vector4[] handBounds = new Vector4[2];
-        private int sphereCount, cupCount;
+        private readonly Vector4[] bodyBounds = new Vector4[MaxBodies];
+        private readonly uint[] handInfoZero = new uint[8];
+        private Vector4 probeXZ;
+        private int bodyCount, cupCount;
+        private bool handReadbackPending;
+        private float nextHandReadback;
         private uint stamp;
         private bool terrainDirty = true;
         private float nextTerrain;
@@ -134,6 +149,8 @@ namespace ARSandbox.SphWater
             kDisplay = shader.FindKernel("Display");
             kGather = shader.FindKernel("Gather");
             kClearDisplay = shader.FindKernel("ClearDisplay");
+            kProbe = shader.FindKernel("Probe");
+            HandWater = new HandWaterInfo[2];
 
             float h = SmoothingRadius;
             gridMin = new Vector3(-sizeLocal.x * 0.5f, GridBottom, -sizeLocal.y * 0.5f);
@@ -171,6 +188,8 @@ namespace ARSandbox.SphWater
             cups = new ComputeBuffer(cupData.Length, 16);
             spheres.SetData(sphereData);
             cups.SetData(cupData);
+            handInfo = new ComputeBuffer(8, 4);
+            handInfo.SetData(handInfoZero);
             cells = new ComputeBuffer(SurfaceWidth * SurfaceHeight, 4, ComputeBufferType.Append);
             args = new ComputeBuffer(4, 4, ComputeBufferType.IndirectArguments);
             args.SetData(new uint[] { 6, 0, 0, 0 });
@@ -240,35 +259,38 @@ namespace ARSandbox.SphWater
         // The sand changed: re-read the ground (it is also re-read every second in case a change was missed).
         public void MarkTerrainDirty() { terrainDirty = true; }
 
-        // Hands for the next Step, tray-local. sphereList: centre + radius then velocity, per sphere, at most
-        // SpheresPerHand per hand (left first); counts: how many each hand has. cupList: centre + radius, opening
-        // direction + rim height (along it, from the centre; negative), velocity, per cupped hand.
-        public void SetHands(List<Vector4> sphereList, int leftCount, int rightCount, List<Vector4> cupList)
+        // Bodies for the next Step, tray-local. sphereList: centre + radius then velocity, per sphere; counts: how
+        // many spheres each body has (at most SpheresPerBody, at most MaxBodies bodies). cupList: centre + radius,
+        // opening direction + rim height (along it, from the centre; negative), velocity + hand (0 left, 1 right),
+        // per cupped hand. probe: the palms' tray-local x, z (left, right), for HandWater.
+        public void SetBodies(List<Vector4> sphereList, List<int> counts, List<Vector4> cupList, Vector4 probe)
         {
             System.Array.Clear(sphereData, 0, sphereData.Length);
-            for (int hand = 0; hand < 2; hand++)
+            bodyCount = Mathf.Min(counts.Count, MaxBodies);
+            int start = 0;
+            for (int body = 0; body < MaxBodies; body++)
             {
-                int start = hand == 0 ? 0 : leftCount;
-                int n = Mathf.Min(hand == 0 ? leftCount : rightCount, SpheresPerHand);
+                int n = body < bodyCount ? Mathf.Min(counts[body], SpheresPerBody) : 0;
                 Vector3 lo = Vector3.positiveInfinity, hi = Vector3.negativeInfinity;
                 for (int k = 0; k < n; k++)
                 {
                     Vector4 sphere = sphereList[(start + k) * 2];
-                    sphereData[(hand * SpheresPerHand + k) * 2] = sphere;
-                    sphereData[(hand * SpheresPerHand + k) * 2 + 1] = sphereList[(start + k) * 2 + 1];
+                    sphereData[(body * SpheresPerBody + k) * 2] = sphere;
+                    sphereData[(body * SpheresPerBody + k) * 2 + 1] = sphereList[(start + k) * 2 + 1];
                     Vector3 c = sphere;
                     lo = Vector3.Min(lo, c - Vector3.one * sphere.w);
                     hi = Vector3.Max(hi, c + Vector3.one * sphere.w);
                 }
-                handBounds[hand] = n > 0 ? new Vector4((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f,
+                if (body < bodyCount) start += counts[body];
+                bodyBounds[body] = n > 0 ? new Vector4((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f,
                                                        (hi - lo).magnitude * 0.5f + 0.001f)
                                          : Vector4.zero;
             }
-            sphereCount = (leftCount > 0 || rightCount > 0) ? 2 * SpheresPerHand : 0;
-            if (sphereCount > 0) spheres.SetData(sphereData);
+            if (bodyCount > 0) spheres.SetData(sphereData, 0, 0, bodyCount * SpheresPerBody * 2);
             cupCount = Mathf.Min(MaxCups, cupList.Count / 3);
             for (int k = 0; k < cupCount * 3; k++) cupData[k] = cupList[k];
             if (cupCount > 0) cups.SetData(cupData, 0, 0, cupCount * 3);
+            probeXZ = probe;
         }
 
         // One frame: the ground from the sandbox's terrain mesh, new particles, then as many fixed substeps as the
@@ -312,12 +334,15 @@ namespace ARSandbox.SphWater
 
             // The surface.
             shader.SetInt("Count", Count);
+            handInfo.SetData(handInfoZero);   // Splat counts each cup's water afresh
             if (Count > 0)
             {
                 shader.SetBuffer(kSplat, "Pos", posA);
                 shader.SetBuffer(kSplat, "Vel", velA);
                 shader.SetBuffer(kSplat, "Flags", flags);
                 shader.SetBuffer(kSplat, "SplatBuf", splatA);
+                shader.SetBuffer(kSplat, "Cups", cups);
+                shader.SetBuffer(kSplat, "HandInfo", handInfo);
                 shader.SetTexture(kSplat, "TerrainIn", terrain);
                 shader.SetTexture(kSplat, "PrevDisplay", displayA);
                 shader.Dispatch(kSplat, Groups(Count, 64), 1, 1);
@@ -337,6 +362,19 @@ namespace ARSandbox.SphWater
             shader.SetBuffer(kGather, "Cells", cells);
             shader.Dispatch(kGather, GroupsX, GroupsY, 1);
             ComputeBuffer.CopyCount(cells, args, 4);
+
+            // What's under and in each hand, read back ten times a second (32 bytes).
+            shader.SetVector("ProbeXZ", probeXZ);
+            shader.SetTexture(kProbe, "DisplayIn", displayA);
+            shader.SetTexture(kProbe, "TerrainIn", terrain);
+            shader.SetBuffer(kProbe, "HandInfo", handInfo);
+            shader.Dispatch(kProbe, 1, 1, 1);
+            if (!handReadbackPending && Time.unscaledTime >= nextHandReadback)
+            {
+                nextHandReadback = Time.unscaledTime + 0.1f;
+                handReadbackPending = true;
+                AsyncGPUReadback.Request(handInfo, OnHandInfo);
+            }
 
             LastStepMs = (float)timer.Elapsed.TotalMilliseconds;
             if (StatsEnabled && Time.unscaledTime >= nextStats && !readbackPending && !posReadbackPending)
@@ -380,9 +418,9 @@ namespace ARSandbox.SphWater
             shader.SetFloat("PoolContact", Spacing * 1.5f);
             shader.SetFloat("MinShow", MinShowMetres);
             shader.SetFloat("TimeBlend", TimeBlend);
-            shader.SetInt("SphereCount", sphereCount);
-            shader.SetInt("SpheresPerHand", SpheresPerHand);
-            shader.SetVectorArray("HandBounds", handBounds);
+            shader.SetInt("BodyCount", bodyCount);
+            shader.SetInt("SpheresPerBody", SpheresPerBody);
+            shader.SetVectorArray("BodyBounds", bodyBounds);
             shader.SetInt("CupCount", cupCount);
             shader.SetFloat("CupShell", CupShell);
             shader.SetFloat("CupFriction", CupFriction);
@@ -444,6 +482,23 @@ namespace ARSandbox.SphWater
 
             ComputeBuffer t = posA; posA = posB; posB = t;
             t = velA; velA = velB; velB = t;
+        }
+
+        private void OnHandInfo(AsyncGPUReadbackRequest request)
+        {
+            handReadbackPending = false;
+            if (request.hasError) return;
+            NativeArray<uint> data = request.GetData<uint>();
+            for (int h = 0; h < 2; h++)
+            {
+                HandWater[h] = new HandWaterInfo
+                {
+                    Held = (int)data[h * 4],
+                    Surface = System.BitConverter.ToSingle(System.BitConverter.GetBytes(data[h * 4 + 1]), 0),
+                    Ground = System.BitConverter.ToSingle(System.BitConverter.GetBytes(data[h * 4 + 2]), 0),
+                    Depth = System.BitConverter.ToSingle(System.BitConverter.GetBytes(data[h * 4 + 3]), 0),
+                };
+            }
         }
 
         private void OnPositions(AsyncGPUReadbackRequest request)
@@ -517,10 +572,10 @@ namespace ARSandbox.SphWater
                 if (rt != null) rt.Release();
             terrain = displayA = displayB = null;
             foreach (ComputeBuffer b in new[] { posA, posB, velA, velB, density, flags, cellCount, cellItems, splatA, splatB, cells,
-                                                 args, spawnPos, spawnVel, spheres, cups })
+                                                 args, spawnPos, spawnVel, spheres, cups, handInfo })
                 if (b != null) b.Release();
             posA = posB = velA = velB = density = flags = cellCount = cellItems = splatA = splatB = cells = args = spawnPos = spawnVel = null;
-            spheres = cups = null;
+            spheres = cups = handInfo = null;
             if (material != null) Object.Destroy(material);
         }
     }

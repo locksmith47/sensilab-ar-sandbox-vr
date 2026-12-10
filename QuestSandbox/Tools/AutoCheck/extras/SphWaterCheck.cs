@@ -28,6 +28,8 @@ namespace ARSandbox.SphWater
         float maxStepMs;
         float cupHeight;
         float shotHeight = 0.08f;
+        Vector2 shotUv = Uv;
+        HandSimTrigger trigger;
 
         void Start()
         {
@@ -65,12 +67,33 @@ namespace ARSandbox.SphWater
             // Lift it 30 cm over 2 s, hold, then open it (the water pours out).
             if (frame > 300 && frame <= 444) cupHeight = Mathf.Lerp(0.004f, 0.3f, (frame - 300) / 144f);
             if (frame == 700) { water.DebugCup = false; Debug.Log("[SphWaterCheck] hand opened"); }
-            // Rain on the far side for 2 s, as a hand would (72 frames a second).
-            if (frame >= 760 && frame < 904 && water.Fluid != null)
+            // Rain from a debug hand held still 20 cm over the far side for 2.5 s: the cloud builds for 0.9 s, then
+            // it rains (HandSimTrigger, as on the headset).
+            if (frame == 740)
             {
-                Vector2 size = water.Fluid.SizeLocal;
-                water.AddRainLocal(new Vector2(0.2f * size.x, 0.1f * size.y), 0.036f, 0.06f, 1f / 72f, 0);
+                trigger = FindFirstObjectByType<HandSimTrigger>();
+                if (trigger == null) Debug.LogWarning("[SphWaterCheck] no HandSimTrigger: raining directly");
+                else { trigger.DebugHover = true; trigger.DebugLog = true; }
             }
+            if (frame >= 740 && frame < 920)
+            {
+                Vector2 rainUv = new Vector2(0.7f, 0.6f);
+                if (trigger != null)
+                {
+                    var vr = water.VRCamera;
+                    Vector2 size = vr.SandpitSizeMetres();
+                    float ground = water.DepthSource.GetHeight(rainUv) * vr.HeightToMetres(1f);
+                    trigger.DebugPalmWorld = vr.Placement.TransformPoint(new Vector3((rainUv.x - 0.5f) * size.x, ground + 0.2f, (rainUv.y - 0.5f) * size.y));
+                }
+                else if (water.Fluid != null && frame >= 805)
+                {
+                    Vector2 size = water.Fluid.SizeLocal;
+                    water.AddRainLocal(new Vector2((rainUv.x - 0.5f) * size.x, (rainUv.y - 0.5f) * size.y), 0.036f, 0.06f, 1f / 72f, 0);
+                }
+                if (frame == 770) { shotUv = rainUv; shotHeight = 0.15f; Shots("s0770_cloud_building", false); shotUv = Uv; }
+                if (frame == 880) { shotUv = rainUv; shotHeight = 0.12f; Shots("s0880_raining", false); shotUv = Uv; }
+            }
+            if (frame == 920 && trigger != null) trigger.DebugHover = false;
             if (water.Fluid != null) maxStepMs = Mathf.Max(maxStepMs, water.Fluid.LastStepMs);
             if (frame % 36 == 0) Log();
             if (frame == 200) { shotHeight = 0.06f; Shots("s0200_cup_in_flood", false); }
@@ -96,7 +119,15 @@ namespace ARSandbox.SphWater
             var f = water.Fluid;
             string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, held up {6}, cup {7} at {8:F2} m, substeps {9}, step {10:F2} ms (max {11:F2})",
                 f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.HeldParticles, water.DebugCup, cupHeight, f.LastSubsteps, f.LastStepMs, maxStepMs);
-            Debug.Log(string.Format("[SphWaterCheck] frame {0} t={1:F1}s: \"{2}\"; {3}", frame, Time.time, water.Status, text));
+            string hand = "";
+            if (f != null)
+            {
+                var info = f.HandWater[1];
+                hand = string.Format("; right hand: cup holds {0}, water under palm {1:F1} mm (surface {2:F3}, ground {3:F3}), water owns it {4}; bodies {5}",
+                    info.Held, info.Depth * 1000, info.Surface, info.Ground, water.WaterOwns[1], water.LastBodyCount);
+            }
+            string rain = trigger != null ? string.Format("; rain trigger mode {0}, touches {1}", trigger.ActiveMode, trigger.TouchFrames) : "";
+            Debug.Log(string.Format("[SphWaterCheck] frame {0} t={1:F1}s: \"{2}\"; {3}{4}{5}", frame, Time.time, water.Status, text, hand, rain));
         }
 
         void Shots(string prefix, bool panel)
@@ -107,7 +138,7 @@ namespace ARSandbox.SphWater
             if (cam == null || vr == null || vr.Placement == null) { Debug.LogWarning("[SphWaterCheck] no capture camera"); return; }
             Transform p = vr.Placement;
             Vector2 size = vr.SandpitSizeMetres();
-            Vector3 c = p.TransformPoint(new Vector3((Uv.x - 0.5f) * size.x, shotHeight, (Uv.y - 0.5f) * size.y));
+            Vector3 c = p.TransformPoint(new Vector3((shotUv.x - 0.5f) * size.x, shotHeight, (shotUv.y - 0.5f) * size.y));
             Vector3 up = p.up, fwd = p.forward, right = p.right;
             bool wasOrtho = cam.orthographic;
             float fov = cam.fieldOfView;

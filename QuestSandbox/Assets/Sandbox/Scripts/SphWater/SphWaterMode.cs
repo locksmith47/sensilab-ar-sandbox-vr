@@ -55,6 +55,11 @@ namespace ARSandbox.SphWater
         public float PalmSkinMetres = 0.012f;
         public float JointRadiusMetres = 0.011f;
         public float PalmRadiusMetres = 0.03f;
+        // Water or sand (see UpdateHands): a cup holding this many particles is holding water; a palm this far
+        // into the sand under the water is digging; water shallower than this doesn't count.
+        public int HoldingWaterParticles = 3;
+        public float DeepIntoSandMetres = 0.01f;
+        public float MinWaterDepthMetres = 0.004f;
         // Tracking jumps aren't passed on to the water faster than this.
         public float MaxHandSpeed = 2.5f;
 
@@ -87,7 +92,12 @@ namespace ARSandbox.SphWater
         private readonly int[] prevJointCount = new int[2];
         private readonly Vector3[] prevPalm = new Vector3[2];
         private readonly bool[] hadPalm = new bool[2];
+        private readonly System.Collections.Generic.List<int> bodyCounts = new System.Collections.Generic.List<int>();
         public bool[] Cupped { get; private set; }
+        // Per hand: it is working the water, so HandSculpt leaves the sand alone.
+        public readonly bool[] WaterOwns = new bool[2];
+        // Hands and tools pushing water last frame (for checks).
+        public int LastBodyCount { get; private set; }
         private ModeSelector modeSelector;
         private GameObject optionsMenu;
 
@@ -164,6 +174,7 @@ namespace ARSandbox.SphWater
             SandboxVRCamera.DrawOnTray += DrawWater;
             HandInput.OnGesturesReady += OnGesturesReady;
             Sandbox.OnNewProcessedData += OnSandChanged;
+            HandSculpt.WaterOwnsHand = WaterOwnsHand;
             if (Cupped == null) Cupped = new bool[2];
         }
 
@@ -177,6 +188,8 @@ namespace ARSandbox.SphWater
             SandboxVRCamera.DrawOnTray -= DrawWater;
             HandInput.OnGesturesReady -= OnGesturesReady;
             Sandbox.OnNewProcessedData -= OnSandChanged;
+            if (HandSculpt.WaterOwnsHand == (System.Func<bool, bool>)WaterOwnsHand) HandSculpt.WaterOwnsHand = null;
+            WaterOwns[0] = WaterOwns[1] = false;
             if (fluid != null) fluid.Clear();
         }
 
@@ -258,9 +271,15 @@ namespace ARSandbox.SphWater
             return toLight.normalized;
         }
 
-        // ------ Hands ------
+        // ------ Hands and tools ------
         // Spheres on each tracked hand's joints push water aside; a cupped hand (palm up, not a fist) is a bowl
-        // that holds water instead (its own spheres are left out so they don't push the water out of it).
+        // that holds water instead (its own spheres are left out so they don't push the water out of it). The
+        // tools (trowel, rake, bucket...) push water with spheres spread over their shape.
+        //
+        // Water or sand: a hand in the water, or holding some, works the water and leaves the sand alone
+        // (HandSculpt asks WaterOwnsHand), unless it goes clearly into the sand under the water
+        // (DeepIntoSandMetres), and then the sand takes over. A hand holds one or the other, never both: one
+        // carrying sand gets no bowl, one holding water can't scoop sand.
         private void UpdateHands(float dt)
         {
             if (Cupped == null) Cupped = new bool[2];
@@ -272,7 +291,8 @@ namespace ARSandbox.SphWater
             Transform tray = VRCamera.Placement;
             sphereList.Clear();
             cupList.Clear();
-            int leftCount = 0, rightCount = 0;
+            bodyCounts.Clear();
+            Vector4 probe = Vector4.zero;
             for (int h = 0; h < 2; h++)
             {
                 bool left = h == 0;
@@ -292,8 +312,8 @@ namespace ARSandbox.SphWater
                     tracked = hands.TryGetJoints(left, joints);
                     float openness;
                     bool pinching;
-                    cupped = tracked && hands.TryGetGripState(left, out openness, out pinching) && !pinching
-                             && openness >= CupMinOpenness && Vector3.Dot(normalW, tray.up) >= CupPalmUp;
+                    cupped = tracked && !hands.IsCarryingSand(left) && hands.TryGetGripState(left, out openness, out pinching)
+                             && !pinching && openness >= CupMinOpenness && Vector3.Dot(normalW, tray.up) >= CupPalmUp;
                 }
                 else tracked = false;
                 Cupped[h] = cupped;
@@ -301,6 +321,7 @@ namespace ARSandbox.SphWater
                 {
                     hadPalm[h] = false;
                     prevJointCount[h] = 0;
+                    WaterOwns[h] = false;
                     continue;
                 }
 
@@ -309,6 +330,8 @@ namespace ARSandbox.SphWater
                 Vector3 palmVel = hadPalm[h] ? Vector3.ClampMagnitude((palm - prevPalm[h]) / dt, MaxHandSpeed) : Vector3.zero;
                 prevPalm[h] = palm;
                 hadPalm[h] = true;
+                if (left) { probe.x = palm.x; probe.y = palm.z; } else { probe.z = palm.x; probe.w = palm.z; }
+                WaterOwns[h] = DecideWaterOwns(h, palm);
 
                 if (cupped)
                 {
@@ -316,7 +339,7 @@ namespace ARSandbox.SphWater
                     Vector3 centre = palm + normal * (PalmSkinMetres + r);
                     cupList.Add(new Vector4(centre.x, centre.y, centre.z, r));
                     cupList.Add(new Vector4(normal.x, normal.y, normal.z, -CupRimFraction * r));
-                    cupList.Add(palmVel);
+                    cupList.Add(new Vector4(palmVel.x, palmVel.y, palmVel.z, h));
                     prevJointCount[h] = 0;
                     continue;
                 }
@@ -326,7 +349,7 @@ namespace ARSandbox.SphWater
                 AddSphere(palm + normal * (PalmSkinMetres * 0.5f), PalmRadiusMetres, palmVel);
                 count++;
                 Vector3[] prev = prevJoints[h];
-                int n = Mathf.Min(joints.Count, Mathf.Min(prev.Length, SphFluid.SpheresPerHand - 1));
+                int n = Mathf.Min(joints.Count, Mathf.Min(prev.Length, SphFluid.SpheresPerBody - 1));
                 for (int k = 0; k < n; k++)
                 {
                     Vector3 j = tray.InverseTransformPoint(joints[k]);
@@ -336,9 +359,125 @@ namespace ARSandbox.SphWater
                     count++;
                 }
                 prevJointCount[h] = joints.Count;
-                if (left) leftCount = count; else rightCount = count;
+                bodyCounts.Add(count);
             }
-            fluid.SetHands(sphereList, leftCount, rightCount, cupList);
+            AddTools(tray, dt);
+            LastBodyCount = bodyCounts.Count;
+            fluid.SetBodies(sphereList, bodyCounts, cupList, probe);
+        }
+
+        private bool DecideWaterOwns(int h, Vector3 palm)
+        {
+            if (hands != null && hands.IsCarryingSand(h == 0)) return false;
+            SphFluid.HandWaterInfo info = fluid.HandWater[h];
+            if (info.Held >= HoldingWaterParticles) return true;
+            float ground = GroundLocal(palm.x, palm.z);
+            bool deepInSand = palm.y < ground - DeepIntoSandMetres;
+            return info.Depth > MinWaterDepthMetres && !deepInSand && palm.y < info.Surface + 0.05f;
+        }
+
+        // Is this hand working the water (so it leaves the sand alone)? For HandSculpt.
+        public bool WaterOwnsHand(bool left)
+        {
+            return isActiveAndEnabled && fluid != null && WaterOwns[left ? 0 : 1];
+        }
+
+        private class ToolShape
+        {
+            public Vector3[] Local;     // sample points, tool space
+            public float Radius;
+            public Vector3[] Prev;      // last frame's, tray-local
+            public bool HasPrev;
+        }
+        private readonly System.Collections.Generic.Dictionary<HeldTool, ToolShape> toolShapes =
+            new System.Collections.Generic.Dictionary<HeldTool, ToolShape>();
+
+        private void AddTools(Transform tray, float dt)
+        {
+            Vector2 half = fluid.SizeLocal * 0.5f;
+            foreach (HeldTool tool in HeldTool.Active)
+            {
+                if (bodyCounts.Count >= SphFluid.MaxBodies) break;
+                if (tool == null || !tool.isActiveAndEnabled) continue;
+                ToolShape shape;
+                if (!toolShapes.TryGetValue(tool, out shape)) toolShapes[tool] = shape = BuildToolShape(tool);
+                if (shape.Local.Length == 0) continue;
+                // Only tools at the pit (in it, or just over it).
+                Vector3 at = tray.InverseTransformPoint(tool.transform.position);
+                if (Mathf.Abs(at.x) > half.x + 0.2f || Mathf.Abs(at.z) > half.y + 0.2f || at.y < -0.1f || at.y > 0.45f)
+                {
+                    shape.HasPrev = false;
+                    continue;
+                }
+                for (int k = 0; k < shape.Local.Length; k++)
+                {
+                    Vector3 p = tray.InverseTransformPoint(tool.transform.TransformPoint(shape.Local[k]));
+                    Vector3 v = shape.HasPrev ? Vector3.ClampMagnitude((p - shape.Prev[k]) / dt, MaxHandSpeed) : Vector3.zero;
+                    shape.Prev[k] = p;
+                    AddSphere(p, shape.Radius, v);
+                }
+                shape.HasPrev = true;
+                bodyCounts.Add(shape.Local.Length);
+            }
+        }
+
+        // Spheres over a tool's rendered shape: its mesh vertices thinned to at most SpheresPerBody, picked so
+        // they spread out (each next one the furthest from those picked). Meshes that can't be read use the
+        // corners and face middles of their bounds.
+        private static ToolShape BuildToolShape(HeldTool tool)
+        {
+            var points = new System.Collections.Generic.List<Vector3>();
+            foreach (MeshFilter filter in tool.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var renderer = filter.GetComponent<Renderer>();
+                Mesh mesh = filter.sharedMesh;
+                if (mesh == null || renderer == null || !renderer.enabled) continue;
+                if (mesh.isReadable)
+                {
+                    Vector3[] vertices = mesh.vertices;
+                    int step = Mathf.Max(1, vertices.Length / 2000);
+                    for (int i = 0; i < vertices.Length; i += step)
+                        points.Add(tool.transform.InverseTransformPoint(filter.transform.TransformPoint(vertices[i])));
+                }
+                else
+                {
+                    Bounds b = mesh.bounds;
+                    for (int c = 0; c < 27; c++)
+                    {
+                        Vector3 f = new Vector3(c % 3, (c / 3) % 3, c / 9) * 0.5f;
+                        Vector3 corner = b.min + Vector3.Scale(b.size, f);
+                        points.Add(tool.transform.InverseTransformPoint(filter.transform.TransformPoint(corner)));
+                    }
+                }
+            }
+            int max = SphFluid.SpheresPerBody;
+            var picked = new System.Collections.Generic.List<Vector3>();
+            float lastGap = 0.02f;
+            if (points.Count > 0)
+            {
+                var nearest = new float[points.Count];
+                for (int i = 0; i < nearest.Length; i++) nearest[i] = float.MaxValue;
+                int next = 0;
+                while (picked.Count < max)
+                {
+                    Vector3 p = points[next];
+                    picked.Add(p);
+                    float far = -1;
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        nearest[i] = Mathf.Min(nearest[i], (points[i] - p).sqrMagnitude);
+                        if (nearest[i] > far) { far = nearest[i]; next = i; }
+                    }
+                    if (far <= 1e-8f) break;
+                    lastGap = Mathf.Sqrt(far);
+                }
+            }
+            return new ToolShape
+            {
+                Local = picked.ToArray(),
+                Radius = Mathf.Clamp(lastGap * 0.75f, 0.008f, 0.03f),
+                Prev = new Vector3[picked.Count],
+            };
         }
 
         private void AddSphere(Vector3 centre, float radius, Vector3 velocity)
