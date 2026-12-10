@@ -96,6 +96,9 @@ namespace ARSandbox.SphWater
         // Particles that are no longer water (thrown out of the tray, or gone), a few frames late; their slots
         // are reused as new water comes in.
         public int Gone { get; private set; }
+        // From the stats readback: drops thrown out of the tray still in the air, and their mean position.
+        public int ThrownInAir { get; private set; }
+        public Vector3 ThrownCentre { get; private set; }
         public int WaterCount { get { return Mathf.Max(0, Count - Gone); } }
         public float Litres { get { return WaterCount * Spacing * Spacing * Spacing * 1000f; } }
 
@@ -557,9 +560,15 @@ namespace ARSandbox.SphWater
             posReadbackPending = false;
             if (request.hasError) return;
             NativeArray<Vector4> data = request.GetData<Vector4>();
-            int held = 0;
+            int held = 0, thrown = 0;
+            Vector3 thrownSum = Vector3.zero;
             for (int i = 0; i < data.Length; i++)
+            {
                 if (data[i].w == 0 && data[i].y > HeldAboveMetres) held++;
+                if (data[i].w > 0) { thrown++; thrownSum += (Vector3)data[i]; }
+            }
+            ThrownInAir = thrown;
+            ThrownCentre = thrown > 0 ? thrownSum / thrown : Vector3.zero;
             HeldParticles = held;
         }
 
