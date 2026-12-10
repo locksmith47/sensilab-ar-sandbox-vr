@@ -11,6 +11,9 @@
 // For drawing, the particles that are pooled (on the sand, or in water already there) are splatted into a 2D
 // grid of water depth and flow (Splat), which is smoothed in space and time (Display) into a continuous water
 // surface; Gather lists the grid quads that have water. Particles in the air are flagged as spray drops.
+// Thrown water: a particle that crosses the pit's wall above the rim leaves the fluid (Pos.w > 0: 1 + its age
+// in seconds) and flies on as a plain drop under gravity, drawn fading, until it dies (Pos.w < 0); Spawn reuses
+// its slot in time. Bin, Density and Splat skip such particles, so they cost next to nothing.
 // Display also zeroes the other splat buffer for the next frame, so the splat never needs a clearing pass.
 // Kept to few dispatches a frame: on the Quest each dispatch costs a barrier.
 //
@@ -53,6 +56,9 @@ uint SpawnCount;
 uint SpawnHead;
 uint MaxParticles;
 uint Count;
+float RimHeight;     // the tray's rim (tray-local): water crossing the wall above it is thrown out
+float FreeLife;      // seconds a thrown drop lives
+float FreeDrag;      // share of a thrown drop's speed lost per second
 
 // ------ The neighbour grid ------
 RWStructuredBuffer<uint> CellCount;       // stamp << 12 | count (a count from an older stamp is 0)
@@ -94,7 +100,8 @@ float CupShell;      // how far outside the bowl a particle is still caught by i
 float CupFriction;
 // Per hand, 4 uints: water particles in its cup (counted by Splat), then (Probe) the water surface, the ground
 // and the water depth under its palm, as floats. Then (Display) the deepest water anywhere, as a float (for
-// choosing the substep: deep water needs smaller steps).
+// choosing the substep: deep water needs smaller steps). Then (Splat) how many particles are not water any
+// more (thrown out of the tray, or dead).
 RWStructuredBuffer<uint> HandInfo;
 float4 ProbeXZ;      // left palm x, z; right palm x, z
 
@@ -178,6 +185,7 @@ void Bin(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
 	if (i >= Count) return;
+	if (Pos[i].w != 0) return;   // thrown out of the tray, or dead: not part of the fluid
 	uint c = CellIndex(CellOf(Pos[i].xyz));
 	// Count up in this substep's stamp; the first particle in a cell this substep restarts its count.
 	uint cur = CellCount[c];
@@ -199,6 +207,7 @@ void Density(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
 	if (i >= Count) return;
+	if (Pos[i].w != 0) { DensityOut[i] = float2(Rho0, 0); return; }
 	float3 pi = Pos[i].xyz;
 	int3 c = CellOf(pi);
 	float sum = 0;
@@ -236,6 +245,26 @@ void Integrate(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
 	if (i >= Count) return;
+	float w = Pos[i].w;
+	if (w != 0)
+	{
+		// Thrown out of the tray: a plain drop under gravity until it dies (or dead: left as it is).
+		float3 p = Pos[i].xyz, v = Vel[i].xyz;
+		if (w > 0)
+		{
+			v.y -= Gravity * Dt;
+			v *= 1 - FreeDrag * Dt;
+			p += v * Dt;
+			w += Dt;
+			// Gone when its time is up, far below the tray, or if it falls back over the pit below the rim
+			// (it isn't fluid any more, so it would fall through the sand).
+			bool overPit = all(abs(p.xz) < Grid2D.zw);
+			if (w - 1 > FreeLife || p.y < -2 || (overPit && p.y < RimHeight)) w = -1;
+		}
+		PosOut[i] = float4(p, w);
+		VelOut[i] = float4(v, 0);
+		return;
+	}
 	float3 pi = Pos[i].xyz;
 	float3 vi = Vel[i].xyz;
 	float2 di = DensityIn[i];
@@ -348,8 +377,14 @@ void Integrate(uint3 id : SV_DispatchThreadID)
 		if (vn < 0) vi -= vn * normal;
 		vi -= (vi - dot(vi, normal) * normal) * Friction;
 	}
-	// The pit's walls.
+	// The pit's walls. Above the rim there is no wall: water thrown over it leaves the fluid as a drop.
 	float2 lim = Grid2D.zw - ParticleRadius;
+	if (pi.y > RimHeight && (abs(pi.x) > lim.x || abs(pi.z) > lim.y))
+	{
+		PosOut[i] = float4(pi, 1);
+		VelOut[i] = float4(vi, 0);
+		return;
+	}
 	if (pi.x < -lim.x) { pi.x = -lim.x; vi.x = max(vi.x, 0); }
 	if (pi.x >  lim.x) { pi.x =  lim.x; vi.x = min(vi.x, 0); }
 	if (pi.z < -lim.y) { pi.z = -lim.y; vi.z = max(vi.z, 0); }
@@ -364,6 +399,13 @@ void Splat(uint3 id : SV_DispatchThreadID)
 {
 	uint i = id.x;
 	if (i >= Count) return;
+	if (Pos[i].w != 0)
+	{
+		// Not part of the water: drawn by the drops pass, and counted so the panel shows the water left.
+		Flags[i] = 1;
+		InterlockedAdd(HandInfo[9], 1);
+		return;
+	}
 	float3 p = Pos[i].xyz;
 	float3 v = Vel[i].xyz;
 	float2 g = NodeCoord(p.xz);
