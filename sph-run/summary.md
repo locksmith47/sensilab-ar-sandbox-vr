@@ -1,7 +1,7 @@
 ﻿# AutoCheck: OK
 
-- Mode: capture, 0.5 min, exit 0
-- Source: C:\src\sandbox-checks\sph\QuestSandbox (HEAD @ ed255ef, 1 uncommitted files)
+- Mode: capture, 0.4 min, exit 0
+- Source: C:\src\sandbox-checks\sph\QuestSandbox (HEAD @ a369072, 1 uncommitted files)
 - Unity 6000.3.30f1, Direct3D11 / NVIDIA GeForce RTX 2080 SUPER, 1300 frames played
 - Script errors: 0, script warnings in Assets: 0
 - Shader errors: 0, shader warnings: 0 (see shaders.txt)
