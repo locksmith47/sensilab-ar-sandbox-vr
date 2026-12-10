@@ -84,6 +84,8 @@ namespace ARSandbox
         private float nextLabelUpdateTime = 0f;
         // Main-thread time spent on label generation, read by VRPerformance.
         public static double LabelMsTotal;
+        // Diagnostics (read by checks): contour readbacks requested / processed, label positions found last time.
+        public static int DebugRequests, DebugProcessed, DebugPotential;
         private readonly System.Diagnostics.Stopwatch labelStopwatch = new System.Diagnostics.Stopwatch();
         private float texHeight = 256;
         private Point rT_Size;
@@ -270,9 +272,14 @@ namespace ARSandbox
 
         public void UpdateMaxElevationLevel()
         {
-            MaxElevationLevel = Mathf.CeilToInt((sandboxDescriptor.MaxDepth - sandboxDescriptor.MinDepth) / Sandbox.MajorContourSpacing);
+            // At most the contour processor's 64 levels (a fine spacing could ask for more).
+            MaxElevationLevel = Mathf.Min(64, Mathf.CeilToInt((sandboxDescriptor.MaxDepth - sandboxDescriptor.MinDepth) / Sandbox.MajorContourSpacing));
             UpdateLabelText();
         }
+
+        public IReadOnlyList<TopographyLabel> Labels { get { return ActiveTopographyTexts; } }
+        // Re-text every label (after TopographyLabel.TextOverride changes).
+        public void RefreshLabelText() { UpdateLabelText(); }
 
         void DestroyAllLabels()
         {
@@ -328,12 +335,14 @@ namespace ARSandbox
 
             int generation = contourBufferGeneration;
             contourReadbackPending = true;
+            DebugRequests++;
             AsyncGPUReadback.Request(contourPathsBuffer, request =>
             {
                 if (generation != contourBufferGeneration) return;
                 contourReadbackPending = false;
                 if (request.hasError || !ContourLabelsEnabled) return;
 
+                DebugProcessed++;
                 labelStopwatch.Restart();
                 NativeArray<int>.Copy(request.GetData<int>(), 0, linePixels, 0, linePixels.Length);
                 ProcessContourLabels();
@@ -382,8 +391,10 @@ namespace ARSandbox
             CurrentMinElevationLevel = 0;
             if (possibleLabelPositions != null)
             {
+                DebugPotential = 0;
                 for (int i = 0; i < MaxElevationLevel; i++)
                 {
+                    DebugPotential += possibleLabelPositions[i].Count;
                     if (possibleLabelPositions[i].Count > 0)
                     {
                         CurrentMinElevationLevel = CurrentMinElevationLevel > i ? i : CurrentMinElevationLevel;

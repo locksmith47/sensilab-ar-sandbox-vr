@@ -16,6 +16,7 @@ namespace ARSandbox
         private SandboxVRCamera vrCamera;
         private UI_SandboxSettings settings;
         private Toggle wholeHandToggle;
+        private Toggle layersToggle;
         private Toggle perfToggle;
         private Toggle hzToggle;
         private Toggle halfResToggle;
@@ -121,6 +122,19 @@ namespace ARSandbox
                 }
                 SetText(handCopy, "Description", "Push with whole hand");
             }
+            // "Dig layers": damp sand (or soil and rock on a real place) shows where the sand's dug.
+            GameObject layersCopy = Instantiate(toggleRow.gameObject, generalPanel, false);
+            layersCopy.name = "DigLayersToggle";
+            layersCopy.SetActive(true);
+            layersCopy.transform.SetSiblingIndex(insertAt++);
+            layersToggle = layersCopy.GetComponentInChildren<Toggle>(true);
+            if (layersToggle != null)
+            {
+                layersToggle.onValueChanged = new Toggle.ToggleEvent();
+                layersToggle.SetIsOnWithoutNotify(SandboxVRCamera.ShowDigLayers);
+                layersToggle.onValueChanged.AddListener(SandboxVRCamera.SetShowDigLayers);
+            }
+            SetText(layersCopy, "Description", "Dig layers");
             // "Show performance": frame times and what's running, shown above the tray (VRPerformance).
             GameObject perfCopy = Instantiate(toggleRow.gameObject, generalPanel, false);
             perfCopy.name = "ShowPerformanceToggle";
@@ -160,7 +174,7 @@ namespace ARSandbox
             // The General page ran off the bottom of the panel, and there's no room for a second column beside the
             // map preview, so the Quest rows get their own tab ("Quest") next to General and Contour Labels.
             GameObject questTab = BuildQuestPage(generalPanel, new[] { speedRow, perfCopy, hzCopy, halfCopy });
-            built = new[] { title, row, speedRow, handCopy, perfCopy, hzCopy, halfCopy, questPage, questTab };
+            built = new[] { title, row, speedRow, handCopy, layersCopy, perfCopy, hzCopy, halfCopy, questPage, questTab };
 
             opacitySlider = row.GetComponentInChildren<Slider>(true);
             if (opacitySlider == null) return false;
@@ -369,6 +383,7 @@ namespace ARSandbox
         {
             if (vrCamera == null) return;
             if (wholeHandToggle != null && handSculpt != null) wholeHandToggle.SetIsOnWithoutNotify(handSculpt.WholeHand);
+            if (layersToggle != null) layersToggle.SetIsOnWithoutNotify(SandboxVRCamera.ShowDigLayers);
             if (perfToggle != null) perfToggle.SetIsOnWithoutNotify(VRPerformance.ShowOverlay);
             if (hzToggle != null) hzToggle.SetIsOnWithoutNotify(VRPerformance.HighRefresh);
             if (halfResToggle != null) halfResToggle.SetIsOnWithoutNotify(SimQuality.HalfResolution);

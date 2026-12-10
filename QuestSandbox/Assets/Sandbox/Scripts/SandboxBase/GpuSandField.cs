@@ -82,6 +82,7 @@ namespace ARSandbox
         private const float AfterPackSeconds = 4f;
         // True while packed sand is softening somewhere (slumping has to keep running).
         public bool Packing { get { return packed.Count > 0; } }
+        private bool fullUploadKeepsShape;
 
         // Edits since the last upload, and the rows they touch.
         private readonly float[] delta;
@@ -210,10 +211,12 @@ namespace ARSandbox
             if (y + 1 > dirtyY1) dirtyY1 = y + 1;
         }
 
-        // The whole height field was replaced (new terrain): upload it as it is.
-        public void ReplaceAll()
+        // The whole height field was replaced (new terrain): upload it as it is. keepShape: don't slump the new
+        // terrain as a whole (real-world terrain, steeper than sand in places); it only slides where it's edited.
+        public void ReplaceAll(bool keepShape = false)
         {
             fullUpload = true;
+            fullUploadKeepsShape = keepShape;
             Settled = false;
             unsettledFrame = frame;
         }
@@ -278,6 +281,7 @@ namespace ARSandbox
                 ignoreReadbacksBefore = frame + 1;   // older readbacks hold the old terrain
                 ClearPacked();   // a new terrain has no sandcastles
                 slumpRect = depthRect = readbackRect = editsSinceMeasure = Full;
+                if (fullUploadKeepsShape) slumpRect = editsSinceMeasure = new RectInt();
                 editRect = new RectInt();
                 changed = true;
             }

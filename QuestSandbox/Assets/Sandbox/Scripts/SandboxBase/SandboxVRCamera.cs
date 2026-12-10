@@ -80,6 +80,23 @@ namespace ARSandbox
         // When set (non-zero), the sand is lit from this direction (world, towards the light) instead of the
         // room's key light: the garden's sun.
         public static Vector3 LightDirectionOverride;
+        // Set while real-world imagery is draped on the sand (RealTerrain) and its contour map is switched off: draw
+        // the sand (with the imagery) and no map, like the sand button, without changing the saved choice.
+        public static bool HideMapForImagery;
+        // Dig layers: where the sand is dug below its starting surface (DepthSource.ReferenceTexture), the layers
+        // underneath show: damp then wet sand, or for a real place soil, subsoil, clay and rock at their real depths.
+        // Sand piled above the start shows as loose sand (or dirt). Saved; "Dig layers" on Sandbox Settings' General page.
+        public static bool ShowDigLayers = true;
+        // Tray metres per metre of real ground for a loaded real place (RealTerrain sets it, with the exaggeration);
+        // 0 = plain sand.
+        public static float LayerGroundScale;
+        private const string DigLayersKey = "SandLook/DigLayers";
+        public static void SetShowDigLayers(bool on)
+        {
+            ShowDigLayers = on;
+            PlayerPrefs.SetInt(DigLayersKey, on ? 1 : 0);
+            PlayerPrefs.Save();
+        }
         private const string SandShaderPath = "SandLook/SandSurface";
         private const string SandTexturePath = "SandLook/SandAlbedo";
         private const string ShowSandKey = "SandLook/ShowSand";
@@ -114,7 +131,9 @@ namespace ARSandbox
             ShowSand = PlayerPrefs.GetInt(ShowSandKey, ShowSand ? 1 : 0) == 1;
             SandOnly = PlayerPrefs.GetInt(SandOnlyKey, SandOnly ? 1 : 0) == 1;
             MapOverlayOpacity = Mathf.Clamp01(PlayerPrefs.GetFloat(OpacityKey, MapOverlayOpacity));
+            ShowDigLayers = PlayerPrefs.GetInt(DigLayersKey, ShowDigLayers ? 1 : 0) == 1;
             AddSandLookSettingsTab();
+            VRContourLabels.Attach(this);
         }
 
         public void SetShowSand(bool show)
@@ -204,7 +223,7 @@ namespace ARSandbox
             bool sand = ShowSand && EnsureSandMaterial() && meshVertices != null;
             // At 0% opacity the plain contour map is hidden, but simulations (water, fire...) always stay at least
             // half visible, since hiding them isn't what the slider is for.
-            float chosenOpacity = (SandOnly || ForceSandOnly) && sand ? 0f : MapOverlayOpacity;
+            float chosenOpacity = (SandOnly || ForceSandOnly || HideMapForImagery) && sand ? 0f : MapOverlayOpacity;
             float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(chosenOpacity, 0.5f) : chosenOpacity;
             bool drawMap = !sand || mapOpacity > 0f;
 
@@ -281,6 +300,17 @@ namespace ARSandbox
             sandBlock.SetFloat("_SandAmbient", SandAmbient);
             sandBlock.SetFloat("_SandAlpha", sandAlpha);
             sandBlock.SetFloat("_OverlayShading", MapOverlayShading);
+            Texture reference = ShowDigLayers ? Sandbox.DepthSource.ReferenceTexture : null;
+            if (reference != null)
+            {
+                Matrix4x4 toRef = Matrix4x4.Translate(new Vector3(0.5f, 0f, 0.5f))
+                                  * Matrix4x4.Scale(new Vector3(1f / size.x, 1f, 1f / size.y))
+                                  * Placement.worldToLocalMatrix;
+                sandBlock.SetTexture("_SandRefTex", reference);
+                sandBlock.SetMatrix("_SandRefMatrix", toRef);
+                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, 0));
+            }
+            else sandBlock.SetVector("_SandLayers", Vector4.zero);
         }
 
         // Towards the room's key light (the one that lights the tray), so the sand matches the tray.
