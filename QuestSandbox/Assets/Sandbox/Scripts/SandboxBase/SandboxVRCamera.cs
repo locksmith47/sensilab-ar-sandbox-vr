@@ -92,6 +92,8 @@ namespace ARSandbox
         // Tray metres per metre of real ground for a loaded real place (RealTerrain sets it, with the exaggeration);
         // 0 = plain sand.
         public static float LayerGroundScale;
+        // 0..1: how much a real place's imagery colours its topsoil (RealTerrain: satellite photos only).
+        public static float LayerImageTint;
         private const string DigLayersKey = "SandLook/DigLayers";
         public static void SetShowDigLayers(bool on)
         {
@@ -310,7 +312,7 @@ namespace ARSandbox
             if (reference != null)
             {
                 sandBlock.SetTexture("_SandRefTex", reference);
-                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, 0));
+                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, LayerImageTint));
             }
             else sandBlock.SetVector("_SandLayers", Vector4.zero);
             // Contour lines drawn over real imagery (no height colours): metres between major lines, minor lines

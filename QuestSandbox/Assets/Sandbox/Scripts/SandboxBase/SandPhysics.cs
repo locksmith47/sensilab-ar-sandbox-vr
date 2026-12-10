@@ -36,6 +36,9 @@ namespace ARSandbox
         // Each spot's limit varies by up to this share either way, so settled sand isn't perfectly even.
         [Range(0, 0.5f)] public float SlumpVariability = 0.15f;
         public int RelaxIterations = 3;
+        // No sliding at all (set while a real place is loaded): dug and piled sand keeps exactly the shape it's
+        // given, since the slump to the angle of repose read as smoothing on real terrain.
+        public static bool FreezeSlopes;
         // Steep sand anywhere (spires from pinching, steep pours) slowly slumps to the angle of repose: one pass
         // over this many rows of the height map each frame, so the whole map is covered every few frames.
         public bool SlumpEverywhere = true;
@@ -247,6 +250,7 @@ namespace ARSandbox
 
         private void Relax(Vector2 uv, float radiusMetres)
         {
+            if (FreezeSlopes) return;
             DepthSource.Relax(uv, radiusMetres / SandboxVRCamera.SandpitSizeMetres().x, MaxStep01, RelaxIterations);
         }
 
@@ -311,10 +315,10 @@ namespace ARSandbox
             if (Ready)
             {
                 // On the GPU, DepthSource slumps the whole map every frame after an edit; on the CPU, a band here.
-                DepthSource.SlumpMaxStep01 = SlumpEverywhere ? MaxStep01 : 0;
+                DepthSource.SlumpMaxStep01 = SlumpEverywhere && !FreezeSlopes ? MaxStep01 : 0;
                 DepthSource.SlumpInertia = SlumpInertia;
                 DepthSource.SlumpVariability = SlumpVariability;
-                if (SlumpEverywhere && !DepthSource.GpuSlump) Slump();
+                if (SlumpEverywhere && !FreezeSlopes && !DepthSource.GpuSlump) Slump();
             }
             if (clumps.Count == 0) return;
             if (!Ready)

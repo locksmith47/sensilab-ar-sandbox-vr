@@ -49,7 +49,7 @@ Shader "Hidden/Sandbox/SandSurface"
 	float _SandImageAmount;
 	// Dig layers. _SandRefTex: the starting surface (heights 0..1 over the pit); _SandRefMatrix: world -> (u, metres
 	// above the bed, v). _SandLayers: x on, y tray metres per unit of height, z tray metres per metre of real ground
-	// (0 = plain sand).
+	// (0 = plain sand), w how much the imagery tints the topsoil.
 	sampler2D _SandRefTex;
 	float4x4 _SandRefMatrix;
 	float4 _SandLayers;
@@ -177,41 +177,62 @@ Shader "Hidden/Sandbox/SandSurface"
 		                 lerp(LayerHash(i + float3(0, 1, 1)), LayerHash(i + float3(1, 1, 1)), f.x), f.y), f.z);
 	}
 
+	// How far this point is dug below the starting surface, in tray metres (negative: piled above it), and a
+	// 0..1 wobble so layer boundaries aren't flat contour bands. One texture read and one noise per pixel.
+	float DugMetres(v2f i, out float wobble)
+	{
+		float refMetres = tex2Dlod(_SandRefTex, float4(i.refPos.xz, 0, 0)).r * _SandLayers.y;
+		wobble = LayerNoise(i.worldPos * 9.0);
+		return refMetres - i.refPos.y;
+	}
+
+	// Plain sand: 1 where undug, darker (damp, then wet) deeper down. Also used to darken the contour map.
+	float SandDamp(float dug, float wobble)
+	{
+		float cm = dug * 100.0 + (wobble - 0.5) * 1.5;
+		return lerp(1.0, 0.7, smoothstep(0.8, 3.0, cm)) * lerp(1.0, 0.8, smoothstep(5.0, 10.0, cm));
+	}
+
+	// One of a few rock beds (sandstone, ironstone, shale, limestone), picked at random per bed.
+	float3 Bed(float index)
+	{
+		float h = LayerHash(float3(index, 7.31, 2.17));
+		float3 sandstone = float3(0.66, 0.52, 0.36), ironstone = float3(0.52, 0.30, 0.20);
+		float3 shale = float3(0.40, 0.39, 0.38), limestone = float3(0.72, 0.69, 0.61);
+		return lerp(lerp(sandstone, ironstone, step(0.3, h)), lerp(shale, limestone, step(0.75, h)), step(0.55, h));
+	}
+
 	// What's dug into (or piled on) the surface: blends `colour` (the sand or imagery, unlit) towards the layer
-	// at this depth below the starting surface. grain: the sand texture's brightness, for texture.
-	float3 DigLayers(float3 colour, v2f i, float grain)
+	// at this depth below the starting surface. grain: the sand texture's brightness, for texture. image: the
+	// imagery's colour here, which tints the topsoil (_SandLayers.w of it, with the green taken out).
+	// Straight-line maths: the only branch is on a uniform (layers on / plain sand), the same for every pixel.
+	float3 DigLayers(float3 colour, v2f i, float grain, float3 image)
 	{
 		if (_SandLayers.x <= 0) return colour;
-		float refMetres = tex2Dlod(_SandRefTex, float4(i.refPos.xz, 0, 0)).r * _SandLayers.y;
-		float dug = refMetres - i.refPos.y;   // tray metres below the start (negative: piled above it)
-		// Wobble the boundaries so the layers aren't flat contour bands.
-		float wobble = LayerNoise(i.worldPos * 22.0) - 0.5;
-		float3 layer;
-		float show;
-		if (_SandLayers.z > 0)
-		{
-			// A real place: depths in real metres.
-			float ground = max(0, dug) / _SandLayers.z + wobble * 1.5;
-			float3 soil = float3(0.30, 0.22, 0.15), subsoil = float3(0.55, 0.36, 0.22);
-			float3 clay = float3(0.60, 0.49, 0.36), rock = float3(0.34, 0.33, 0.32);
-			layer = lerp(soil, subsoil, smoothstep(1.0, 3.0, ground));
-			layer = lerp(layer, clay, smoothstep(6.0, 12.0, ground));
-			// Rock, with darker beds through it.
-			float beds = (0.8 + 0.2 * sin((ground + wobble * 6.0) * 0.6)) * (0.75 + 0.5 * LayerNoise(i.worldPos * 90.0));
-			layer = lerp(layer, rock * beds, smoothstep(20.0, 35.0, ground));
-			if (dug < 0) layer = subsoil;   // spoil piled on top
-			show = smoothstep(0.002, 0.006, abs(dug));
-		}
-		else
-		{
-			// Sand: damp a couple of centimetres down, wet and darker deeper.
-			float cm = dug * 100.0 + wobble * 1.2;
-			layer = colour * lerp(1.0, 0.72, smoothstep(1.5, 4.0, cm));
-			layer *= lerp(1.0, 0.75, smoothstep(6.0, 12.0, cm));
-			layer = lerp(layer, layer * float3(0.92, 0.95, 1.0), smoothstep(6.0, 12.0, cm));
-			show = smoothstep(0.003, 0.008, dug);
-			return lerp(colour, layer, show);
-		}
+		float wobble;
+		float dug = DugMetres(i, wobble);
+		if (_SandLayers.z <= 0)
+			return lerp(colour, colour * SandDamp(dug, wobble) * float3(0.97, 0.98, 1.0), smoothstep(0.002, 0.006, dug));
+
+		// A real place: depths in real metres, but never thinner than LayerMinTray (tray metres per real metre)
+		// so the layers can be seen when a big area squashes the real depths to nothing.
+		const float LayerMinTray = 0.0025;
+		float ground = max(0, dug) / max(_SandLayers.z, LayerMinTray) + (wobble - 0.5) * 1.5;
+		float3 soil = float3(0.30, 0.22, 0.15), subsoil = float3(0.55, 0.36, 0.22);
+		float3 clay = float3(0.60, 0.49, 0.36), rock = float3(0.36, 0.34, 0.33);
+		// Topsoil from the photo: its brightness and warmth, never its green (a forest isn't green underneath).
+		float3 dirt = float3(image.r, min(image.g, (image.r + image.b) * 0.5 + 0.02), image.b);
+		float lum = dot(image, float3(0.3, 0.5, 0.2));
+		soil = lerp(soil, lerp(soil * (0.7 + 0.8 * lum), dirt * 0.85, 0.45), _SandLayers.w);
+		float3 layer = lerp(soil, subsoil, smoothstep(1.0, 3.0, ground));
+		layer = lerp(layer, clay, smoothstep(5.0, 8.0, ground));
+		// Then beds of assorted rock, a few metres each, over plain grey rock deeper down.
+		float bedPos = (ground - 8.0) / 3.5 + wobble * 0.6;
+		float3 beds = Bed(floor(bedPos)) * (0.85 + 0.15 * sin(bedPos * 6.2832));
+		layer = lerp(layer, beds, smoothstep(8.0, 10.0, ground));
+		layer = lerp(layer, rock * (0.85 + 0.3 * wobble), smoothstep(22.0, 30.0, ground));
+		layer = lerp(layer, subsoil, step(dug, 0));   // spoil piled on top
+		float show = smoothstep(0.002, 0.006, abs(dug));
 		return lerp(colour, layer * (0.6 + 0.6 * grain), show);
 	}
 
@@ -219,14 +240,14 @@ Shader "Hidden/Sandbox/SandSurface"
 	{
 		float3 albedo = SandAlbedo(i.uv);
 		float grain = dot(albedo, float3(0.3, 0.5, 0.2)) / max(1e-3, dot(_SandTint.rgb, float3(0.3, 0.5, 0.2)));
-		float3 colour = DigLayers(albedo, i, grain) * SandLighting(i.normal);
+		float3 image = tex2D(_SandImageTex, i.imageUV).rgb;
+		float3 colour = DigLayers(albedo, i, grain, image) * SandLighting(i.normal);
 		if (_SandImageAmount > 0)
 		{
 			// Photos already have the sun's shading in them, so the terrain's own lighting is gentler on them
 			// (but still there: the heights are exaggerated, and the relief should read in 3D). Dug or piled
 			// ground shows its layers instead of the photo.
-			float3 image = tex2D(_SandImageTex, i.imageUV).rgb;
-			image = DigLayers(image, i, grain);
+			image = DigLayers(image, i, grain, image);
 			image = ContourLines(image, i.refPos.y);
 			float diffuse = saturate(dot(normalize(i.normal), normalize(_SandLightDir.xyz)));
 			colour = lerp(colour, image * lerp(0.62, 1.12, diffuse), _SandImageAmount);
@@ -242,6 +263,13 @@ Shader "Hidden/Sandbox/SandSurface"
 	fixed4 fragShade(v2f i) : SV_Target
 	{
 		float shade = lerp(1, SandLighting(i.normal), _OverlayShading);
+		// Dug plain sand darkens the contour map over it too (the sand under a 90% map barely shows).
+		if (_SandLayers.x > 0 && _SandLayers.z <= 0)
+		{
+			float wobble;
+			float dug = DugMetres(i, wobble);
+			shade *= lerp(1, SandDamp(dug, wobble), smoothstep(0.002, 0.006, dug));
+		}
 		return fixed4(shade, shade, shade, 1);
 	}
 	ENDCG
