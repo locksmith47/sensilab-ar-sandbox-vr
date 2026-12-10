@@ -1,12 +1,20 @@
-VBCSCompilerServerWatchdog: watching VBCSCompiler (PID 23000)
+VBCSCompilerServerWatchdog: watching VBCSCompiler (PID 20876)
 [Licensing::Module] Trying to connect to existing licensing client channel...
 Built from '6000.3/staging' branch; Version is '6000.3.30f1 (2fdaaa454674) revision 3136170'; Using compiler version '194234433'; Build Type 'Release'
-[Licensing::IpcConnector] Successfully connected to: "LicenseClient-lachs" at "2026-12-10T06:53:38.1532005Z"
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-lachs" at "2026-12-10T06:59:47.5023327Z"
 OS: 'Windows 11  (10.0.26300) Core' Language: 'en' Physical Memory: 32716 MB
 BatchMode: 1, IsHumanControllingUs: 0, StartBugReporterOnCrash: 0, Is64bit: 1
 System  architecture: x64
 Process architecture: x64
-Date: 2026-12-10T06:53:38Z
+Date: 2026-12-10T06:59:47Z
+[Licensing::Client] Code 10 while verifying Licensing Client signature (process Id: 4552, path: "C:/Program Files/Unity Hub/UnityLicensingClient_V1/Unity.Licensing.Client.exe")
+[Licensing::Module] LicensingClient has failed validation; ignoring
+[Licensing::Client] Error: HandshakeResponse reported an error:
+	ResponseCode: 505
+	ResponseStatus: Unsupported protocol version '1.19.0'.
+[Licensing::Module] Error: Failed to handshake to channel: "LicenseClient-lachs"
+[Licensing::IpcConnector] LicenseClient-lachs channel disconnected successfully.
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-lachs-1.19.0" at "2026-12-10T06:59:47.5695107Z"
 
 COMMAND LINE ARGUMENTS:
 C:\Program Files\6000.3.30f1\Editor\Unity.exe
@@ -33,15 +41,9 @@ Assets/Sandbox/Scenes/SandboxVR.unity
 1600x900
 -autocheckNoEdits
 Successfully changed project path to: C:\Users\lachs\AppData\Local\SandboxAutoCheck\shadow\QuestSandbox
-[Licensing::Client] Code 10 while verifying Licensing Client signature (process Id: 4552, path: "C:/Program Files/Unity Hub/UnityLicensingClient_V1/Unity.Licensing.Client.exe")
-[Licensing::Module] LicensingClient has failed validation; ignoring
-[Licensing::Client] Error: HandshakeResponse reported an error:
-	ResponseCode: 505
-	ResponseStatus: Unsupported protocol version '1.19.0'.
-[Licensing::Module] Error: Failed to handshake to channel: "LicenseClient-lachs"
-[Licensing::IpcConnector] LicenseClient-lachs channel disconnected successfully.
-[Licensing::IpcConnector] Successfully connected to: "LicenseClient-lachs-1.19.0" at "2026-12-10T06:53:38.2161395Z"
 C:/Users/lachs/AppData/Local/SandboxAutoCheck/shadow/QuestSandbox
+[Licensing::Client] Code 10 while verifying Licensing Client signature (process Id: 5976, path: "C:/Program Files/6000.3.30f1/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client.exe")
+[Licensing::Module] LicensingClient has failed validation; ignoring
 [UnityMemory] Configuration Parameters - Can be set up in boot.config
     "memorysetup-temp-allocator-size-nav-mesh-worker=65536"
     "memorysetup-temp-allocator-size-audio-worker=65536"
@@ -63,43 +65,30 @@ C:/Users/lachs/AppData/Local/SandboxAutoCheck/shadow/QuestSandbox
     "memorysetup-bucket-allocator-block-count=8"
     "memorysetup-main-allocator-block-size=16777216"
     "memorysetup-thread-allocator-block-size=16777216"
+[Licensing::Client] Handshaking with LicensingClient:
+  Version:                 1.19.0+4cc3dda
+  Session Id:              5d91d99cca3140deab9bb265aa281c74
+  Correlation Id:          db623878d38fbf28a92bfe0dfbb65db4
+  External correlation Id: 2275426735942253020
+  Machine Id:              8IZSoysE4a+dzYR7kPKpO/TI1bk=
     "memorysetup-gfx-main-allocator-block-size=16777216"
     "memorysetup-gfx-thread-allocator-block-size=16777216"
+[Licensing::Module] Successfully connected to LicensingClient on channel: "LicenseClient-lachs-1.19.0" (connect: 0.00s, validation: 0.00s, handshake: 0.03s)
     "memorysetup-cache-allocator-block-size=4194304"
     "memorysetup-typetree-allocator-block-size=2097152"
     "memorysetup-profiler-bucket-allocator-granularity=16"
     "memorysetup-profiler-bucket-allocator-bucket-count=8"
     "memorysetup-profiler-bucket-allocator-block-size=33554432"
     "memorysetup-profiler-bucket-allocator-block-count=8"
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-lachs-1.19.0-notifications" at "2026-12-10T06:59:47.6031576Z"
     "memorysetup-profiler-allocator-block-size=16777216"
     "memorysetup-profiler-editor-allocator-block-size=1048576"
+[Licensing::Module] Error: Access token is unavailable; failed to update
     "memorysetup-temp-allocator-size-main=16777216"
     "memorysetup-job-temp-allocator-block-size=2097152"
     "memorysetup-job-temp-allocator-block-size-background=1048576"
     "memorysetup-job-temp-allocator-reduction-small-platforms=262144"
     "memorysetup-temp-allocator-size-cloud-worker=32768"
-Player connection [23088]  Target information:
-
-Player connection [23088]  * "[IP] 169.254.136.88 [Port] 55505 [Flags] 2 [Guid] 2029659785 [EditorId] 2029659785 [Version] 1048832 [Id] WindowsEditor(7,DESKTOP-G1DECV8) [Debug] 1 [PackageName] WindowsEditor [ProjectName] Editor" 
-
-Player connection [23088]  * "[IP] 192.168.0.136 [Port] 55505 [Flags] 2 [Guid] 2029659785 [EditorId] 2029659785 [Version] 1048832 [Id] WindowsEditor(7,DESKTOP-G1DECV8) [Debug] 1 [PackageName] WindowsEditor [ProjectName] Editor" 
-
-Player connection [23088] Host joined multi-casting on [225.0.0.222:54997]...
-Player connection [23088] Host joined alternative multi-casting on [225.0.0.222:34997]...
-Input System module state changed to: Initialized.
-[Physics::Module] Initialized fallback backend.
-[Physics::Module] Id: 0xdecafbad
-[Licensing::Client] Code 10 while verifying Licensing Client signature (process Id: 5976, path: "C:/Program Files/6000.3.30f1/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client.exe")
-[Licensing::Module] LicensingClient has failed validation; ignoring
-[Licensing::Client] Handshaking with LicensingClient:
-  Version:                 1.19.0+4cc3dda
-  Session Id:              1bc6d6b9bb714f8182d67537cdbc0e0c
-  Correlation Id:          db623878d38fbf28a92bfe0dfbb65db4
-  External correlation Id: 3192565140042029911
-  Machine Id:              8IZSoysE4a+dzYR7kPKpO/TI1bk=
-[Licensing::Module] Successfully connected to LicensingClient on channel: "LicenseClient-lachs-1.19.0" (connect: 0.00s, validation: 0.00s, handshake: 0.03s)
-[Licensing::IpcConnector] Successfully connected to: "LicenseClient-lachs-1.19.0-notifications" at "2026-12-10T06:53:38.2511735Z"
-[Licensing::Module] Error: Access token is unavailable; failed to update
 [Licensing::Client] Successfully resolved entitlement details
 [Licensing::Module] License group:
   Id: F4-5KME-XBC5-EBVZ-GFP5-XXXX
@@ -123,8 +112,19 @@ Input System module state changed to: Initialized.
   Product: Unity Personal
   Type: Assigned
   Expiration: Unlimited
-[Licensing::Module] Licensing Background thread has ended after 0.10s
-[Package Manager] Connected to IPC stream "Upm-23584" after 0.2 seconds.
+[Licensing::Module] Licensing Background thread has ended after 0.11s
+Player connection [448]  Target information:
+
+Player connection [448]  * "[IP] 169.254.136.88 [Port] 55505 [Flags] 2 [Guid] 2761282950 [EditorId] 2761282950 [Version] 1048832 [Id] WindowsEditor(7,DESKTOP-G1DECV8) [Debug] 1 [PackageName] WindowsEditor [ProjectName] Editor" 
+
+Player connection [448]  * "[IP] 192.168.0.136 [Port] 55505 [Flags] 2 [Guid] 2761282950 [EditorId] 2761282950 [Version] 1048832 [Id] WindowsEditor(7,DESKTOP-G1DECV8) [Debug] 1 [PackageName] WindowsEditor [ProjectName] Editor" 
+
+Player connection [448] Host joined multi-casting on [225.0.0.222:54997]...
+Player connection [448] Host joined alternative multi-casting on [225.0.0.222:34997]...
+Input System module state changed to: Initialized.
+[Physics::Module] Initialized fallback backend.
+[Physics::Module] Id: 0xdecafbad
+[Package Manager] Connected to IPC stream "Upm-27724" after 0.2 seconds.
 [Licensing::Client] Successfully resolved entitlement details
 [Licensing::Module] License group:
   Id: F4-5KME-XBC5-EBVZ-GFP5-XXXX
@@ -156,7 +156,7 @@ Artifact Garbage Collection - Removed 1 unused hashed content files
   Type: Assigned
   Expiration: Unlimited
 Targeting platform: Android
-Refreshing native plugins compatible for Editor in 11.79 ms, found 0 plugins.
+Refreshing native plugins compatible for Editor in 11.88 ms, found 0 plugins.
 Preloading 0 native plugins for Editor in 0.00 ms.
 Initialize engine version: 6000.3.30f1 (2fdaaa454674)
 [Subsystems] Discovering subsystems at path C:/Program Files/6000.3.30f1/Editor/Data/Resources/UnitySubsystems
@@ -173,7 +173,7 @@ Initialize mono
 Mono path[0] = 'C:/Program Files/6000.3.30f1/Editor/Data/Managed'
 Mono path[1] = 'C:/Program Files/6000.3.30f1/Editor/Data/MonoBleedingEdge/lib/mono/unityjit-win32'
 Mono config path = 'C:/Program Files/6000.3.30f1/Editor/Data/MonoBleedingEdge/etc'
-Using monoOptions --debugger-agent=transport=dt_socket,embedding=1,server=y,suspend=n,address=127.0.0.1:56584
+Using monoOptions --debugger-agent=transport=dt_socket,embedding=1,server=y,suspend=n,address=127.0.0.1:56724
 Using cacheserver namespaces - metadata:defaultmetadata, artifacts:defaultartifacts
 Using cacheserver namespaces - metadata:defaultmetadata, artifacts:defaultartifacts
 ImportWorker Server TCP listen port: 0
@@ -182,42 +182,42 @@ Begin MonoManager ReloadAssembly
 Registering precompiled unity dll's ...
 Register platform support module: C:/Program Files/6000.3.30f1/Editor/Data/PlaybackEngines/WindowsStandaloneSupport/UnityEditor.WindowsStandalone.Extensions.dll
 Register platform support module: C:/Program Files/6000.3.30f1/Editor/Data/PlaybackEngines/AndroidPlayer/UnityEditor.Android.Extensions.dll
-Registered in 0.006107 seconds.
-- Loaded All Assemblies, in  0.463 seconds
+Registered in 0.006004 seconds.
+- Loaded All Assemblies, in  0.475 seconds
 Native extension for Android target not found
 Native extension for WindowsStandalone target not found
 Package Manager log level set to [2]
 ScheduleIndexationOnStartup MainProcess:False IndexOnStartup:False
 Mono: successfully reloaded assembly
-- Finished resetting the current domain, in  0.424 seconds
-Domain Reload Profiling: 881ms
-	BeginReloadAssembly (145ms)
+- Finished resetting the current domain, in  0.423 seconds
+Domain Reload Profiling: 892ms
+	BeginReloadAssembly (159ms)
 		ExecutionOrderSort (0ms)
 		DisableScriptedObjects (0ms)
 		BackupInstance (0ms)
 		ReleaseScriptingObjects (0ms)
-		CreateAndSetChildDomain (2ms)
-	RebuildCommonClasses (42ms)
-	RebuildNativeTypeToScriptingClass (15ms)
-	initialDomainReloadingComplete (61ms)
+		CreateAndSetChildDomain (18ms)
+	RebuildCommonClasses (43ms)
+	RebuildNativeTypeToScriptingClass (14ms)
+	initialDomainReloadingComplete (58ms)
 	LoadAllAssembliesAndSetupDomain (194ms)
-		LoadAssemblies (137ms)
+		LoadAssemblies (135ms)
 		RebuildTransferFunctionScriptingTraits (0ms)
 		AnalyzeDomain (190ms)
 			TypeCache.Refresh (188ms)
-				TypeCache.ScanAssembly (173ms)
+				TypeCache.ScanAssembly (174ms)
 			BuildScriptInfoCaches (0ms)
 			ResolveRequiredComponents (1ms)
-	FinalizeReload (425ms)
+	FinalizeReload (423ms)
 		ReleaseScriptCaches (0ms)
 		RebuildScriptCaches (0ms)
-		SetupLoadedEditorAssemblies (386ms)
+		SetupLoadedEditorAssemblies (383ms)
 			LogAssemblyErrors (0ms)
-			InitializePlatformSupportModulesInManaged (66ms)
+			InitializePlatformSupportModulesInManaged (68ms)
 			SetLoadedEditorAssemblies (4ms)
 			BeforeProcessingInitializeOnLoad (84ms)
-			ProcessInitializeOnLoadAttributes (142ms)
-			ProcessInitializeOnLoadMethodAttributes (91ms)
+			ProcessInitializeOnLoadAttributes (139ms)
+			ProcessInitializeOnLoadMethodAttributes (88ms)
 			AfterProcessingInitializeOnLoad (0ms)
 			EditorAssembliesLoaded (0ms)
 		ExecutionOrderSort2 (0ms)
@@ -298,11 +298,11 @@ A meta data file (.meta) exists but its folder 'Assets/StreamingAssets' can't be
 Starting: C:\Program Files\6000.3.30f1\Editor\Data\Tools\BuildPipeline\bee_backend.exe --ipc --defer-dag-verification --dagfile="Library/Bee/1300b0aE.dag" --continue-on-failure --profile="Library/Bee/backend1.traceevents" ScriptAssemblies
 WorkingDir: C:/Users/lachs/AppData/Local/SandboxAutoCheck/shadow/QuestSandbox
 DisplayProgressbar: Compiling Scripts
-ExitCode: 0 Duration: 0s334ms
-*** Tundra build success (0.30 seconds), 0 items updated, 1017 evaluated
-AssetDatabase: script compilation time: 0.784944s
+ExitCode: 0 Duration: 0s267ms
+*** Tundra build success (0.23 seconds), 0 items updated, 1017 evaluated
+AssetDatabase: script compilation time: 0.717183s
 Begin MonoManager ReloadAssembly
-- Loaded All Assemblies, in  0.709 seconds
+- Loaded All Assemblies, in  0.640 seconds
 Script 'CharacterController' has the same name as built-in Unity component.
 AddComponent and GetComponent will not work with this script.
 'Packages/com.meta.xr.sdk.core/Editor/BuildingBlocks/BlocksWindowDetailsExtension.cs' contains partial class of Unity.Object, exactly 1 of the partial classes needs to be in a file with the same filename. This is to know the one that can be referenced from ie. GameObjects
@@ -311,201 +311,201 @@ AddComponent and GetComponent will not work with this script.
 'Packages/com.meta.xr.sdk.core/Editor/BuildingBlocks/BlocksWindow.cs' contains partial class of Unity.Object, exactly 1 of the partial classes needs to be in a file with the same filename. This is to know the one that can be referenced from ie. GameObjects
 'Packages/com.meta.xr.sdk.core/Editor/BuildingBlocks/BlocksWindowCollectionsPageExtension.cs' contains partial class of Unity.Object, exactly 1 of the partial classes needs to be in a file with the same filename. This is to know the one that can be referenced from ie. GameObjects
 'Packages/com.meta.xr.sdk.core/Editor/RuntimeOptimizer/RuntimeOptimizerStyles.cs' contains partial class of Unity.Object, exactly 1 of the partial classes needs to be in a file with the same filename. This is to know the one that can be referenced from ie. GameObjects
-Start importing Assets/_SphWaterCheck using Guid(34f26da18abb1a0449ffae7e0a18d223) (DefaultImporter) -> (artifact id: '056d776475983f9d4859fd187030bfca') in 0.0189488 seconds
-Start importing Assets/_AutoCheck using Guid(1b95b3a6e187a384b810ad1d4463b0c4) (DefaultImporter) -> (artifact id: '04b8321aa10f163d964fc04f1cb2b98c') in 0.0033082 seconds
-Refreshing native plugins compatible for Editor in 18.72 ms, found 12 plugins.
+Start importing Assets/_SphWaterCheck using Guid(34f26da18abb1a0449ffae7e0a18d223) (DefaultImporter) -> (artifact id: '056d776475983f9d4859fd187030bfca') in 0.0185896 seconds
+Start importing Assets/_AutoCheck using Guid(1b95b3a6e187a384b810ad1d4463b0c4) (DefaultImporter) -> (artifact id: '04b8321aa10f163d964fc04f1cb2b98c') in 0.0033545 seconds
+Refreshing native plugins compatible for Editor in 18.83 ms, found 12 plugins.
 Native extension for Android target not found
 Native extension for WindowsStandalone target not found
-Refreshing native plugins compatible for Editor in 16.39 ms, found 12 plugins.
+Refreshing native plugins compatible for Editor in 16.58 ms, found 12 plugins.
 ScheduleIndexationOnStartup MainProcess:True IndexOnStartup:True
 Mono: successfully reloaded assembly
-- Finished resetting the current domain, in  1.594 seconds
-Domain Reload Profiling: 2289ms
-	BeginReloadAssembly (406ms)
+- Finished resetting the current domain, in  1.672 seconds
+Domain Reload Profiling: 2298ms
+	BeginReloadAssembly (339ms)
 		ExecutionOrderSort (0ms)
-		DisableScriptedObjects (110ms)
+		DisableScriptedObjects (42ms)
 		BackupInstance (0ms)
 		ReleaseScriptingObjects (0ms)
-		CreateAndSetChildDomain (147ms)
-	RebuildCommonClasses (42ms)
+		CreateAndSetChildDomain (150ms)
+	RebuildCommonClasses (41ms)
 	RebuildNativeTypeToScriptingClass (14ms)
 	initialDomainReloadingComplete (28ms)
-	LoadAllAssembliesAndSetupDomain (204ms)
-		LoadAssemblies (170ms)
+	LoadAllAssembliesAndSetupDomain (203ms)
+		LoadAssemblies (169ms)
 		RebuildTransferFunctionScriptingTraits (0ms)
-		AnalyzeDomain (147ms)
-			TypeCache.Refresh (93ms)
-				TypeCache.ScanAssembly (83ms)
+		AnalyzeDomain (145ms)
+			TypeCache.Refresh (91ms)
+				TypeCache.ScanAssembly (81ms)
 			BuildScriptInfoCaches (36ms)
 			ResolveRequiredComponents (13ms)
-	FinalizeReload (1595ms)
+	FinalizeReload (1673ms)
 		ReleaseScriptCaches (0ms)
 		RebuildScriptCaches (0ms)
-		SetupLoadedEditorAssemblies (1382ms)
+		SetupLoadedEditorAssemblies (1468ms)
 			LogAssemblyErrors (0ms)
-			InitializePlatformSupportModulesInManaged (40ms)
+			InitializePlatformSupportModulesInManaged (41ms)
 			SetLoadedEditorAssemblies (5ms)
-			BeforeProcessingInitializeOnLoad (250ms)
-			ProcessInitializeOnLoadAttributes (1003ms)
-			ProcessInitializeOnLoadMethodAttributes (68ms)
-			AfterProcessingInitializeOnLoad (16ms)
+			BeforeProcessingInitializeOnLoad (282ms)
+			ProcessInitializeOnLoadAttributes (1067ms)
+			ProcessInitializeOnLoadMethodAttributes (60ms)
+			AfterProcessingInitializeOnLoad (14ms)
 			EditorAssembliesLoaded (1ms)
 		ExecutionOrderSort2 (0ms)
-		AwakeInstancesAfterBackupRestoration (27ms)
-Refreshing native plugins compatible for Editor in 16.35 ms, found 12 plugins.
+		AwakeInstancesAfterBackupRestoration (23ms)
+Refreshing native plugins compatible for Editor in 16.62 ms, found 12 plugins.
 Preloading 0 native plugins for Editor in 0.00 ms.
-Asset Pipeline Refresh (id=bf651a120e6303d4bb4750e0045ebd89): Total: 5.171 seconds - Initiated by InitialRefreshV2(ForceSynchronousImport)
+Asset Pipeline Refresh (id=b7975ba0a00ab6944bd288ce52eefb31): Total: 4.924 seconds - Initiated by InitialRefreshV2(ForceSynchronousImport)
 	Summary:
 		Imports: total=2 (actual=2, local cache=0, cache server=0)
-		Asset DB Process Time: managed=3 ms, native=2476 ms
-		Asset DB Callback time: managed=1002 ms, native=58 ms
-		Scripting: domain reloads=1, domain reload time=710 ms, compile time=788 ms, other=131 ms
+		Asset DB Process Time: managed=3 ms, native=2423 ms
+		Asset DB Callback time: managed=948 ms, native=57 ms
+		Scripting: domain reloads=1, domain reload time=641 ms, compile time=720 ms, other=130 ms
 		Project Asset Count: scripts=1469, non-scripts=2321
 		Asset File Changes: new=0, changed=4, moved=0, deleted=0
 		Scan Filter Count: 0
-	InvokeCustomDependenciesCallbacks: 0.003ms
-	InvokePackagesCallback: 30.845ms
-	ApplyChangesToAssetFolders: 0.759ms
-	Scan: 165.242ms
-	OnSourceAssetsModified: 0.881ms
-	CategorizeAssetsWithTransientArtifact: 31.415ms
-	ProcessAssetsWithTransientArtifactChanges: 66.767ms
-	CategorizeAssets: 45.447ms
-	ImportOutOfDateAssets: 1679.547ms (860.739ms without children)
-		ImportManagerImport: 28.003ms (5.084ms without children)
-			ImportInProcess: 22.893ms
+	InvokeCustomDependenciesCallbacks: 0.002ms
+	InvokePackagesCallback: 32.080ms
+	ApplyChangesToAssetFolders: 1.045ms
+	Scan: 184.443ms
+	OnSourceAssetsModified: 1.010ms
+	CategorizeAssetsWithTransientArtifact: 31.047ms
+	ProcessAssetsWithTransientArtifactChanges: 64.642ms
+	CategorizeAssets: 41.527ms
+	ImportOutOfDateAssets: 1756.049ms (1005.939ms without children)
+		ImportManagerImport: 27.517ms (4.872ms without children)
+			ImportInProcess: 22.619ms
 			UpdateCategorizedAssets: 0.026ms
-		CompileScripts: 788.161ms
+		CompileScripts: 720.149ms
 		ReloadNativeAssets: 0.001ms
 		UnloadImportedAssets: 1.375ms
 		ReloadImportedAssets: 0.002ms
-		EnsureUptoDateAssetsAreRegisteredWithGuidPM: 0.714ms
+		EnsureUptoDateAssetsAreRegisteredWithGuidPM: 0.644ms
 		InitializingProgressBar: 0.001ms
 		PostProcessAllAssetNotificationsAddChangedAssets: 0.001ms
-		OnDemandSchedulerStart: 0.551ms
-	PostProcessAllAssets: 1016.887ms
-	Hotreload: 17.673ms
-	GatherAllCurrentPrimaryArtifactRevisions: 0.003ms
-	UnloadStreamsBegin: 3.060ms
-	PersistCurrentRevisions: 0.117ms
+		OnDemandSchedulerStart: 0.421ms
+	PostProcessAllAssets: 959.827ms
+	Hotreload: 17.939ms
+	GatherAllCurrentPrimaryArtifactRevisions: 0.004ms
+	UnloadStreamsBegin: 3.268ms
+	PersistCurrentRevisions: 0.104ms
 	UnloadStreamsEnd: 0.002ms
-	GenerateScriptTypeHashes: 11.060ms
-	Untracked: 2112.412ms
+	GenerateScriptTypeHashes: 9.836ms
+	Untracked: 1831.333ms
 
 Application.AssetDatabase Initial Refresh End
 Launched and connected shader compiler UnityShaderCompiler.exe after 0.01 seconds
 Shader 'Oculus/OVRMRCameraFrameLit': fallback shader 'Alpha-Diffuse' not found
-Scanning for USB devices : 7.402ms
+Scanning for USB devices : 7.118ms
 Initializing Unity extensions:
 [MODES] ModeService[none].Initialize
 [MODES] ModeService[none].LoadModes
 [MODES] Loading mode Default (0) for mode-current-id-QuestSandbox
 Unloading 133 Unused Serialized files (Serialized files now loaded: 0)
 Unloading 3798 unused Assets / (4.9 MB). Loaded Objects now: 5622.
-Memory consumption went from 180.6 MB to 175.8 MB.
-Total: 14.829700 ms (FindLiveObjects: 0.624900 ms CreateObjectMapping: 0.165700 ms MarkObjects: 11.759100 ms  DeleteObjects: 2.278700 ms)
+Memory consumption went from 184.4 MB to 179.5 MB.
+Total: 14.271500 ms (FindLiveObjects: 0.661700 ms CreateObjectMapping: 0.166900 ms MarkObjects: 11.307100 ms  DeleteObjects: 2.134500 ms)
 
 Opening scene 'Assets/Sandbox/Scenes/SandboxVR.unity'
 Unloading 45 Unused Serialized files (Serialized files now loaded: 0)
 LightingSettings: switching bake backend from 2 to 1.
 Loaded scene 'Assets/Sandbox/Scenes/SandboxVR.unity'
-	Deserialize:            280.713 ms
-	Integration:            349.346 ms
-	Integration of assets:  17.028 ms
-	Thread Wait Time:       14.083 ms
-	Total Operation Time:   661.170 ms
+	Deserialize:            97.939 ms
+	Integration:            210.045 ms
+	Integration of assets:  7.301 ms
+	Thread Wait Time:       0.017 ms
+	Total Operation Time:   315.301 ms
 Unloading 7 unused Assets / (0.7 MB). Loaded Objects now: 18609.
-Memory consumption went from 197.7 MB to 197.0 MB.
-Total: 14.686300 ms (FindLiveObjects: 1.569600 ms CreateObjectMapping: 0.330200 ms MarkObjects: 12.532800 ms  DeleteObjects: 0.253100 ms)
+Memory consumption went from 197.8 MB to 197.0 MB.
+Total: 14.686400 ms (FindLiveObjects: 1.741300 ms CreateObjectMapping: 0.431900 ms MarkObjects: 12.248300 ms  DeleteObjects: 0.263900 ms)
 
-[Project] Loading completed in 10.819 seconds
-	Project init time: 				7.415 seconds
+[Project] Loading completed in 10.281 seconds
+	Project init time: 				7.157 seconds
 		Template init time: 		0.000 seconds
-		Package Manager init time: 		0.222 seconds
-		Asset Database init time: 		0.209 seconds
+		Package Manager init time: 		0.242 seconds
+		Asset Database init time: 		0.240 seconds
 		Global illumination init time: 	0.003 seconds
-		Assemblies load time: 			0.917 seconds
+		Assemblies load time: 			0.927 seconds
 		Unity extensions init time: 	0.006 seconds
-		Asset Database refresh time: 	5.171 seconds
-	Scene opening time: 			3.160 seconds
-##utp:{"type":"ProjectInfo","version":2,"phase":"Immediate","time":1796885628853,"processId":23584,"projectLoad":10.819316899999999,"projectInit":7.4154776,"templateInit":0.0,"packageManagerInit":0.2224645,"assetDatabaseInit":0.2087668,"globalIlluminationInit":0.0026288,"assembliesLoad":0.9165963,"unityExtensionsInit":0.0058085,"assetDatabaseRefresh":5.1711743,"sceneOpening":3.160314}
-##utp:{"type":"EditorInfo","version":2,"phase":"Immediate","time":1796885628853,"processId":23584,"editorVersion":"6000.3.30f1 (2fdaaa454674)","branch":"6000.3/staging","buildType":"Release","platform":"Windows"}
+		Asset Database refresh time: 	4.924 seconds
+	Scene opening time: 			2.912 seconds
+##utp:{"type":"ProjectInfo","version":2,"phase":"Immediate","time":1796885997713,"processId":27724,"projectLoad":10.280921,"projectInit":7.1569779,"templateInit":0.0,"packageManagerInit":0.2422678,"assetDatabaseInit":0.239921,"globalIlluminationInit":0.0029342,"assembliesLoad":0.9271235,"unityExtensionsInit":0.0057063,"assetDatabaseRefresh":4.9244428,"sceneOpening":2.9116079}
+##utp:{"type":"EditorInfo","version":2,"phase":"Immediate","time":1796885997713,"processId":27724,"editorVersion":"6000.3.30f1 (2fdaaa454674)","branch":"6000.3/staging","buildType":"Release","platform":"Windows"}
 Reloading assemblies for play mode.
 Reloading assemblies after forced synchronous recompile.
 Begin MonoManager ReloadAssembly
-- Loaded All Assemblies, in  0.632 seconds
-Refreshing native plugins compatible for Editor in 16.78 ms, found 12 plugins.
+- Loaded All Assemblies, in  0.641 seconds
+Refreshing native plugins compatible for Editor in 19.35 ms, found 12 plugins.
 Native extension for Android target not found
 Native extension for WindowsStandalone target not found
-Refreshing native plugins compatible for Editor in 16.33 ms, found 12 plugins.
+Refreshing native plugins compatible for Editor in 16.48 ms, found 12 plugins.
 ScheduleIndexationOnStartup MainProcess:True IndexOnStartup:True
 Mono: successfully reloaded assembly
-- Finished resetting the current domain, in  1.209 seconds
-Domain Reload Profiling: 1830ms
-	BeginReloadAssembly (381ms)
+- Finished resetting the current domain, in  1.197 seconds
+Domain Reload Profiling: 1826ms
+	BeginReloadAssembly (368ms)
 		ExecutionOrderSort (0ms)
-		DisableScriptedObjects (118ms)
+		DisableScriptedObjects (101ms)
 		BackupInstance (0ms)
 		ReleaseScriptingObjects (1ms)
-		CreateAndSetChildDomain (76ms)
+		CreateAndSetChildDomain (77ms)
 	RebuildCommonClasses (41ms)
 	RebuildNativeTypeToScriptingClass (15ms)
 	initialDomainReloadingComplete (27ms)
-	LoadAllAssembliesAndSetupDomain (157ms)
-		LoadAssemblies (169ms)
+	LoadAllAssembliesAndSetupDomain (177ms)
+		LoadAssemblies (174ms)
 		RebuildTransferFunctionScriptingTraits (0ms)
-		AnalyzeDomain (95ms)
-			TypeCache.Refresh (5ms)
+		AnalyzeDomain (112ms)
+			TypeCache.Refresh (6ms)
 				TypeCache.ScanAssembly (0ms)
-			BuildScriptInfoCaches (72ms)
-			ResolveRequiredComponents (14ms)
-	FinalizeReload (1209ms)
+			BuildScriptInfoCaches (83ms)
+			ResolveRequiredComponents (19ms)
+	FinalizeReload (1197ms)
 		ReleaseScriptCaches (0ms)
 		RebuildScriptCaches (0ms)
-		SetupLoadedEditorAssemblies (818ms)
+		SetupLoadedEditorAssemblies (805ms)
 			LogAssemblyErrors (0ms)
-			InitializePlatformSupportModulesInManaged (42ms)
+			InitializePlatformSupportModulesInManaged (40ms)
 			SetLoadedEditorAssemblies (4ms)
-			BeforeProcessingInitializeOnLoad (253ms)
-			ProcessInitializeOnLoadAttributes (425ms)
-			ProcessInitializeOnLoadMethodAttributes (80ms)
+			BeforeProcessingInitializeOnLoad (251ms)
+			ProcessInitializeOnLoadAttributes (422ms)
+			ProcessInitializeOnLoadMethodAttributes (74ms)
 			AfterProcessingInitializeOnLoad (13ms)
 			EditorAssembliesLoaded (1ms)
 		ExecutionOrderSort2 (0ms)
-		AwakeInstancesAfterBackupRestoration (47ms)
-Asset Pipeline Refresh (id=167f857d9293e074ab8b7eb2aed4f359): Total: 2.132 seconds - Initiated by StopAssetImportingV2(ForceSynchronousImport | ForceDomainReload)
+		AwakeInstancesAfterBackupRestoration (49ms)
+Asset Pipeline Refresh (id=beca599924f7ee54784dd48f03f205a3): Total: 2.082 seconds - Initiated by StopAssetImportingV2(ForceSynchronousImport | ForceDomainReload)
 	Summary:
 		Imports: total=0 (actual=0, local cache=0, cache server=0)
-		Asset DB Process Time: managed=0 ms, native=1360 ms
-		Asset DB Callback time: managed=119 ms, native=0 ms
-		Scripting: domain reloads=1, domain reload time=648 ms, compile time=2 ms, other=0 ms
+		Asset DB Process Time: managed=0 ms, native=1359 ms
+		Asset DB Callback time: managed=61 ms, native=0 ms
+		Scripting: domain reloads=1, domain reload time=657 ms, compile time=2 ms, other=0 ms
 		Project Asset Count: scripts=1469, non-scripts=2321
 		Asset File Changes: new=0, changed=0, moved=0, deleted=0
 		Scan Filter Count: 0
 	InvokeCustomDependenciesCallbacks: 0.002ms
-	InvokePackagesCallback: 4.095ms
-	ApplyChangesToAssetFolders: 0.212ms
+	InvokePackagesCallback: 4.558ms
+	ApplyChangesToAssetFolders: 0.229ms
 	Scan: 0.001ms
-	OnSourceAssetsModified: 0.002ms
-	CategorizeAssetsWithTransientArtifact: 0.003ms
-	ProcessAssetsWithTransientArtifactChanges: 2.372ms
-	CategorizeAssets: 33.322ms
-	ImportOutOfDateAssets: 1258.078ms (1254.122ms without children)
-		CompileScripts: 2.304ms
-		CollectScriptTypesHashes: 0.413ms
-		ReloadNativeAssets: 0.485ms
+	OnSourceAssetsModified: 0.003ms
+	CategorizeAssetsWithTransientArtifact: 0.004ms
+	ProcessAssetsWithTransientArtifactChanges: 2.612ms
+	CategorizeAssets: 35.344ms
+	ImportOutOfDateAssets: 1254.469ms (1250.365ms without children)
+		CompileScripts: 2.400ms
+		CollectScriptTypesHashes: 0.462ms
+		ReloadNativeAssets: 0.474ms
 		UnloadImportedAssets: 0.002ms
-		EnsureUptoDateAssetsAreRegisteredWithGuidPM: 0.482ms
+		EnsureUptoDateAssetsAreRegisteredWithGuidPM: 0.502ms
 		InitializingProgressBar: 0.001ms
 		PostProcessAllAssetNotificationsAddChangedAssets: 0.000ms
-		OnDemandSchedulerStart: 0.270ms
-	PostProcessAllAssets: 119.336ms
-	GatherAllCurrentPrimaryArtifactRevisions: 0.141ms
-	UnloadStreamsBegin: 1.166ms
-	PersistCurrentRevisions: 0.106ms
-	UnloadStreamsEnd: 0.001ms
-	GenerateScriptTypeHashes: 8.320ms
-	Untracked: 713.585ms
+		OnDemandSchedulerStart: 0.263ms
+	PostProcessAllAssets: 61.855ms
+	GatherAllCurrentPrimaryArtifactRevisions: 0.139ms
+	UnloadStreamsBegin: 1.227ms
+	PersistCurrentRevisions: 0.103ms
+	UnloadStreamsEnd: 0.002ms
+	GenerateScriptTypeHashes: 8.742ms
+	Untracked: 721.033ms
 
 [Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Display
 [Subsystems] OpenXR XR Plugin successfully registered Provider for OpenXR Input
@@ -566,11 +566,11 @@ ARSandbox.Gardening.GardeningMode:AddToScene () (at Assets/Sandbox/Scripts/Garde
 (Filename: Assets/Sandbox/Scripts/Gardening/GardeningMode.cs Line: 95)
 
 Loaded scene 'Temp/__Backupscenes/0.backup'
-	Deserialize:            365.946 ms
-	Integration:            401.391 ms
-	Integration of assets:  376.892 ms
-	Thread Wait Time:       -0.171 ms
-	Total Operation Time:   1144.059 ms
+	Deserialize:            131.280 ms
+	Integration:            286.452 ms
+	Integration of assets:  429.021 ms
+	Thread Wait Time:       -0.039 ms
+	Total Operation Time:   846.713 ms
 At GameObject <color=#3366ff><b>PlayerController</b></color>, component <b>FirstPersonLocomotor</b>. The ground could not be found below the locomotor for 10 meters. Velocity will be disabled.A) Add a ground collider under the character controller and/or adjust the CharacterController.LayerMask.
 B) Set _velocityDisabled to disable movement and prevent falling without showing this warning.
 C) Set _maxStartGroundDistance to 0 to disable this behaviour.
@@ -597,18 +597,6 @@ Oculus.Interaction.PointableCanvasModule:Start () (at ./Library/PackageCache/com
 
 (Filename: ./Library/PackageCache/com.meta.xr.sdk.interaction@a5f06062d95f/Runtime/Scripts/Unity/PointableCanvasModule.cs Line: 569)
 
-[VRPerformance] Disabled camera 2nd Display UI
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:DisableUnusedCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:502)
-ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:199)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 502)
-
 [VRPerformance] Disabled camera SandboxProjectorCameraRT
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
@@ -633,43 +621,19 @@ ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerfor
 
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 502)
 
-[VRPerformance] SandboxLabelMaskCamera taken out of stereo rendering
+[VRPerformance] Disabled camera 2nd Display UI
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
-ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
+ARSandbox.VRPerformance:DisableUnusedCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:502)
+ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:199)
 
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 502)
 
-[VRPerformance] SandboxContourCamera taken out of stereo rendering
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
-ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
-
-[VRPerformance] WindParticleCamera taken out of stereo rendering
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
-ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
-
-[VRPerformance] 2nd Display UI taken out of stereo rendering
+[VRPerformance] EventSystem taken out of stereo rendering
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
@@ -693,18 +657,6 @@ ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerfor
 
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
 
-[VRPerformance] EventSystem taken out of stereo rendering
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
-ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
-
 [VRPerformance] SandboxProjectorCamera taken out of stereo rendering
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
@@ -717,7 +669,19 @@ ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerfor
 
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
 
-[VRPerformance] SandboxUICamera taken out of stereo rendering
+[VRPerformance] WindParticleCamera taken out of stereo rendering
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
+ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
+
+[VRPerformance] SandboxContourCamera taken out of stereo rendering
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
@@ -742,6 +706,42 @@ ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerfor
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
 
 [VRPerformance] SandboxDataCamera taken out of stereo rendering
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
+ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
+
+[VRPerformance] 2nd Display UI taken out of stereo rendering
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
+ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
+
+[VRPerformance] SandboxUICamera taken out of stereo rendering
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:KeepOffscreenCamerasOutOfStereo () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:518)
+ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:202)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 518)
+
+[VRPerformance] SandboxLabelMaskCamera taken out of stereo rendering
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
@@ -804,20 +804,8 @@ Parameter name: index
   at UnityEditor.Search.SearchInit.IndexationOnStartup () [0x0000c] in <c385b1c07ea34628885738e768b67dda>:0 
   at UnityEditor.EditorApplication.Internal_CallDelayFunctions () [0x0002c] in <8a417885a43542a18e735b8fa4754947>:0 
 
-Created GICache directory at C:/Users/lachs/AppData/LocalLow/Unity/Caches/GiCache. Took: 0.049s, timestamps: [14.966 - 15.015]
+Created GICache directory at C:/Users/lachs/AppData/LocalLow/Unity/Caches/GiCache. Took: 0.061s, timestamps: [13.780 - 13.841]
 [Licensing::Client] Successfully resolved entitlement details
-[VRPerformance] Disabled camera 2nd Display UI
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:DisableUnusedCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:502)
-ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:199)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 502)
-
 [VRPerformance] Disabled camera SandboxProjectorCameraRT
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
@@ -842,6 +830,18 @@ ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerfor
 
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 502)
 
+[VRPerformance] Disabled camera 2nd Display UI
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:DisableUnusedCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:502)
+ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:199)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 502)
+
 [VRPerformance] Preview 960x540 -> 480x270
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
@@ -855,31 +855,7 @@ ARSandbox.VRPerformance:Start () (at Assets/Sandbox/Scripts/SandboxBase/VRPerfor
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 545)
 
 [Licensing::Client] Successfully resolved entitlement details
-[VRPerformance] SandboxLabelMaskCamera now renders on demand
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:TakeOverOffscreenCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:286)
-ARSandbox.VRPerformance:LateUpdate () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:249)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 286)
-
 [VRPerformance] SandboxContourCamera now renders on demand
-UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
-UnityEngine.StackTraceUtility:ExtractStackTrace ()
-UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
-UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
-UnityEngine.Logger:Log (UnityEngine.LogType,object)
-UnityEngine.Debug:Log (object)
-ARSandbox.VRPerformance:TakeOverOffscreenCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:286)
-ARSandbox.VRPerformance:LateUpdate () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:249)
-
-(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 286)
-
-[VRPerformance] SandboxUICamera now renders on demand
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
@@ -903,6 +879,30 @@ ARSandbox.VRPerformance:LateUpdate () (at Assets/Sandbox/Scripts/SandboxBase/VRP
 
 (Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 286)
 
+[VRPerformance] SandboxUICamera now renders on demand
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:TakeOverOffscreenCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:286)
+ARSandbox.VRPerformance:LateUpdate () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:249)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 286)
+
+[VRPerformance] SandboxLabelMaskCamera now renders on demand
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.VRPerformance:TakeOverOffscreenCameras () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:286)
+ARSandbox.VRPerformance:LateUpdate () (at Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs:249)
+
+(Filename: Assets/Sandbox/Scripts/SandboxBase/VRPerformance.cs Line: 286)
+
 [SphWaterCheck] SPH water on: True; main-menu button True; page True
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
@@ -910,9 +910,9 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:56)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:58)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 56)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 58)
 
 [SphFluid] 32768 particles max, spacing 12.5 mm, grid 41x35x41, surface 128x128, rest density 1010
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -921,23 +921,23 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphFluid:.ctor (UnityEngine.ComputeShader,UnityEngine.Shader,int,UnityEngine.Vector2,int,single) (at Assets/Sandbox/Scripts/SphWater/SphFluid.cs:185)
-ARSandbox.SphWater.SphWaterMode:EnsureFluid () (at Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs:212)
-ARSandbox.SphWater.SphWaterMode:Update () (at Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs:235)
+ARSandbox.SphWater.SphFluid:.ctor (UnityEngine.ComputeShader,UnityEngine.Shader,int,UnityEngine.Vector2,int,single) (at Assets/Sandbox/Scripts/SphWater/SphFluid.cs:204)
+ARSandbox.SphWater.SphWaterMode:EnsureFluid () (at Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs:225)
+ARSandbox.SphWater.SphWaterMode:Update () (at Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs:248)
 
-(Filename: Assets/Sandbox/Scripts/SphWater/SphFluid.cs Line: 185)
+(Filename: Assets/Sandbox/Scripts/SphWater/SphFluid.cs Line: 204)
 
-[SphWaterCheck] frame 36 t=0.5s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.00 m, substeps 3, step 0.02 ms (max 52.01)
+[SphWaterCheck] frame 36 t=0.5s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.00 m, substeps 3, step 0.03 ms (max 63.58); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] cupped hand down at uv (0.30, 0.50)
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -946,21 +946,21 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:62)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:64)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 62)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 64)
 
-[SphWaterCheck] frame 72 t=1.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup True at 0.00 m, substeps 3, step 0.07 ms (max 52.01)
+[SphWaterCheck] frame 72 t=1.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup True at 0.00 m, substeps 3, step 0.03 ms (max 63.58); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterMode] Flood: 3888 particles at uv (0.30, 0.50)
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -969,46 +969,46 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterMode:Flood (UnityEngine.Vector2) (at Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs:447)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:64)
+ARSandbox.SphWater.SphWaterMode:Flood (UnityEngine.Vector2) (at Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs:586)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:66)
 
-(Filename: Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs Line: 447)
+(Filename: Assets/Sandbox/Scripts/SphWater/SphWaterMode.cs Line: 586)
 
-[SphWaterCheck] frame 108 t=1.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.07 ms (max 87.71)
+[SphWaterCheck] frame 108 t=1.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.14 ms (max 317.69); right hand: cup holds 92, water under palm 2.6 mm (surface 0.079, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 144 t=2.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.32 ms (max 87.71)
+[SphWaterCheck] frame 144 t=2.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.31 ms (max 317.69); right hand: cup holds 92, water under palm 2.6 mm (surface 0.079, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 180 t=2.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.06 ms (max 87.71)
+[SphWaterCheck] frame 180 t=2.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 92, water under palm 2.6 mm (surface 0.079, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] saved s0200_cup_in_flood_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1017,11 +1017,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:116)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:76)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0200_cup_in_flood_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1030,11 +1030,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:117)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:76)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0200_cup_in_flood_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1043,83 +1043,83 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:118)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:76)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 216 t=3.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.06 ms (max 87.71)
+[SphWaterCheck] frame 216 t=3.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.14 ms (max 317.69); right hand: cup holds 90, water under palm 28.2 mm (surface 0.104, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 252 t=3.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.06 ms (max 87.71)
+[SphWaterCheck] frame 252 t=3.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 90, water under palm 28.2 mm (surface 0.104, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 288 t=4.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 288 t=4.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.00 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 90, water under palm 28.2 mm (surface 0.104, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 324 t=4.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.05 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 324 t=4.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.05 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 90, water under palm 28.2 mm (surface 0.104, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 360 t=5.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.13 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 360 t=5.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.13 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 90, water under palm 28.2 mm (surface 0.104, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 396 t=5.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.20 m, substeps 3, step 0.07 ms (max 87.71)
+[SphWaterCheck] frame 396 t=5.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.20 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 90, water under palm 28.2 mm (surface 0.104, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] saved s0400_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1128,11 +1128,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:116)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:77)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:100)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0400_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1141,11 +1141,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:117)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:77)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:100)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0400_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1154,11 +1154,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:118)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:77)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:100)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0400_panel.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1167,59 +1167,59 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:132)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:77)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:163)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:100)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 432 t=6.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.28 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 432 t=6.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.28 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 74, water under palm 17.6 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 468 t=6.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 468 t=6.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 74, water under palm 17.6 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 504 t=7.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 504 t=7.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 74, water under palm 17.6 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 540 t=7.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 7.59 L, held up 0, cup True at 0.30 m, substeps 3, step 0.15 ms (max 87.71)
+[SphWaterCheck] frame 540 t=7.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 74, water under palm 17.6 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] saved s0560_lifted_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1228,11 +1228,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:116)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:78)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:101)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0560_lifted_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1241,11 +1241,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:117)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:78)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:101)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0560_lifted_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1254,59 +1254,59 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:118)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:78)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:101)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 576 t=8.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.59 L, held up 86, cup True at 0.30 m, substeps 3, step 0.09 ms (max 87.71)
+[SphWaterCheck] frame 576 t=8.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.10 ms (max 317.69); right hand: cup holds 74, water under palm 17.9 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 612 t=8.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.59 L, held up 86, cup True at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 612 t=8.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.05 ms (max 317.69); right hand: cup holds 74, water under palm 17.9 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 648 t=9.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.59 L, held up 86, cup True at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 648 t=9.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 74, water under palm 17.9 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 684 t=9.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.59 L, held up 86, cup True at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 684 t=9.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup True at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 74, water under palm 17.9 mm (surface 0.094, ground 0.076), water owns it True; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] hand opened
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1315,9 +1315,9 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:67)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:69)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 67)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 69)
 
 [SphWaterCheck] saved s0712_pouring_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1326,11 +1326,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:116)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:79)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:102)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0712_pouring_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1339,11 +1339,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:117)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:79)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:102)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s0712_pouring_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1352,107 +1352,197 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:118)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:79)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:102)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 720 t=10.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.59 L, held up 86, cup False at 0.30 m, substeps 3, step 0.06 ms (max 87.71)
+[SphWaterCheck] frame 720 t=10.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup False at 0.30 m, substeps 3, step 0.07 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 756 t=10.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.59 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 756 t=10.5s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 792 t=11.0s: "8.0 L of water (4071 of 32768 particles)"; count 4071, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 7.95 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] saved s0770_cloud_building_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:93)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 828 t=11.5s: "8.4 L of water (4311 of 32768 particles)"; count 4311, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 8.42 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] saved s0770_cloud_building_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:93)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 864 t=12.0s: "8.9 L of water (4545 of 32768 particles)"; count 4545, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 8.88 L, held up 86, cup False at 0.30 m, substeps 3, step 0.06 ms (max 87.71)
+[SphWaterCheck] saved s0770_cloud_building_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:93)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 900 t=12.5s: "9.3 L of water (4753 of 32768 particles)"; count 4753, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 9.28 L, held up 86, cup False at 0.30 m, substeps 3, step 0.09 ms (max 87.71)
+[SphWaterCheck] frame 792 t=11.0s: "7.6 L of water (3888 of 32768 particles)"; count 3888, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.59 L, held up 74, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 0
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 936 t=13.0s: "9.3 L of water (4780 of 32768 particles)"; count 4780, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 9.34 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[HandSimTrigger] right hand starts SphWater
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.HandSimTrigger:UpdateHand (ARSandbox.HandSimTrigger/HandState) (at Assets/Sandbox/Scripts/SandboxBase/HandSimTrigger.cs:173)
+ARSandbox.HandSimTrigger:Update () (at Assets/Sandbox/Scripts/SandboxBase/HandSimTrigger.cs:129)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/Sandbox/Scripts/SandboxBase/HandSimTrigger.cs Line: 173)
 
-[SphWaterCheck] frame 972 t=13.5s: "9.3 L of water (4780 of 32768 particles)"; count 4780, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 9.34 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 828 t=11.5s: "7.9 L of water (4020 of 32768 particles)"; count 4020, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 7.85 L, held up 74, cup False at 0.30 m, substeps 3, step 0.09 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 24
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
+
+[SphWaterCheck] frame 864 t=12.0s: "8.3 L of water (4256 of 32768 particles)"; count 4256, pending 0, wet nodes 6040, max depth 63.3 mm, surface 7.39 L of 8.31 L, held up 74, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 60
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
+
+[SphWaterCheck] saved s0880_raining_front.png
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:94)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
+
+[SphWaterCheck] saved s0880_raining_side.png
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:94)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
+
+[SphWaterCheck] saved s0880_raining_above.png
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:94)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
+
+[SphWaterCheck] frame 900 t=12.5s: "8.8 L of water (4491 of 32768 particles)"; count 4491, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 8.77 L, held up 0, cup False at 0.30 m, substeps 3, step 0.07 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 96
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
+
+[SphWaterCheck] frame 936 t=13.0s: "9.1 L of water (4671 of 32768 particles)"; count 4671, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 9.12 L, held up 0, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
+
+[SphWaterCheck] frame 972 t=13.5s: "9.1 L of water (4671 of 32768 particles)"; count 4671, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 9.12 L, held up 0, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.1 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace ()
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
+UnityEngine.Logger:Log (UnityEngine.LogType,object)
+UnityEngine.Debug:Log (object)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
+
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] saved s1000_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1461,11 +1551,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:116)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:80)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:103)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s1000_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1474,11 +1564,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:117)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:80)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:103)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s1000_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1487,47 +1577,47 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:118)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:80)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:103)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 1008 t=14.0s: "9.3 L of water (4780 of 32768 particles)"; count 4780, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 9.34 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 1008 t=14.0s: "9.1 L of water (4671 of 32768 particles)"; count 4671, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 9.12 L, held up 0, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1044 t=14.5s: "9.3 L of water (4780 of 32768 particles)"; count 4780, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 9.34 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 1044 t=14.5s: "9.1 L of water (4671 of 32768 particles)"; count 4671, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 9.12 L, held up 0, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1080 t=15.0s: "9.3 L of water (4780 of 32768 particles)"; count 4780, pending 0, wet nodes 6061, max depth 62.3 mm, surface 7.36 L of 9.34 L, held up 86, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 1080 t=15.0s: "9.1 L of water (4671 of 32768 particles)"; count 4671, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 9.12 L, held up 0, cup False at 0.30 m, substeps 3, step 0.10 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] saved s1110_particles_front.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1536,11 +1626,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:116)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:82)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:147)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:105)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s1110_particles_side.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1549,11 +1639,11 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:117)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:82)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:148)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:105)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
 [SphWaterCheck] saved s1110_particles_above.png
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1562,23 +1652,23 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:162)
-ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:118)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:82)
+ARSandbox.SphWater.SphWaterCheck:Shot (UnityEngine.Camera,string,UnityEngine.Vector3,UnityEngine.Vector3,UnityEngine.Vector3) (at Assets/_SphWaterCheck/SphWaterCheck.cs:193)
+ARSandbox.SphWater.SphWaterCheck:Shots (string,bool) (at Assets/_SphWaterCheck/SphWaterCheck.cs:149)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:105)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 162)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 193)
 
-[SphWaterCheck] frame 1116 t=15.5s: "9.3 L of water (4780 of 32768 particles)"; count 4780, pending 0, wet nodes 7548, max depth 59.9 mm, surface 9.26 L of 9.34 L, held up 0, cup False at 0.30 m, substeps 3, step 0.05 ms (max 87.71)
+[SphWaterCheck] frame 1116 t=15.5s: "9.1 L of water (4671 of 32768 particles)"; count 4671, pending 0, wet nodes 7250, max depth 62.2 mm, surface 8.42 L of 9.12 L, held up 0, cup False at 0.30 m, substeps 3, step 0.06 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [SphWaterCheck] drained
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1587,81 +1677,81 @@ UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOpt
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:83)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:106)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 83)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 106)
 
-[SphWaterCheck] frame 1152 t=16.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.02 ms (max 87.71)
+[SphWaterCheck] frame 1152 t=16.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1180 t=16.4s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.02 ms (max 87.71)
+[SphWaterCheck] frame 1180 t=16.4s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:84)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:107)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1188 t=16.5s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.02 ms (max 87.71)
+[SphWaterCheck] frame 1188 t=16.5s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1224 t=17.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 87.71)
+[SphWaterCheck] frame 1224 t=17.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1260 t=17.5s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.02 ms (max 87.71)
+[SphWaterCheck] frame 1260 t=17.5s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
-[SphWaterCheck] frame 1296 t=18.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.02 ms (max 87.71)
+[SphWaterCheck] frame 1296 t=18.0s: "0.0 L of water (0 of 32768 particles)"; count 0, pending 0, wet nodes 0, max depth 0.0 mm, surface 0.00 L of 0.00 L, held up 0, cup False at 0.30 m, substeps 3, step 0.03 ms (max 317.69); right hand: cup holds 0, water under palm 0.0 mm (surface 0.091, ground 0.090), water owns it False; bodies 0; rain trigger mode SphWater, touches 126
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
 UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
 UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[])
 UnityEngine.Logger:Log (UnityEngine.LogType,object)
 UnityEngine.Debug:Log (object)
-ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:99)
-ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:75)
+ARSandbox.SphWater.SphWaterCheck:Log () (at Assets/_SphWaterCheck/SphWaterCheck.cs:130)
+ARSandbox.SphWater.SphWaterCheck:Update () (at Assets/_SphWaterCheck/SphWaterCheck.cs:98)
 
-(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 99)
+(Filename: Assets/_SphWaterCheck/SphWaterCheck.cs Line: 130)
 
 [AutoCheck] Finished: ok (exit 0)
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
@@ -1677,7 +1767,7 @@ UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()
 
 (Filename: Assets/_AutoCheck/Editor/AutoCheck.cs Line: 567)
 
-Killing ADB server in 2.0997737 seconds.
+Killing ADB server in 0.0613117 seconds.
 [OVRManager] OnDestroy
 UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
 UnityEngine.StackTraceUtility:ExtractStackTrace ()
@@ -1706,4 +1796,4 @@ VBCSCompilerServerWatchdog: requested VBCSCompiler shutdown
 Checking for leaked weakptr:
   Found no leaked weakptrs.
 [Package Manager] Server process was shutdown
-##utp:{"type":"MemoryLeaks","version":2,"phase":"Immediate","time":1796885643256,"processId":23584,"allocatedMemory":14649273,"memoryLabels":[{"Default":29313},{"Permanent":15236},{"NewDelete":68283},{"Thread":4230344},{"Manager":33629},{"VertexData":584},{"Geometry":816},{"Texture":296},{"Shader":79491},{"Material":24},{"GfxDevice":56312},{"Animation":392},{"Audio":2664},{"FreeType":8},{"FontEngine":736},{"Physics":1970},{"Physics2D":16},{"Serialization":552},{"Input":14984},{"JobScheduler":33024},{"TextLib":280},{"Mono":32},{"ScriptingNativeRuntime":155060},{"BaseObject":1620272},{"Resource":1336},{"Renderer":3000},{"Transform":4685},{"File":3941},{"WebCam":616},{"Culling":32},{"Terrain":11394},{"Wind":24},{"STL":40},{"String":25980},{"DynamicArray":165463},{"HashMap":56801},{"Utility":2660854},{"Curl":2676},{"PoolAlloc":2056},{"AI":80},{"TypeTree":5341},{"ScriptManager":512},{"RuntimeInitializeOnLoadManager":64},{"SpriteAtlas":112},{"GI":7792},{"Director":8240},{"CloudService":10504},{"WebRequest":552},{"VR":48178},{"SceneManager":504},{"Video":208},{"LazyScriptCache":32},{"Camera":17},{"Secure":2905},{"SerializationCache":1576},{"APIUpdating":10320},{"Subsystems":192},{"VirtualTexturing":57888},{"StaticSafetyDebugInfo":278528},{"Analytics":832},{"Hierarchy":608},{"CoreStats":13192},{"Identifiers":6480},{"Gui":96},{"EditorUtility":161456},{"VersionControl":4},{"Undo":947},{"AssetDatabase":4695785},{"EditorGi":328},{"UnityConnect":29232},{"Upm":1896},{"AssetCompliance":96},{"DrivenProperties":72},{"LocalIPC":218},{"ProfilerEditor":9746},{"CoreBusinessMetrics":3498},{"TLS":6898},{"Licensing":1064},{"AssetReference":32},{"IPCStream":32}]}
+##utp:{"type":"MemoryLeaks","version":2,"phase":"Immediate","time":1796886010181,"processId":27724,"allocatedMemory":14647129,"memoryLabels":[{"Default":29313},{"Permanent":15236},{"NewDelete":68283},{"Thread":4230344},{"Manager":33629},{"VertexData":680},{"Geometry":816},{"Texture":296},{"Shader":79491},{"Material":24},{"GfxDevice":56384},{"Animation":392},{"Audio":2664},{"FreeType":8},{"FontEngine":736},{"Physics":1970},{"Physics2D":16},{"Serialization":552},{"Input":14984},{"JobScheduler":33024},{"TextLib":280},{"Mono":32},{"ScriptingNativeRuntime":155060},{"BaseObject":1620272},{"Resource":1336},{"Renderer":3000},{"Transform":4685},{"File":3941},{"WebCam":616},{"Culling":32},{"Terrain":11394},{"Wind":24},{"STL":40},{"String":26202},{"DynamicArray":165991},{"HashMap":56801},{"Utility":2660854},{"Curl":2676},{"PoolAlloc":2056},{"AI":80},{"TypeTree":5341},{"ScriptManager":512},{"RuntimeInitializeOnLoadManager":64},{"SpriteAtlas":112},{"GI":7792},{"Director":8240},{"CloudService":10504},{"WebRequest":552},{"VR":48178},{"SceneManager":504},{"Video":208},{"LazyScriptCache":32},{"Camera":17},{"Secure":2641},{"SerializationCache":1576},{"APIUpdating":10320},{"Subsystems":192},{"VirtualTexturing":57888},{"StaticSafetyDebugInfo":278528},{"Analytics":992},{"Hierarchy":608},{"CoreStats":13192},{"Identifiers":6480},{"Gui":96},{"EditorUtility":161456},{"VersionControl":4},{"Undo":947},{"AssetDatabase":4695785},{"EditorGi":328},{"UnityConnect":29232},{"Upm":1896},{"AssetCompliance":96},{"DrivenProperties":72},{"LocalIPC":274},{"ProfilerEditor":9746},{"CoreBusinessMetrics":3498},{"TLS":3449},{"Licensing":1499},{"AssetReference":32},{"IPCStream":32}]}
