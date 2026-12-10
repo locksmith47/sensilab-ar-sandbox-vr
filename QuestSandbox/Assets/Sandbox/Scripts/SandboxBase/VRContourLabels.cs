@@ -123,6 +123,7 @@ namespace ARSandbox
             get
             {
                 if (VRCamera == null || !VRCamera.isActiveAndEnabled) return false;
+                if (SandboxVRCamera.ContoursOnImagery && VRCamera.ShowSand) return true;
                 bool sandOnly = VRCamera.ShowSand && (VRCamera.SandOnly || SandboxVRCamera.ForceSandOnly || SandboxVRCamera.HideMapForImagery);
                 return !sandOnly && (!VRCamera.ShowSand || VRCamera.MapOverlayOpacity > 0.15f);
             }

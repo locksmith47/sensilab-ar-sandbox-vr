@@ -53,6 +53,23 @@ Shader "Hidden/Sandbox/SandSurface"
 	sampler2D _SandRefTex;
 	float4x4 _SandRefMatrix;
 	float4 _SandLayers;
+	// Contour lines over real imagery: x on, y metres between major lines, z minor divisions (minor lines + 1),
+	// w line width in pixels.
+	float4 _SandContours;
+
+	float3 ContourLines(float3 colour, float metresAboveBed)
+	{
+		if (_SandContours.x <= 0 || _SandContours.y <= 0) return colour;
+		float h = metresAboveBed / _SandContours.y;
+		float width = _SandContours.w;
+		float major = abs(frac(h + 0.5) - 0.5) / max(1e-5, fwidth(h));
+		float majorLine = 1 - saturate(major - width * 0.5);
+		float hm = h * _SandContours.z;
+		float minor = abs(frac(hm + 0.5) - 0.5) / max(1e-5, fwidth(hm));
+		float minorLine = _SandContours.z > 1.5 ? (1 - saturate(minor - width * 0.35)) : 0;
+		colour *= lerp(1, 0.55, minorLine * (1 - majorLine));
+		return lerp(colour, float3(0.06, 0.05, 0.04), majorLine * 0.85);
+	}
 
 	struct v2f
 	{
@@ -210,6 +227,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			// ground shows its layers instead of the photo.
 			float3 image = tex2D(_SandImageTex, i.imageUV).rgb;
 			image = DigLayers(image, i, grain);
+			image = ContourLines(image, i.refPos.y);
 			float diffuse = saturate(dot(normalize(i.normal), normalize(_SandLightDir.xyz)));
 			colour = lerp(colour, image * lerp(0.62, 1.12, diffuse), _SandImageAmount);
 		}
