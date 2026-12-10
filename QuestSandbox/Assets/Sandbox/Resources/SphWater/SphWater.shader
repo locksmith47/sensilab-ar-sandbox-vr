@@ -189,8 +189,9 @@ Shader "Hidden/Sandbox/SphWater"
 				}
 				else if (pw.w > 0)
 				{
-					// Thrown out of the tray (w = 1 + its age): a drop that fades away near the end of its life.
-					fade = 1 - smoothstep(_FreeLife * 0.5, _FreeLife, pw.w - 1);
+					// Thrown out of the tray (w = 1 + its age): a lone drop, so drawn bigger and more solid than
+					// the overlapping blobs of held water, fading away near the end of its life.
+					fade = 1.8 * (1 - smoothstep(_FreeLife * 0.5, _FreeLife, pw.w - 1));
 				}
 				else
 				{
@@ -222,8 +223,9 @@ Shader "Hidden/Sandbox/SphWater"
 				float speed = length(along);
 				along = speed > 1e-4 ? along / speed : UNITY_MATRIX_V[1].xyz;
 				float3 across = normalize(cross(toCam, along));
-				float stretch = 1 + min(speed * 0.035, 0.03) / _DropRadius;
-				float3 world = centre + along * corner.x * _DropRadius * stretch + across * corner.y * _DropRadius;
+				float radius = _DropRadius * (pw.w > 0 ? 1.6 : 1);
+				float stretch = 1 + min(speed * 0.035, 0.03) / radius;
+				float3 world = centre + along * corner.x * radius * stretch + across * corner.y * radius;
 				o.vertex = mul(UNITY_MATRIX_VP, float4(world, 1));
 				o.world = world;
 				return o;
