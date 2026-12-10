@@ -1,7 +1,7 @@
 ﻿# AutoCheck: OK
 
 - Mode: capture, 0.4 min, exit 0
-- Source: C:\src\sandbox-checks\sph\QuestSandbox (HEAD @ 2a0cdce, 1 uncommitted files)
+- Source: C:\src\sandbox-checks\sph\QuestSandbox (HEAD @ 7ba2814, 1 uncommitted files)
 - Unity 6000.3.30f1, Direct3D11 / NVIDIA GeForce RTX 2080 SUPER, 1300 frames played
 - Script errors: 0, script warnings in Assets: 0
 - Shader errors: 0, shader warnings: 0 (see shaders.txt)
@@ -17,7 +17,7 @@
 - Warning: At GameObject <color=#3366ff><b>PlayerController</b></color>, component <b>FirstPersonLocomotor</b>. The ground could not be found below the locomotor for 10 meters. Velocity will be disabled.A) Add a ground collider under the character controller and/or adjust the CharacterController.LayerMask. (x1, first at frame 0)
 
 ## Notes
-- Shaders checked under Assets/Sandbox: 17 shaders, 9 compute shaders
+- Shaders checked under Assets/Sandbox: 18 shaders, 9 compute shaders
 
 ## Screenshots
 - C:\src\sandbox-checks\sph-run\1_start_top.png
