@@ -304,7 +304,7 @@ namespace ARSandbox
         {
             if (h.Cloud == null) return;
             float charge = h.Active ? 1f : Mathf.Clamp01(h.HoverTime / HoldSeconds);
-            bool show = hovering && charge > 0.05f && ActiveMode != Mode.None;
+            bool show = hovering && charge > 0.02f && ActiveMode != Mode.None;
             var emission = h.Cloud.emission;
             emission.enabled = false;
             if (!show) return;
@@ -314,7 +314,7 @@ namespace ARSandbox
             Transform placement = Sand != null && Sand.SandboxVRCamera != null ? Sand.SandboxVRCamera.Placement : null;
             Vector3 right = placement != null ? placement.right : Vector3.right;
             Vector3 fwd = placement != null ? placement.forward : Vector3.forward;
-            int puffs = Mathf.FloorToInt(charge * 30f * Time.deltaTime + Random.value);
+            int puffs = Mathf.FloorToInt((12f + 30f * charge) * Time.deltaTime + Random.value);
             for (int i = 0; i < puffs; i++)
             {
                 Vector2 r = Random.insideUnitCircle * CloudRadiusMetres * (0.5f + 0.5f * charge);
@@ -324,7 +324,7 @@ namespace ARSandbox
                 p.startSize = Random.Range(0.03f, 0.05f) * (0.6f + 0.4f * charge);
                 p.startLifetime = Random.Range(0.8f, 1.3f);
                 Color c = colour;
-                c.a *= Mathf.Lerp(0.25f, 1f, charge);
+                c.a *= Mathf.Lerp(0.55f, 1f, charge);
                 p.startColor = c;
                 h.Cloud.Emit(p, 1);
             }

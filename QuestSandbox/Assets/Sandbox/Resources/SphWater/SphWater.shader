@@ -122,8 +122,11 @@ Shader "Hidden/Sandbox/SphWater"
 				float3 c = lerp(body, _Sky.rgb, fresnel * 0.6) + glint;
 
 				// Foam where it runs fast, in moving patches.
-				float foam = saturate((speed - 0.18) * 4) * smoothstep(0.2, 0.9, sin(p.x * 0.45 + t) * sin(p.y * 0.4 - t * 0.7));
-				c = lerp(c, float3(0.95, 0.97, 1.0), foam * 0.8);
+				// (Broad, slow patches: fine sine patterns read as stripes.)
+				float2 fp = i.local * 25 - flow * t * 12;
+				float patch = sin(fp.x + t * 0.6 + sin(fp.y * 0.7)) * sin(fp.y * 0.9 - t * 0.4 + sin(fp.x * 0.5));
+				float foam = saturate((speed - 0.3) * 3) * smoothstep(0.1, 0.8, patch);
+				c = lerp(c, float3(0.95, 0.97, 1.0), foam * 0.45);
 
 				// Thin at the edges, more opaque with depth; foam and glints are solid.
 				float alpha = lerp(0.35, 0.88, deep) + fresnel * 0.2;
