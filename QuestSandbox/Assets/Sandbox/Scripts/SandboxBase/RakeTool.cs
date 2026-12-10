@@ -47,7 +47,7 @@ namespace ARSandbox
         // The sand is drawn with cells twice as wide then, which smoothed the fine lines away. So the rake gets
         // fewer, wider-spaced tines (same crossbar) and lines this many times deeper (same steepness).
         public float HalfResTineSpacingScale = 2f;
-        public float HalfResGrooveScale = 2f;
+        public float HalfResGrooveScale = 2.5f;
         public float HalfResTouchToleranceMetres = 0.015f;
 
         [Header("Smoothing with the back")]

@@ -463,10 +463,12 @@ namespace ARSandbox
                     if (t < 0f || t >= length) continue;
                     float c = Vector2.Dot(rel, across);
                     if (Mathf.Abs(c) > halfPx) continue;
-                    // The untouched sand ahead of the rake at this point across it.
-                    Vector2 q = aheadOf + across * c;
-                    int qx = Mathf.Clamp((int)q.x, 0, FRAME_WIDTH - 1), qy = Mathf.Clamp((int)q.y, 0, FRAME_HEIGHT - 1);
-                    float reference = heights[qy * FRAME_WIDTH + qx];
+                    // The untouched sand ahead of the rake at this point across it, at two distances, carried back
+                    // along that slope to this cell (the height ahead as it was lowered the sand on a downhill stroke).
+                    Vector2 q1 = aheadOf + across * c, q2 = q1 + dir * aheadPx;
+                    float h1 = HeightAtPixel(q1), h2 = HeightAtPixel(q2);
+                    float back = (length - t + aheadPx) / aheadPx;
+                    float reference = h1 - (h2 - h1) * back;
                     float tip = Mathf.Lerp(tipFirst01, tipLast01, Mathf.Clamp01((c - firstPx) / Mathf.Max(1e-3f, -2f * firstPx)));
                     if (reference - tip < -touch01) continue;
                     float edge = Mathf.Clamp01((halfPx - Mathf.Abs(c)) / edgePx);
@@ -481,6 +483,12 @@ namespace ARSandbox
             }
             if (changed) DepthFromHeights(x0, y0, x1, y1);
             return changed;
+        }
+
+        private float HeightAtPixel(Vector2 p)
+        {
+            int x = Mathf.Clamp((int)p.x, 0, FRAME_WIDTH - 1), y = Mathf.Clamp((int)p.y, 0, FRAME_HEIGHT - 1);
+            return heights[y * FRAME_WIDTH + x];
         }
 
         // Add `volume` of sand around uv in a smooth mound (or, with innerRadius > 0, a ring from innerRadius to
