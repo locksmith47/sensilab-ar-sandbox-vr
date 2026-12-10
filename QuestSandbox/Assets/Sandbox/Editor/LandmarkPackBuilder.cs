@@ -11,6 +11,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Networking;
 using ARSandbox.RealTerrain;
+using RT = ARSandbox.RealTerrain.RealTerrain;
 
 namespace ARSandbox.EditorTools
 {
@@ -46,16 +47,16 @@ namespace ARSandbox.EditorTools
             Directory.CreateDirectory(PackDir);
             var wanted = new HashSet<string>();
             var requests = new List<MapTiles.Request>();
-            foreach (RealTerrain.SamplePlace s in RealTerrain.DefaultSamples)
+            foreach (RT.SamplePlace s in RT.DefaultSamples)
             {
-                double widthM = RealTerrain.AreaKmSteps[Mathf.Clamp(s.AreaIndex, 0, RealTerrain.AreaKmSteps.Length - 1)] * 1000.0;
-                var terrain = RealTerrain.AreaFor(s.Lat, s.Lon, widthM, 1.0, widthM / RealTerrain.TargetSamples,
-                                                  MapTiles.MaxZoom(MapTiles.Source.Terrain), RealTerrain.TerrainMaxTiles);
-                var image = RealTerrain.AreaFor(s.Lat, s.Lon, widthM, 1.0,
-                                                widthM / (RealTerrain.TargetSamples * RealTerrain.ImageSamplesPerHeight),
-                                                MapTiles.MaxZoom(MapTiles.Source.Satellite), RealTerrain.ImageMaxTiles);
-                var list = RealTerrain.Requests(MapTiles.Source.Terrain, terrain);
-                list.AddRange(RealTerrain.Requests(MapTiles.Source.Satellite, image));
+                double widthM = RT.AreaKmSteps[Mathf.Clamp(s.AreaIndex, 0, RT.AreaKmSteps.Length - 1)] * 1000.0;
+                var terrain = RT.AreaFor(s.Lat, s.Lon, widthM, 1.0, widthM / RT.TargetSamples,
+                                                  MapTiles.MaxZoom(MapTiles.Source.Terrain), RT.TerrainMaxTiles);
+                var image = RT.AreaFor(s.Lat, s.Lon, widthM, 1.0,
+                                                widthM / (RT.TargetSamples * RT.ImageSamplesPerHeight),
+                                                MapTiles.MaxZoom(MapTiles.Source.Satellite), RT.ImageMaxTiles);
+                var list = RT.Requests(MapTiles.Source.Terrain, terrain);
+                list.AddRange(RT.Requests(MapTiles.Source.Satellite, image));
                 foreach (var r in list)
                     if (wanted.Add(MapTiles.PackResourcePath(r.Source, r.Z, r.X, r.Y))) requests.Add(r);
                 Debug.Log(string.Format("[LandmarkPack] {0}: heights z{1} {2}x{3}, satellite z{4} {5}x{6}",
@@ -79,7 +80,7 @@ namespace ARSandbox.EditorTools
             EditorUtility.ClearProgressBar();
             AssetDatabase.Refresh();
             report = string.Format("{0} tiles ({1:F1} MB) for {2} places; {3} failed", requests.Count - failed,
-                                   bytes / 1048576.0, RealTerrain.DefaultSamples.Length, failed);
+                                   bytes / 1048576.0, RT.DefaultSamples.Length, failed);
             return failed == 0;
         }
 

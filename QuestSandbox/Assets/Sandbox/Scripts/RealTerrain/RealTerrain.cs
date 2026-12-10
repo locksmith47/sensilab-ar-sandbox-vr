@@ -162,6 +162,7 @@ namespace ARSandbox.RealTerrain
         {
             Shader.SetGlobalFloat("_SandImageAmount", 0f);
             SandboxVRCamera.HideMapForImagery = false;
+            SandboxVRCamera.LayerGroundScale = 0;
             if (imageTexture != null) Destroy(imageTexture);
             if (Instance == this) Instance = null;
         }
@@ -543,6 +544,7 @@ namespace ARSandbox.RealTerrain
             var heights = new float[elevations.Length];
             for (int i = 0; i < heights.Length; i++) heights[i] = base01 + (source[i] - min) * scale;
             DepthSource.LoadHeights(heights, true);
+            SandboxVRCamera.LayerGroundScale = trayPerGround * UsedExaggeration;
             lowestMetres = min;
             highestMetres = max;
         }
@@ -632,6 +634,7 @@ namespace ARSandbox.RealTerrain
             if (imageTexture != null) Destroy(imageTexture);
             imageTexture = null;
             ApplyImagery();
+            SandboxVRCamera.LayerGroundScale = 0;
             SetSmoothing(true);
             DepthSource.GeneratePerlin(DepthSource.PerlinSeed);
             Status = "Search for a place, or try a sample";

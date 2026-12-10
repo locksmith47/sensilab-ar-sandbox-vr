@@ -180,6 +180,14 @@ namespace ARSandbox
 
         private void LateUpdate()
         {
+            // A new terrain that slumps (generated sand) is taken as the starting surface once it has settled,
+            // or the slump itself would show as dug.
+            if (referenceAfterSettle && (gpu == null || (gpu.Settled && !Slumping)))
+            {
+                referenceAfterSettle = false;
+                referenceDirty = true;
+            }
+            UpdateReference();
             if (gpu == null) return;
             // Packed sand (a sandcastle) softens over a minute or so: slumping keeps running while it does.
             bool slump = (Time.time < slumpUntil || !gpu.Settled || gpu.Packing) && SlumpMaxStep01 > 0
@@ -198,6 +206,28 @@ namespace ARSandbox
         {
             if (gpu != null) gpu.Release();
             gpu = null;
+            if (referenceTexture != null) Destroy(referenceTexture);
+        }
+
+        // The surface as it was when the whole terrain was last replaced (a new terrain, a real place), heights 0..1,
+        // so the sand shader can tell how deep it's been dug (dirt and rock layers show underneath).
+        public Texture2D ReferenceTexture { get { return referenceTexture; } }
+        private Texture2D referenceTexture;
+        private bool referenceDirty = true;
+        private bool referenceAfterSettle = true;
+        private void UpdateReference()
+        {
+            if (!referenceDirty) return;
+            referenceDirty = false;
+            if (referenceTexture == null)
+            {
+                referenceTexture = new Texture2D(FRAME_WIDTH, FRAME_HEIGHT, TextureFormat.RFloat, false, true)
+                {
+                    name = "Sand Reference Surface", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
+                };
+            }
+            referenceTexture.SetPixelData(heights, 0);
+            referenceTexture.Apply(false, false);
         }
 
         // The depth frame as a GPU texture (depth mm / 65535, like an R16 frame), when the sand is on the GPU.
@@ -549,6 +579,11 @@ namespace ARSandbox
 
         private void DepthFromHeights(int x0, int y0, int x1, int y1)
         {
+            if (x0 == 0 && y0 == 0 && x1 == FRAME_WIDTH && y1 == FRAME_HEIGHT)
+            {
+                referenceDirty = true;
+                referenceAfterSettle = !keepShapeOnReplace;
+            }
             if (gpu != null)
             {
                 // Edits reach the GPU through Add; a whole new terrain is uploaded as it is. Either way the
