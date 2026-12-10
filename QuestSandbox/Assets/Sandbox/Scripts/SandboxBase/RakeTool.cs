@@ -43,6 +43,13 @@ namespace ARSandbox
         // Fast strokes are filled in with up to this many steps a frame, so the grooves don't break into dots.
         public int MaxStepsPerFrame = 4;
 
+        [Header("At half resolution (Settings > Quest)")]
+        // The sand is drawn with cells twice as wide then, which smoothed the fine grooves almost away. So the rake
+        // gets fewer, wider-spaced tines (same crossbar), wider grooves and cuts a little deeper than the tines reach.
+        public float HalfResTineSpacingScale = 2f;
+        public float HalfResGrooveScale = 2f;
+        public float HalfResExtraDepthMetres = 0.004f;
+
         [Header("Smoothing with the back")]
         public bool SmoothWhenFlipped = true;
         public int SmoothSamples = 7;
@@ -53,6 +60,10 @@ namespace ARSandbox
         private Vector3[] tipLocal;
         private Vector3 headLocal;
         private float headHalfWidth, headThickness;
+        private Material tineMaterial;
+        // The tines as built: for half resolution or not, and their spacing.
+        private bool tinesForHalf;
+        private float tineSpacing;
 
         private Vector3[] lastTips;
         private bool lastValid;
@@ -126,17 +137,41 @@ namespace ARSandbox
             colliders.Add(Part("RakeHead", PrimitiveType.Cube, headLocal, Quaternion.identity,
                 new Vector3(headHalfWidth * 2f, headThickness, headThickness), wood, true));
 
-            tipLocal = new Vector3[Mathf.Max(1, Tines)];
-            float rootY = headLocal.y - headThickness * 0.5f;
-            for (int i = 0; i < tipLocal.Length; i++)
+            tineMaterial = wood;
+            BuildTines(SimQuality.HalfResolution);
+            GripColliders = colliders.ToArray();
+        }
+
+        // The row of tines under the crossbar: Tines of them, or at half resolution fewer across the same width.
+        private void BuildTines(bool half)
+        {
+            var old = new List<GameObject>();
+            foreach (Transform child in transform)
+                if (child.name.StartsWith("RakeTine")) old.Add(child.gameObject);
+            foreach (GameObject g in old) Destroy(g);
+
+            int count = Mathf.Max(1, Tines);
+            float span = (count - 1) * TineSpacingMetres;
+            tineSpacing = TineSpacingMetres;
+            if (half && count > 2)
             {
-                float x = (i - (tipLocal.Length - 1) * 0.5f) * TineSpacingMetres;
+                count = Mathf.Max(2, Mathf.RoundToInt(span / (TineSpacingMetres * Mathf.Max(1f, HalfResTineSpacingScale))) + 1);
+                tineSpacing = span / (count - 1);
+            }
+            tinesForHalf = half;
+
+            tipLocal = new Vector3[count];
+            float rootY = headLocal.y - headThickness * 0.5f;
+            float thickness = half ? 0.006f * Mathf.Max(1f, HalfResGrooveScale) * 0.75f : 0.006f;
+            for (int i = 0; i < count; i++)
+            {
+                float x = (i - (count - 1) * 0.5f) * tineSpacing;
                 Vector3 root = new Vector3(x, rootY, headLocal.z);
-                Rod("RakeTine" + i, root + Vector3.down * (TineLengthMetres * 0.5f), Vector3.down, TineLengthMetres, 0.006f, wood, false);
+                Rod("RakeTine" + i, root + Vector3.down * (TineLengthMetres * 0.5f), Vector3.down, TineLengthMetres, thickness, tineMaterial, false);
                 tipLocal[i] = root + Vector3.down * TineLengthMetres;
             }
-            GripColliders = colliders.ToArray();
-            lastTips = new Vector3[tipLocal.Length];
+            lastTips = new Vector3[count];
+            lastValid = false;
         }
 
         private static Material Tinted(Material source, Color colour)
@@ -203,6 +238,11 @@ namespace ARSandbox
         // ------ Raking ------
         protected override void ToolUpdate()
         {
+            if (tipLocal != null && tinesForHalf != SimQuality.HalfResolution)
+            {
+                BuildTines(SimQuality.HalfResolution);
+                RefreshContactPoints();
+            }
             if (tipLocal == null || Sand == null || !Sand.Ready || !IsHeld)
             {
                 lastValid = false;
@@ -267,11 +307,14 @@ namespace ARSandbox
         // Each tine cuts a groove; what it cuts is heaped halfway to its neighbours, so ridges rise between grooves.
         private bool Rake(Vector3 up)
         {
-            float radius = Mathf.Max(GrooveRadiusMetres, Sand.PixelMetres * 1.2f);
+            bool half = tinesForHalf;
+            float radius = Mathf.Max(GrooveRadiusMetres * (half ? Mathf.Max(1f, HalfResGrooveScale) : 1f), Sand.PixelMetres * 1.2f);
+            // The ball that cuts sits this far below resting on the tip.
+            float sink = half ? HalfResExtraDepthMetres : 0f;
             float maxStep = DigSpeedMetresPerSecond * Time.deltaTime;
             Vector3 across = Vector3.ProjectOnPlane(transform.right, up);
-            across = across.sqrMagnitude > 1e-6f ? across.normalized * (TineSpacingMetres * 0.5f) : Vector3.zero;
-            float ridgeRadius = TineSpacingMetres * RidgeWidth;
+            across = across.sqrMagnitude > 1e-6f ? across.normalized * (tineSpacing * 0.5f) : Vector3.zero;
+            float ridgeRadius = tineSpacing * RidgeWidth;
 
             // Steps along the stroke since last frame, from the tine that moved furthest.
             int steps = 1;
@@ -292,7 +335,7 @@ namespace ARSandbox
                 {
                     Vector3 p = Vector3.Lerp(from, tip, s / (float)steps);
                     // A ball resting on the tip: sand above it (within the groove's width) is cut away.
-                    float removed = Sand.CarveAt(p + up * radius, radius, maxStep, relax: false);
+                    float removed = Sand.CarveAt(p + up * (radius - sink), radius, maxStep, relax: false);
                     if (removed <= 0) continue;
                     changed = true;
                     Sand.DepositAt(p + across, ridgeRadius, removed * 0.5f, 0f, relax: false);
