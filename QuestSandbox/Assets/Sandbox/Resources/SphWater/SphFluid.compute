@@ -381,6 +381,11 @@ void Integrate(uint3 id : SV_DispatchThreadID)
 	float2 lim = Grid2D.zw - ParticleRadius;
 	if (pi.y > RimHeight && (abs(pi.x) > lim.x || abs(pi.z) > lim.y))
 	{
+		// A little scatter, so a thrown handful breaks up into spray instead of flying on as one clump.
+		uint hsh = i * 747796405u + 2891336453u;
+		hsh = ((hsh >> ((hsh >> 28) + 4)) ^ hsh) * 277803737u;
+		float3 jitter = float3(hsh & 1023, (hsh >> 10) & 1023, (hsh >> 20) & 1023) / 511.5 - 1;
+		vi += jitter * (0.12 + 0.15 * length(vi));
 		PosOut[i] = float4(pi, 1);
 		VelOut[i] = float4(vi, 0);
 		return;
