@@ -185,8 +185,12 @@ Shader "Hidden/Sandbox/SphWater"
 				float2 g = (local.xz + _Grid.zw) / _Grid.xy;
 				int2 n = clamp(int2(round(g)), int2(0, 0), int2(_Size.xy) - 1);
 				float4 d = _Display.Load(int3(n, 0));
-				float above = local.y - d.x;
-				float fade = _ShowAll > 0.5 ? 1 : smoothstep(_Spacing * 0.3, _Spacing * 1.6, above);
+				// Measured from the water surface or, where it's dry, from a particle resting on the sand, so a drop
+				// that has just landed or splashes a little is already hidden (it joins the surface a frame or two
+				// later) and only water well above it shows.
+				float rest = max(d.x, d.x - d.y + _Spacing * 0.5);
+				float above = local.y - rest;
+				float fade = _ShowAll > 0.5 ? 1 : smoothstep(_Spacing * 1.2, _Spacing * 3.2, above);
 				o.fade = fade;
 				if (fade < 0.01)
 				{
@@ -224,7 +228,8 @@ Shader "Hidden/Sandbox/SphWater"
 				spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec;   // ^32
 				float3 c = lerp(body, _Sky.rgb, rim * rim * 0.7) + spec * 0.7;
 				float edge = 1 - r2;
-				float alpha = saturate(edge * edge * 1.6) * 0.85 * i.fade;
+				// About as see-through as the pooled water's shallows.
+				float alpha = saturate(edge * edge * 1.6) * (0.42 + 0.25 * rim) * i.fade;
 				return fixed4(c, alpha);
 			}
 			ENDCG
