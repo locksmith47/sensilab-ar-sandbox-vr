@@ -33,6 +33,8 @@ namespace ARSandbox.RealTerrain
             GameObject menu = Instantiate(source, source.transform.parent, false);
             source.SetActive(wasActive);
             menu.name = "RealPlacesMenu";
+            // Right after the wind page, not last: the on-screen keyboard is a later sibling and must draw on top.
+            menu.transform.SetSiblingIndex(source.transform.GetSiblingIndex() + 1);
 
             foreach (var old in menu.GetComponents<WindSimulation.UI_WindSimulationMenu>()) DestroyImmediate(old);
             var page = menu.AddComponent<UI_RealTerrainMenu>();
@@ -132,10 +134,18 @@ namespace ARSandbox.RealTerrain
             foreach (Text t in heightTitle.GetComponentsInChildren<Text>(true)) t.text = "Height";
             heightRow.SetSiblingIndex(index++);
             heightRow.name = "HeightSlider";
-            heightSlider = SetUpSlider(heightRow, RealTerrain.MinExaggeration, RealTerrain.MaxExaggeration, false,
-                                       terrain.Exaggeration, "Height:", "x", null, 1, out heightText);
+            // Logarithmic: 1x to 100x, so flat places can be stretched a long way.
+            heightSlider = SetUpSlider(heightRow, 0f, 1f, false, ToSlider(terrain.Exaggeration), "Height:", "x", null, 1,
+                                       out heightText);
             if (heightSlider == null) return false;
-            heightSlider.onValueChanged.AddListener(v => terrain.SetExaggeration(Mathf.Round(v * 2f) / 2f));
+            heightSlider.onValueChanged = new Slider.SliderEvent();
+            heightSlider.onValueChanged.AddListener(v =>
+            {
+                float x = FromSlider(v);
+                terrain.SetExaggeration(x);
+                ShowHeight(x);
+            });
+            ShowHeight(terrain.Exaggeration);
             SetText(heightRow, "SliderMinTitle", "True");
             SetText(heightRow, "SliderMaxTitle", "Tall");
 
@@ -169,6 +179,22 @@ namespace ARSandbox.RealTerrain
             }
             if (fill != null) fill.SetAsLastSibling();
             return true;
+        }
+
+        private static float FromSlider(float v)
+        {
+            float x = RealTerrain.MinExaggeration * Mathf.Pow(RealTerrain.MaxExaggeration / RealTerrain.MinExaggeration, Mathf.Clamp01(v));
+            return x < 10f ? Mathf.Round(x * 2f) / 2f : Mathf.Round(x);
+        }
+        private static float ToSlider(float x)
+        {
+            return Mathf.Log(Mathf.Max(RealTerrain.MinExaggeration, x) / RealTerrain.MinExaggeration)
+                   / Mathf.Log(RealTerrain.MaxExaggeration / RealTerrain.MinExaggeration);
+        }
+        private void ShowHeight(float x)
+        {
+            if (heightText != null && heightText.UI_Text != null)
+                heightText.UI_Text.text = "Height: " + (x < 10f ? x.ToString("0.#") : x.ToString("0")) + "x";
         }
 
         private Slider SetUpSlider(Transform row, float min, float max, bool whole, float value, string prefix,
@@ -222,6 +248,8 @@ namespace ARSandbox.RealTerrain
 
         private void OpenSearch()
         {
+            if (menus.UI_OnScreenKeyboardMenu != null && menus.UI_OnScreenKeyboardMenu.transform.parent == transform.parent)
+                menus.UI_OnScreenKeyboardMenu.transform.SetAsLastSibling();
             menus.OpenOnScreenKeyboard("Search for a place", lastQuery, query =>
             {
                 lastQuery = query;
@@ -243,10 +271,10 @@ namespace ARSandbox.RealTerrain
                 areaSlider.SetValueWithoutNotify(terrain.AreaIndex);
                 if (areaText != null) areaText.UpdateText(terrain.AreaIndex);
             }
-            if (heightSlider != null && Mathf.Abs(heightSlider.value - terrain.Exaggeration) > 0.26f)
+            if (heightSlider != null && Mathf.Abs(FromSlider(heightSlider.value) - terrain.Exaggeration) > 0.01f)
             {
-                heightSlider.SetValueWithoutNotify(terrain.Exaggeration);
-                if (heightText != null) heightText.UpdateText(terrain.Exaggeration);
+                heightSlider.SetValueWithoutNotify(ToSlider(terrain.Exaggeration));
+                ShowHeight(terrain.Exaggeration);
             }
             if (streetToggle != null) streetToggle.SetIsOnWithoutNotify(!terrain.Satellite);
             if (mapToggle != null) mapToggle.SetIsOnWithoutNotify(terrain.ShowHeightMap);

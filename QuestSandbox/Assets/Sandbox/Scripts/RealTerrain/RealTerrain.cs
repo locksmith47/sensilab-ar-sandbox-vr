@@ -36,10 +36,10 @@ namespace ARSandbox.RealTerrain
         public int AreaIndex = 4;
         // Height exaggeration over true scale ("Height" slider).
         public float Exaggeration = 2f;
-        public const float MinExaggeration = 1f, MaxExaggeration = 10f;
+        public const float MinExaggeration = 1f, MaxExaggeration = 100f;
         // The tallest the terrain may stand above its lowest point, metres in the tray. Exaggeration is lowered to
         // fit if needed (the status line says by how much).
-        public float MaxReliefMetres = 0.22f;
+        public float MaxReliefMetres = 0.25f;
         // Sand left under the lowest point, metres, so there's something to dig.
         public float BaseMetres = 0.02f;
         // The sea floor is flattened to this depth below sea level (the terrain tiles' sea depths are coarse, and

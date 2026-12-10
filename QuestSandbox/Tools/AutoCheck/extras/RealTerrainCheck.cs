@@ -109,6 +109,33 @@ namespace ARSandbox.RealTerrain
                     if (++waitFrames < 120) return;
                     Log();
                     Shots("6_sand", false);
+                    Begin("keyboard");
+                    foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+                        if (t.name == "SearchPlace" && t.gameObject.scene.IsValid())
+                        {
+                            var b = t.GetComponentInChildren<UnityEngine.UI.Button>(true);
+                            if (b != null) b.onClick.Invoke();
+                            Debug.Log("[RealTerrainCheck] pressed Search: " + (b != null));
+                            break;
+                        }
+                    break;
+                case 7:
+                    if (++waitFrames < 20) return;
+                    Shots("7_keyboard", true);
+                    var menus = FindFirstObjectByType<UI_MenuManager>();
+                    if (menus != null && menus.UI_OnScreenKeyboard != null) menus.UI_OnScreenKeyboard.UI_Cancel();
+                    Begin("flat place at 100x");
+                    terrain.Load("Lake Eyre flats", -28.37, 137.37);
+                    break;
+                case 8:
+                    if (!Ready()) return;
+                    terrain.SetExaggeration(100f);
+                    Begin("apply 100x");
+                    break;
+                case 9:
+                    if (!Ready()) return;
+                    Log();
+                    Shots("8_flat_100x", true);
                     Debug.Log("[RealTerrainCheck] done at frame " + frame);
                     step++;
                     break;
