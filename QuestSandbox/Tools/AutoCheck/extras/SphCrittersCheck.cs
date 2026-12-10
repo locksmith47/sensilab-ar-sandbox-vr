@@ -71,6 +71,7 @@ namespace ARSandbox.SphWater
             if (frame == 726) Shots("w0726_jump");       // near the top
             if (frame == 754) Shots("w0754_splash");     // just after landing
             if (frame == 1000) Shots("w1000");
+            if (frame == 1010) BoatShots();
         }
 
         void Log()
@@ -80,6 +81,40 @@ namespace ARSandbox.SphWater
             string c = critters == null ? "no SphWaterCritters" : string.Format("wet nodes {0}, launch nodes {1}, pool nodes {2}, boats {3}, fish in air {4}",
                 critters.WetNodeCount, critters.LaunchNodeCount, critters.PoolNodeCount, critters.BoatCount, critters.FishInAir);
             Debug.Log(string.Format("[SphCrittersCheck] frame {0} t={1:F1}s: {2}; {3}", frame, Time.time, fl, c));
+            if (critters == null || vr == null || vr.Placement == null) return;
+            Vector2 size = vr.SandpitSizeMetres();
+            for (int i = 0; i < critters.BoatCount; i++)
+            {
+                Vector3 local;
+                float d;
+                if (critters.TryGetBoat(i, out local, out d))
+                    Debug.Log(string.Format("[SphCrittersCheck]   boat {0} at uv ({1:F2},{2:F2}), surface {3:F1} mm, depth under {4:F1} mm",
+                        i, local.x / size.x + 0.5f, local.z / size.y + 0.5f, local.y * 1000f, d * 1000f));
+            }
+        }
+
+        // Close-ups of each boat, from the front and from low down at the side.
+        void BoatShots()
+        {
+            var camGo = GameObject.Find("AutoCheck Camera");
+            var cam = camGo != null ? camGo.GetComponent<Camera>() : null;
+            if (cam == null || critters == null || vr == null || vr.Placement == null) return;
+            Transform p = vr.Placement;
+            float fov = cam.fieldOfView;
+            bool wasOrtho = cam.orthographic;
+            cam.orthographic = false;
+            cam.fieldOfView = 40f;
+            for (int i = 0; i < critters.BoatCount; i++)
+            {
+                Vector3 local;
+                float d;
+                if (!critters.TryGetBoat(i, out local, out d)) continue;
+                Vector3 c = p.TransformPoint(local + Vector3.up * 0.01f);
+                Shot(cam, "boat" + i + "_front", c + (-p.forward * 0.8f + p.up * 0.6f).normalized * 0.18f, c, p.up);
+                Shot(cam, "boat" + i + "_low", c + (p.right * 0.9f - p.forward * 0.4f).normalized * 0.12f + p.up * 0.03f, c, p.up);
+            }
+            cam.orthographic = wasOrtho;
+            cam.fieldOfView = fov;
         }
 
         void Shots(string prefix)
@@ -96,7 +131,7 @@ namespace ARSandbox.SphWater
             cam.orthographic = false;
             cam.fieldOfView = 45f;
             Shot(cam, prefix + "_front", c + (-fwd * Mathf.Cos(30 * Mathf.Deg2Rad) + up * Mathf.Sin(30 * Mathf.Deg2Rad)) * 0.45f, c, up);
-            Shot(cam, prefix + "_low", c + (right * 0.5f - fwd * 0.85f).normalized * 0.3f + up * 0.06f, c, up);
+            Shot(cam, prefix + "_low", c + (right * 0.5f - fwd * 0.85f).normalized * 0.3f + up * 0.12f, c, up);
             Shot(cam, prefix + "_above", c + up * 0.45f - fwd * 0.1f, c, fwd);
             cam.orthographic = wasOrtho;
             cam.fieldOfView = fov;

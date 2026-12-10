@@ -413,18 +413,25 @@ namespace ARSandbox.SphWater
 
         private void LaunchBoat()
         {
+            // The deepest of a few random spots that hold water across a patch, clear of the other boats: boats
+            // start out in the middle of pools rather than on a thin sheet.
             Vector2 pos = Vector2.zero;
-            bool found = false;
-            // Prefer the deep pools, away from the other boats.
-            for (int attempt = 0; attempt < 8 && !found; attempt++)
+            float best = -1f;
+            List<int> source = poolNodes.Count > 0 ? poolNodes : launchNodes;
+            for (int attempt = 0; attempt < 16; attempt++)
             {
-                List<int> source = poolNodes.Count > 0 && attempt < 5 ? poolNodes : launchNodes;
-                pos = NodePos(source[Random.Range(0, source.Count)]);
-                found = true;
+                int node = source[Random.Range(0, source.Count)];
+                Vector2 p = NodePos(node);
+                bool clear = true;
                 foreach (Boat other in boats)
-                    if ((other.Pos - pos).magnitude < BoatLengthMetres * 2f) found = false;
+                    if ((other.Pos - p).magnitude < BoatLengthMetres * 2f) clear = false;
+                if (clear && depth[node] > best)
+                {
+                    best = depth[node];
+                    pos = p;
+                }
             }
-            if (!found) return;
+            if (best < 0f) return;
             var b = new Boat
             {
                 Pos = pos,
@@ -499,7 +506,14 @@ namespace ARSandbox.SphWater
 
         private void JumpFish()
         {
-            Vector2 start = NodePos(poolNodes[Random.Range(0, poolNodes.Count)]);
+            // The deepest of a few random pool spots.
+            int startNode = poolNodes[Random.Range(0, poolNodes.Count)];
+            for (int k = 0; k < 6; k++)
+            {
+                int n = poolNodes[Random.Range(0, poolNodes.Count)];
+                if (depth[n] > depth[startNode]) startNode = n;
+            }
+            Vector2 start = NodePos(startNode);
             start += Random.insideUnitCircle * spacing.x * 0.5f;
             Vector2 end = start;
             for (int attempt = 0; attempt < 8; attempt++)
@@ -689,6 +703,18 @@ namespace ARSandbox.SphWater
         public int PoolNodeCount { get { return poolNodes.Count; } }
         public int LaunchNodeCount { get { return launchNodes.Count; } }
         public int WetNodeCount { get { return wetNodes; } }
+
+        // Boat i's tray-local position (on the water) and the water depth under it.
+        public bool TryGetBoat(int i, out Vector3 local, out float depthUnder)
+        {
+            local = Vector3.zero;
+            depthUnder = 0f;
+            if (i < 0 || i >= boats.Count || !haveGrid) return false;
+            Boat b = boats[i];
+            local = new Vector3(b.Pos.x, b.SurfaceY, b.Pos.y);
+            depthUnder = DepthAt(b.Pos);
+            return true;
+        }
 
         // Throw a fish now from a deep pool (false if there's none).
         public bool JumpFishNow()
