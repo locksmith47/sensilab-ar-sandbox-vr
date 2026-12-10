@@ -198,8 +198,8 @@ Shader "Hidden/Sandbox/SandSurface"
 	{
 		float h = LayerHash(float3(index, 7.31, 2.17));
 		// Earthy and fairly dark: lit, and next to the photo, lighter beds read as pastel.
-		float3 sandstone = float3(0.52, 0.37, 0.22), ironstone = float3(0.40, 0.21, 0.12);
-		float3 shale = float3(0.27, 0.26, 0.25), limestone = float3(0.50, 0.46, 0.38);
+		float3 sandstone = float3(0.48, 0.30, 0.14), ironstone = float3(0.38, 0.15, 0.07);
+		float3 shale = float3(0.26, 0.21, 0.17), limestone = float3(0.44, 0.37, 0.26);
 		return lerp(lerp(sandstone, ironstone, step(0.3, h)), lerp(shale, limestone, step(0.75, h)), step(0.55, h));
 	}
 
@@ -220,7 +220,7 @@ Shader "Hidden/Sandbox/SandSurface"
 		const float LayerMinTray = 0.0025;
 		float ground = max(0, dug) / max(_SandLayers.z, LayerMinTray) + (wobble - 0.5) * 1.5;
 		float3 soil = float3(0.26, 0.18, 0.11), subsoil = float3(0.45, 0.29, 0.16);
-		float3 clay = float3(0.50, 0.38, 0.26), rock = float3(0.30, 0.29, 0.28);
+		float3 clay = float3(0.47, 0.33, 0.20), rock = float3(0.29, 0.26, 0.23);
 		// Topsoil from the photo: its brightness and warmth, never its green (a forest isn't green underneath).
 		float3 dirt = float3(image.r, min(image.g, (image.r + image.b) * 0.5 + 0.02), image.b);
 		float lum = dot(image, float3(0.3, 0.5, 0.2));
@@ -234,7 +234,8 @@ Shader "Hidden/Sandbox/SandSurface"
 		layer = lerp(layer, rock * (0.85 + 0.3 * wobble), smoothstep(22.0, 30.0, ground));
 		layer = lerp(layer, subsoil, step(dug, 0));   // spoil piled on top
 		float show = smoothstep(0.002, 0.006, abs(dug));
-		return lerp(colour, layer * (0.75 + 0.35 * grain), show);
+		// The photo's lighting (up to 1.12x) is applied after this, so keep layers a touch darker than wanted.
+		return lerp(colour, layer * (0.7 + 0.25 * grain), show);
 	}
 
 	fixed4 fragSand(v2f i) : SV_Target
