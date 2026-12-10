@@ -52,10 +52,12 @@ namespace ARSandbox
         public float HalfResMinGrooveDepthMetres = 0.007f;
 
         [Header("Groove depth")]
-        // A tine whose tip is in the sand (or within TouchToleranceMetres above it) cuts at least this deep, so on
-        // uneven sand every tine leaves a line, not only the ones that happen to reach deepest.
+        // A tine whose tip is in the sand, or within TouchToleranceMetres above it, cuts at least this deep, so on
+        // uneven sand every tine leaves a line, not only the ones that happen to reach deepest. There's nothing to
+        // feel in VR, so a tine skimming just over the sand counts as touching it.
         public float MinGrooveDepthMetres = 0.003f;
-        public float TouchToleranceMetres = 0.003f;
+        public float TouchToleranceMetres = 0.01f;
+        public float HalfResTouchToleranceMetres = 0.015f;
 
         [Header("Smoothing with the back")]
         public bool SmoothWhenFlipped = true;
@@ -303,6 +305,21 @@ namespace ARSandbox
                     rotation = Quaternion.LookRotation(-dir, Vector3.Cross(-dir, tilted));
                 }
                 transform.SetPositionAndRotation(p - rotation * tipsMid, rotation);
+                // Pressed down as a hand would: until the highest tine is `depth` in, or the lowest is in by its
+                // whole length.
+                float shallowest = float.MaxValue, deepest = float.MinValue;
+                foreach (Vector3 t in tipLocal)
+                {
+                    float tipAbove, tipSurface;
+                    if (!Sand.Probe(transform.TransformPoint(t), out uv, out tipAbove, out tipSurface, 100f)) continue;
+                    shallowest = Mathf.Min(shallowest, tipSurface - tipAbove);
+                    deepest = Mathf.Max(deepest, tipSurface - tipAbove);
+                }
+                if (shallowest != float.MaxValue)
+                {
+                    float press = Mathf.Min(depth - shallowest, TineLengthMetres - deepest);
+                    transform.position -= up * press;
+                }
                 if (Rake(up)) moved++;
                 for (int i = 0; i < tipLocal.Length; i++) lastTips[i] = transform.TransformPoint(tipLocal[i]);
                 lastValid = true;
@@ -317,6 +334,7 @@ namespace ARSandbox
             bool half = tinesForHalf;
             float radius = Mathf.Max(GrooveRadiusMetres * (half ? Mathf.Max(1f, HalfResGrooveScale) : 1f), Sand.PixelMetres * 1.2f);
             float minDepth = half ? HalfResMinGrooveDepthMetres : MinGrooveDepthMetres;
+            float touch = half ? HalfResTouchToleranceMetres : TouchToleranceMetres;
             float maxStep = DigSpeedMetresPerSecond * Time.deltaTime;
             Vector3 across = Vector3.ProjectOnPlane(transform.right, up);
             across = across.sqrMagnitude > 1e-6f ? across.normalized * (tineSpacing * 0.5f) : Vector3.zero;
@@ -348,7 +366,7 @@ namespace ARSandbox
                     if (minDepth > 0f && Sand.Probe(p, out uv, out above, out surface))
                     {
                         float inSand = surface - above;
-                        if (inSand < -TouchToleranceMetres) continue;
+                        if (inSand < -touch) continue;
                         sink = Mathf.Max(0f, minDepth - inSand);
                     }
                     float removed = Sand.CarveAt(p + up * (radius - sink), radius, maxStep, relax: false);
