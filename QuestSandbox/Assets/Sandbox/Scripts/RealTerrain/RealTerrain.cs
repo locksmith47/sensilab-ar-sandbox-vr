@@ -515,13 +515,67 @@ namespace ARSandbox.RealTerrain
             UsedExaggeration = Exaggeration * fit;
             float scale = trayPerGround * UsedExaggeration / metresPerUnit;
             float base01 = BaseMetres / metresPerUnit;
+            // Stretched a long way (flat places), the height data's noise (a few metres) becomes spikes: take it out,
+            // more the more it's stretched. Real landforms that tall are wider than a few samples, so they stay.
+            float noiseInTray = DataNoiseMetres * trayPerGround * UsedExaggeration;
+            float[] source = elevations;
+            Point frame = DepthSource.GetFrameSize();
+            if (noiseInTray > NoiseVisibleMetres && frame.x * frame.y == elevations.Length)
+            {
+                source = Median3(elevations, frame.x, frame.y);
+                int passes = Mathf.Clamp(Mathf.RoundToInt(noiseInTray / NoiseVisibleMetres) - 1, 0, 4);
+                for (int p = 0; p < passes; p++) source = Box3(source, frame.x, frame.y);
+                lastDenoise = passes + 1;
+            }
+            else lastDenoise = 0;
             var heights = new float[elevations.Length];
-            for (int i = 0; i < heights.Length; i++) heights[i] = base01 + (elevations[i] - min) * scale;
+            for (int i = 0; i < heights.Length; i++) heights[i] = base01 + (source[i] - min) * scale;
             DepthSource.LoadHeights(heights, true);
             lowestMetres = min;
             highestMetres = max;
         }
         private float lowestMetres, highestMetres;
+        private int lastDenoise;
+        // Typical noise in the terrain tiles' heights (SRTM is a few metres), and the size in the tray, metres, at
+        // which it starts to show as spikes.
+        public float DataNoiseMetres = 3f;
+        public float NoiseVisibleMetres = 0.002f;
+
+        private static float[] Median3(float[] src, int w, int h)
+        {
+            var dst = new float[src.Length];
+            var v = new float[9];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        int yy = Mathf.Clamp(y + dy, 0, h - 1);
+                        for (int dx = -1; dx <= 1; dx++)
+                            v[n++] = src[yy * w + Mathf.Clamp(x + dx, 0, w - 1)];
+                    }
+                    System.Array.Sort(v);
+                    dst[y * w + x] = v[4];
+                }
+            return dst;
+        }
+
+        private static float[] Box3(float[] src, int w, int h)
+        {
+            var tmp = new float[src.Length];
+            var dst = new float[src.Length];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x;
+                    tmp[i] = (src[y * w + Mathf.Max(0, x - 1)] + src[i] + src[y * w + Mathf.Min(w - 1, x + 1)]) / 3f;
+                }
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    dst[y * w + x] = (tmp[Mathf.Max(0, y - 1) * w + x] + tmp[y * w + x] + tmp[Mathf.Min(h - 1, y + 1) * w + x]) / 3f;
+            return dst;
+        }
 
         private void ApplyImagery()
         {
@@ -539,6 +593,7 @@ namespace ARSandbox.RealTerrain
                 : string.Format("{0:0.#}x", UsedExaggeration);
             string credit = imageTexture != null ? MapTiles.Attribution(Satellite ? MapTiles.Source.Satellite : MapTiles.Source.StreetMap)
                                                  : MapTiles.Attribution(MapTiles.Source.Terrain);
+            if (lastDenoise > 0) Debug.Log("[RealTerrain] " + PlaceName + " at " + UsedExaggeration.ToString("0.#") + "x: noise filtered (" + lastDenoise + " passes)");
             Status = string.Format("{0}: {1} km, {2}, {3:0}-{4:0} m{5}\n{6}", PlaceName, AreaKm.ToString("0.#"), ex,
                                    lowestMetres, highestMetres, problem != null ? ", " + problem : "", credit);
             NotifyChanged();
