@@ -161,6 +161,7 @@ Shader "Hidden/Sandbox/SphWater"
 			float _Spacing;
 			float _MinShow;
 			float _ShowAll;
+			float _FreeLife;              // seconds a drop thrown out of the tray lives
 			float4 _LightDir;
 			float4 _Shallow, _Deep, _Sky;
 
@@ -178,19 +179,33 @@ Shader "Hidden/Sandbox/SphWater"
 				uint k = vid % 6;
 				float2 corner = float2(k == 1 || k == 2 || k == 4 ? 1 : -1, k == 2 || k == 4 || k == 5 ? 1 : -1);
 				o.corner = corner;
-				float3 local = _Pos[iid].xyz;
-
-				// Water that has joined the surface is drawn by it: blobs fade out as they reach it, so nothing
-				// pops, and water above it (held in a hand, splashing, raining) stays liquid-looking blobs.
-				float2 g = (local.xz + _Grid.zw) / _Grid.xy;
-				int2 n = clamp(int2(round(g)), int2(0, 0), int2(_Size.xy) - 1);
-				float4 d = _Display.Load(int3(n, 0));
-				// Measured from the water surface or, where it's dry, from a particle resting on the sand, so a drop
-				// that has just landed or splashes a little is already hidden (it joins the surface a frame or two
-				// later) and only water well above it shows.
-				float rest = max(d.x, d.x - d.y + _Spacing * 0.5);
-				float above = local.y - rest;
-				float fade = _ShowAll > 0.5 ? 1 : smoothstep(_Spacing * 1.2, _Spacing * 3.2, above);
+				float4 pw = _Pos[iid];
+				float3 local = pw.xyz;
+				float fade;
+				if (pw.w < 0)
+				{
+					// Gone (its slot waits to be reused).
+					fade = 0;
+				}
+				else if (pw.w > 0)
+				{
+					// Thrown out of the tray (w = 1 + its age): a drop that fades away near the end of its life.
+					fade = 1 - smoothstep(_FreeLife * 0.5, _FreeLife, pw.w - 1);
+				}
+				else
+				{
+					// Water that has joined the surface is drawn by it: blobs fade out as they reach it, so nothing
+					// pops, and water above it (held in a hand, splashing, raining) stays liquid-looking blobs.
+					float2 g = (local.xz + _Grid.zw) / _Grid.xy;
+					int2 n = clamp(int2(round(g)), int2(0, 0), int2(_Size.xy) - 1);
+					float4 d = _Display.Load(int3(n, 0));
+					// Measured from the water surface or, where it's dry, from a particle resting on the sand, so a drop
+					// that has just landed or splashes a little is already hidden (it joins the surface a frame or two
+					// later) and only water well above it shows.
+					float rest = max(d.x, d.x - d.y + _Spacing * 0.5);
+					float above = local.y - rest;
+					fade = _ShowAll > 0.5 ? 1 : smoothstep(_Spacing * 1.2, _Spacing * 3.2, above);
+				}
 				o.fade = fade;
 				if (fade < 0.01)
 				{
