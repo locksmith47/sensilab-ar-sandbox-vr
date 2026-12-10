@@ -50,6 +50,11 @@ namespace ARSandbox
         public float HalfResGrooveScale = 2f;
         public float HalfResTouchToleranceMetres = 0.015f;
 
+        [Header("Smoothing with the back")]
+        public bool SmoothWhenFlipped = true;
+        public int SmoothSamples = 7;
+        public float SmoothRadiusMetres = 0.012f;
+
         // Local space: the end of the handle is the origin, local +Z runs forward towards the crossbar, the tines
         // point down local -Y and the crossbar runs along local X.
         private Vector3[] tipLocal;
