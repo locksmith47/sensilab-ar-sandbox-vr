@@ -74,6 +74,19 @@ namespace ARSandbox.AntColony
             if (frame == 1950) mode.SetShowScent(true);
             if (frame == 2000) { Shots("a2000_scent", Nest(), 0.5f); Overview("a2000_scent"); }
             if (frame == 2050) { mode.SetShowScent(false); Overview("a2050"); Panel("a2050"); }
+            // A finger drawn through the deepest water, then a close look at the ripples.
+            if (frame >= 2056 && frame < 2086)
+            {
+                if (frame == 2056) deepWater = DeepestWater();
+                Vector2 sz = mode.VRCamera.SandpitSizeMetres();
+                float t = (frame - 2056) / 30f;
+                Vector2 at = deepWater + new Vector2(Mathf.Lerp(-8f, 8f, t), Mathf.Sin(t * 6f) * 3f);
+                mode.StirWaterAt(new Vector3(at.x * AntColonySim.UnitMetres - sz.x / 2, 0, at.y * AntColonySim.UnitMetres - sz.y / 2), 0.25f);
+            }
+            if (frame >= 2056 && frame <= 2092 && frame % 6 == 0)
+                Debug.Log("[AntColonyCheck] ripples frame " + frame + ": active " + mode.Ripples.Active + ", drops " + mode.Ripples.DropsLastFrame + ", grid " + mode.Ripples.Width + "x" + mode.Ripples.Height);
+            if (frame == 2072) { Shots("a2072_ripples", deepWater, 0.12f); DumpRipples("a2072_ripplefield"); }
+            if (frame == 2092) { Shots("a2092_ripples", deepWater, 0.16f); DumpRipples("a2092_ripplefield"); }
             if (frame == 2100)
             {
                 var ds = FindFirstObjectByType<DepthSource>();
@@ -87,6 +100,50 @@ namespace ARSandbox.AntColony
             if (frame == 2650) { Log(); Overview("a2650"); }
             if (frame == 2700) { sumTick = sumBuild = maxTick = maxBuild = 0; samples = 0; }
             if (frame == 3100) { Log(); Shots("a3100_crowd", sim.Queen != null ? sim.Queen.Pos : Nest(), 0.4f); Overview("a3100"); }
+        }
+
+        Vector2 deepWater;
+
+        void DumpRipples(string name)
+        {
+            var src = mode.Ripples.Texture as RenderTexture;
+            if (src == null) return;
+            RenderTexture before = RenderTexture.active;
+            RenderTexture.active = src;
+            var read = new Texture2D(src.width, src.height, TextureFormat.RGBAFloat, false, true);
+            read.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0);
+            RenderTexture.active = before;
+            Color[] px = read.GetPixels();
+            for (int i = 0; i < px.Length; i++) { float v = 0.5f + px[i].r; px[i] = new Color(v, v, v, 1); }
+            var img = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+            img.SetPixels(px);
+            img.Apply();
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(outDir, name + ".png"), img.EncodeToPNG());
+            Destroy(img);
+            Destroy(read);
+            Texture2D mask = mode.Ripples.WetMask;
+            int wetCount = 0;
+            foreach (Color c in mask.GetPixels()) if (c.r > 0.5f) wetCount++;
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(outDir, name + "_wet.png"), mask.EncodeToPNG());
+            float minV = 0, maxV = 0;
+            foreach (Color c in px) { minV = Mathf.Min(minV, c.r - 0.5f); maxV = Mathf.Max(maxV, c.r - 0.5f); }
+            Debug.Log("[AntColonyCheck] ripples " + name + ": wet cells " + wetCount + " of " + (mask.width * mask.height) + ", height range " + minV.ToString("F3") + ".." + maxV.ToString("F3"));
+        }
+
+        // The lowest point of the pit away from its edges (under the water).
+        Vector2 DeepestWater()
+        {
+            var sim = mode.Sim;
+            Vector2 best = new Vector2(sim.Width / 2, sim.Height / 2);
+            float lowest = float.MaxValue;
+            for (float y = 20; y < sim.Height - 20; y += 2)
+                for (float x = 20; x < sim.Width - 20; x += 2)
+                {
+                    float h = sim.HeightAt(x, y);
+                    if (h < lowest) { lowest = h; best = new Vector2(x, y); }
+                }
+            Debug.Log("[AntColonyCheck] deepest water at " + best + ", " + (sim.WaterHeight - lowest).ToString("F3") + " m deep");
+            return best;
         }
 
         Vector2 Nest()

@@ -1,0 +1,39 @@
+// AntRipples.compute
+// One step of the ant colony's water ripples (AntColonyRipples): a wave-equation height field in a two-channel
+// texture (x: now, y: the step before), ping-ponged between two render textures. Cells that aren't water
+// (Wet below 0.5) stay flat, so waves bounce off the shore. Drops push the surface down (fingers in the
+// water) on the first step of a frame. Lives in Resources so it is included in builds.
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+
+#pragma kernel Step
+
+Texture2D<float2> Source;
+Texture2D<float> Wet;
+RWTexture2D<float2> Result;
+int Width;
+int Height;
+float Damping;
+float4 Drops[16];   // xy: cell, z: radius (cells), w: strength
+int DropCount;
+
+[numthreads(8, 8, 1)]
+void Step(uint3 id : SV_DispatchThreadID)
+{
+	int x = (int)id.x, y = (int)id.y;
+	if (x >= Width || y >= Height) return;
+	if (x == 0 || y == 0 || x >= Width - 1 || y >= Height - 1 || Wet[int2(x, y)] < 0.5)
+	{
+		Result[int2(x, y)] = float2(0, 0);
+		return;
+	}
+	float2 s = Source[int2(x, y)];
+	float sum = Source[int2(x + 1, y)].x + Source[int2(x - 1, y)].x + Source[int2(x, y + 1)].x + Source[int2(x, y - 1)].x;
+	float h = (sum * 0.5 - s.y) * Damping;
+	for (int k = 0; k < DropCount; k++)
+	{
+		float r = length(float2(x, y) - Drops[k].xy) / Drops[k].z;
+		if (r < 1) h -= Drops[k].w * 0.5 * (1 + cos(r * 3.14159265));
+	}
+	Result[int2(x, y)] = float2(h, s.x);
+}
