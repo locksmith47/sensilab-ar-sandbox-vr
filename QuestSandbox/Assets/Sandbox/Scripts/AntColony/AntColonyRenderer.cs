@@ -22,6 +22,7 @@ namespace ARSandbox.AntColony
         public float SoldierLengthMetres = 0.014f;
         public float QueenLengthMetres = 0.02f;
         public bool ShowScent;
+        public AntColonyRipples Ripples;
 
         private const int Chunk = 1023;
         private const float U = AntColonySim.UnitMetres;
@@ -429,6 +430,11 @@ namespace ARSandbox.AntColony
             {
                 Matrix4x4 m = trayToWorld * Matrix4x4.TRS(new Vector3(0, sim.WaterHeight, 0), Quaternion.identity,
                                                           new Vector3(half.x * 2f, 1f, half.y * 2f));
+                if (Ripples != null && Ripples.Texture != null)
+                {
+                    overlayBlock.SetTexture("_RippleTex", Ripples.Texture);
+                    overlayBlock.SetVector("_RippleTexel", new Vector4(1f / Ripples.Width, 1f / Ripples.Height, 0, 0));
+                }
                 buffer.DrawMesh(waterQuad, m, overlayMaterial, 0, 0, overlayBlock);
             }
             if (ShowScent)

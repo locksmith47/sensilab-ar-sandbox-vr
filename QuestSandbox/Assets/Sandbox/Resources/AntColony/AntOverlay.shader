@@ -1,8 +1,8 @@
 // AntOverlay.shader
 // The ant colony's see-through layers (AntColonyRenderer), drawn over the sand: pass 0 is the water (a flat
-// sheet at the water level; the sand above it hides it), pass 1 the scent trails (a mesh lying on the sand,
-// coloured from the scent texture: R food trail, G alarm, B home trail). Lives in Resources so it is included in
-// builds.
+// sheet at the water level, the sand above it hiding it, shaded with the ripples of AntColonyRipples), pass 1
+// the scent trails (a mesh lying on the sand, coloured from the scent texture: R food trail, G alarm, B home
+// trail). Lives in Resources so it is included in builds.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -13,6 +13,8 @@ Shader "Hidden/Sandbox/AntOverlay"
 		_MainTex("Scent", 2D) = "black" {}
 		_Color("Water", Color) = (0.15, 0.4, 0.7, 0.6)
 		_Strength("Scent strength", Range(0, 4)) = 1.3
+		_RippleTex("Ripples", 2D) = "black" {}
+		_RippleSlope("Ripple slope", Range(0, 20)) = 10
 	}
 
 	CGINCLUDE
@@ -22,6 +24,9 @@ Shader "Hidden/Sandbox/AntOverlay"
 	float4 _Color;
 	float _Strength;
 	float4 _LightDir;
+	sampler2D _RippleTex;
+	float4 _RippleTexel;   // xy: one ripple cell in uv
+	float _RippleSlope;
 
 	struct appdata
 	{
@@ -69,11 +74,20 @@ Shader "Hidden/Sandbox/AntOverlay"
 				// A slight glint towards the light, and less see-through at a glancing angle.
 				float3 view = normalize(_WorldSpaceCameraPos - i.world);
 				float3 toLight = length(_LightDir.xyz) > 0.5 ? normalize(_LightDir.xyz) : float3(0, 1, 0);
-				float3 n = float3(0, 1, 0);
+				// Ripples (AntColonyRipples): the surface normal from the height field's slope. The quad's uv covers
+				// the pit, like the ripple grid. (Tray space, which is close enough to world for the light.)
+				float2 t = _RippleTexel.xy;
+				float dx = tex2D(_RippleTex, i.uv + float2(t.x, 0)).r - tex2D(_RippleTex, i.uv - float2(t.x, 0)).r;
+				float dz = tex2D(_RippleTex, i.uv + float2(0, t.y)).r - tex2D(_RippleTex, i.uv - float2(0, t.y)).r;
+				float3 n = normalize(float3(-dx * _RippleSlope, 1, -dz * _RippleSlope));
 				float spec = pow(saturate(dot(reflect(-toLight, n), view)), 40) * 0.6;
-				float fres = pow(1 - saturate(abs(view.y)), 3);
+				float fres = pow(1 - saturate(dot(n, view)), 3);
 				float a = saturate(_Color.a + fres * 0.35);
-				return fixed4(_Color.rgb + spec, a);
+				// Crests catch the light, troughs are a little darker.
+				float shade = 1 + (n.x * toLight.x + n.z * toLight.z) * 1.5;
+				// And the sky caught on the faces turned towards the eye.
+				float sky = saturate(dot(normalize(n.xz + 1e-5), normalize(view.xz + 1e-5)) * length(n.xz) * 2);
+				return fixed4(_Color.rgb * shade + spec + sky * 0.25, saturate(a + sky * 0.2));
 			}
 			ENDCG
 		}

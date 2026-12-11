@@ -9,8 +9,9 @@
 //  is water, which the ants walk around.
 //
 //  Hands: ants near a hand on the sand run from it. Hold a hand still a few centimetres over the sand and food
-//  grows under it, then drops. The sand shows dirt and grass instead of the contour map (AntColonyGround). The
-//  page has the water level, the ground, scent trails, Drop Food, Add Spider, Add Grasshopper and New Colony.
+//  grows under it, then drops. Fingers through the water make ripples (AntColonyRipples). The sand shows dirt
+//  and grass instead of the contour map (AntColonyGround). The page has the water level, the ground, scent
+//  trails, Drop Food, Add Spider, Add Grasshopper and New Colony.
 //
 //  Built at startup like volcano mode (a main-menu button and a page copied from the wind simulation's), so the
 //  scene doesn't change. Exit Simulation turns it off and clears the colony.
@@ -46,10 +47,12 @@ namespace ARSandbox.AntColony
         public float ScareHeightMetres = 0.025f;
         public float ScareRadiusMetres = 0.03f;
         public bool HoverForFood = true;
+        public bool HandsRippleWater = true;
         public Vector2 HoverHeightMetres = new Vector2(0.02f, 0.14f);
         public float HoverSeconds = 1.5f;
 
         public AntColonySim Sim { get { return sim; } }
+        public AntColonyRipples Ripples { get { return ripples; } }
         public string Status { get; private set; }
         // Main-thread cost of the last frame's simulation steps, and of gathering what to draw (ms).
         public float LastTickMs { get; private set; }
@@ -59,6 +62,9 @@ namespace ARSandbox.AntColony
         private AntColonySim sim;
         private readonly AntColonyRenderer drawer = new AntColonyRenderer();
         private readonly AntColonyGround ground = new AntColonyGround();
+        private readonly AntColonyRipples ripples = new AntColonyRipples();
+        private readonly List<Vector3>[] lastJoints = { new List<Vector3>(), new List<Vector3>() };
+        private readonly bool[] hadJoints = new bool[2];
         private Vector2 simSize;
         private bool needsStart;
         private float tickAccumulator;
@@ -179,6 +185,7 @@ namespace ARSandbox.AntColony
             if (sim != null) sim.Reset();
             drawer.Clear();
             ground.Remove();
+            ripples.Clear();
             foreach (Hover h in hovers) { h.Active = false; h.Grow = 0; }
         }
 
@@ -187,6 +194,7 @@ namespace ARSandbox.AntColony
             SandboxVRCamera.DrawOnTray -= DrawOnTray;
             drawer.Release();
             ground.Release();
+            ripples.Release();
             if (sim != null) sim.Scent.Release();
             if (Instance == this) Instance = null;
         }
@@ -219,7 +227,10 @@ namespace ARSandbox.AntColony
                 NewColony();
             }
 
+            if (ripples.Ensure(size)) ripples.UpdateWet(sim, 12);
             HandleHands(size);
+            ripples.Update(Time.deltaTime);
+            drawer.Ripples = ripples;
 
             timer.Restart();
             tickAccumulator += Mathf.Min(Time.deltaTime, 0.1f);
@@ -282,8 +293,11 @@ namespace ARSandbox.AntColony
             for (int h = 0; h < 2; h++)
             {
                 bool left = h == 0;
+                bool tracked = (HandsScareAnts || HandsRippleWater) && hands.TryGetJoints(left, joints);
+                if (tracked && HandsRippleWater) StirWater(h, tray);
+                hadJoints[h] = tracked;
                 // Ants run from any part of the hand that's down on the sand.
-                if (HandsScareAnts && hands.TryGetJoints(left, joints))
+                if (HandsScareAnts && tracked)
                 {
                     nearPoints.Clear();
                     foreach (Vector3 j in joints)
@@ -306,6 +320,41 @@ namespace ARSandbox.AntColony
                 }
                 UpdateHover(hovers[h], left, tray, size);
             }
+        }
+
+        // Fingers moving through the water make ripples: a push for each joint under the surface, by how fast
+        // it's moving, and a bigger one where it goes in.
+        private void StirWater(int h, Transform tray)
+        {
+            List<Vector3> last = lastJoints[h];
+            bool haveLast = hadJoints[h] && last.Count == joints.Count;
+            float dt = Mathf.Max(Time.deltaTime, 1e-3f);
+            float water = sim.WaterHeight;
+            for (int k = 0; k < joints.Count; k++)
+            {
+                Vector3 local = tray.InverseTransformPoint(joints[k]);
+                if (water >= 0 && haveLast)
+                {
+                    Vector3 before = last[k];
+                    bool inNow = local.y < water + 0.003f, inBefore = before.y < water + 0.003f;
+                    if (inNow || inBefore)
+                    {
+                        Vector3 move = local - before;
+                        float speed = new Vector2(move.x, move.z).magnitude / dt;
+                        float strength = Mathf.Min(speed * 1.5f, 0.3f);
+                        if (inNow != inBefore) strength += 0.5f;
+                        if (strength > 0.005f) ripples.Disturb(local.x, local.z, inNow || !inBefore ? strength : -strength, 0.008f);
+                    }
+                }
+                if (k < last.Count) last[k] = local; else last.Add(local);
+            }
+            if (last.Count > joints.Count) last.RemoveRange(joints.Count, last.Count - joints.Count);
+        }
+
+        // For tests and other code: stir the water at a tray-local point.
+        public void StirWaterAt(Vector3 trayLocal, float strength)
+        {
+            ripples.Disturb(trayLocal.x, trayLocal.z, strength, 0.008f);
         }
 
         // A palm held still over the sand grows food under it, then drops it.
