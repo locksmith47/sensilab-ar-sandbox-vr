@@ -73,6 +73,8 @@ namespace ARSandbox.AntColony
         // Spider and grasshopper.
         public float GoalDir, StopRotDelta, SpawnTime, AttackStart, HurtUntil;
         public Agent Prey;
+        public float NextLook, NextAttack;
+        public int Kills;
         public int HopRest;
         public float HopUntil;
 
@@ -129,6 +131,11 @@ namespace ARSandbox.AntColony
         public float WaterLevel = 0.2f;          // fraction of the sand's height range (frozen at Freeze) under water
         // How far the sand at a nest may be dug down (or a broken one built back up) before it counts, metres.
         public float NestDigMetres = 0.012f;
+        // Spiders: how far they notice ants (units), how fast they run at them (units a tick; ants walk at about
+        // 0.18), and the rest between strikes.
+        public float SpiderSight = 30f;
+        public float SpiderChaseSpeed = 0.3f;
+        public float SpiderRestSeconds = 0.2f;
         public float NestBuryMetres = 0.012f;
 
         // ------ State ------
@@ -460,7 +467,7 @@ namespace ARSandbox.AntColony
             var s = new Agent { Kind = AgentKind.Spider, Pos = pos, Dir = Random.value * 360f, SpawnTime = Time };
             s.Speed = 0.07f + Random.value * 0.05f;
             s.ChangeProb = 0.2f; s.DirVar = 15; s.StopProb = 0.015f; s.StopMean = 20; s.StopVar = 10;
-            s.Health = 100f; s.Radius = 4.5f; s.Weight = 20; s.LiftStrength = 1;
+            s.Health = 250f; s.Radius = 4.5f; s.Weight = 20; s.LiftStrength = 1;
             s.GoalDir = s.Dir;
             Others.Add(s);
             return s;
@@ -1281,24 +1288,73 @@ namespace ARSandbox.AntColony
         }
 
         // ------ Spiders ------
+        // Hunts: runs down the nearest ant it can reach, strikes, rests a moment and goes for the next. With none in
+        // sight it wanders, drifting towards where the ants are. (The original's only wandered, slower than the ants
+        // walk, struck at what it bumped into and couldn't strike for a second after each bite it took.)
+        public const float SpiderStrikeSeconds = 0.18f, SpiderAttackSeconds = 0.42f;
+
         private void UpdateSpider(Agent s)
         {
             if (Time - s.SpawnTime < 0.67f) return;     // dropping in
             if (!s.Alive) return;
             if (s.Attacking)
             {
-                if (s.Prey != null && s.Prey.Active) s.Dir = s.GoalDir = DirDeg(s.Prey.Pos - s.Pos);
                 float t = Time - s.AttackStart;
-                if (t >= 0.33f && s.StopTime >= 0) { SpiderBite(s); s.StopTime = -1; }
-                if (t >= 1.3f) { s.Attacking = false; s.StopTime = 0; s.Prey = null; }
+                if (s.StopTime >= 0)
+                {
+                    // Until the strike lands it keeps facing its prey.
+                    if (s.Prey != null && s.Prey.Active)
+                    {
+                        s.Dir = s.GoalDir = DirDeg(s.Prey.Pos - s.Pos);
+                        // Springs after one that's running away.
+                        if ((s.Prey.Pos - s.Pos).magnitude > s.Radius * 0.9f && !Blocked(s.Pos + Heading(s.Dir) * (s.Radius * 0.8f + SpiderChaseSpeed)))
+                            Move(s, SpiderChaseSpeed);
+                    }
+                    if (t >= SpiderStrikeSeconds) { SpiderBite(s); s.StopTime = -1; }
+                }
+                if (t >= SpiderAttackSeconds)
+                {
+                    s.Attacking = false;
+                    s.StopTime = 0;
+                    s.Prey = null;
+                    s.NextAttack = Time + SpiderRestSeconds;
+                    s.NextLook = 0;
+                }
                 return;
             }
-            // Turning on the spot now and then.
-            if (s.StopTime > 0)
+
+            bool turningAway = Time < s.IgnoreTargetUntil;
+            if (!turningAway && Time >= s.NextLook)
             {
+                s.NextLook = Time + 0.2f;
+                s.Prey = FindPrey(s);
+            }
+            if (s.Prey != null && (!s.Prey.Active || !s.Prey.Alive)) { s.Prey = null; s.NextLook = 0; }
+
+            float speed = s.Speed;
+            if (s.Prey != null && !turningAway)
+            {
+                Vector2 to = s.Prey.Pos - s.Pos;
+                s.StopTime = 0;
+                s.GoalDir = DirDeg(to);
+                s.Dir = NormaliseAngle(Mathf.MoveTowardsAngle(s.Dir, s.GoalDir, 14f));
+                float off = Mathf.Abs(Mathf.DeltaAngle(s.Dir, s.GoalDir));
+                if (to.magnitude < s.Radius * 1.25f)
+                {
+                    // Close enough: turn to face it, and strike.
+                    if (off < 25f && Time >= s.NextAttack) { s.Attacking = true; s.AttackStart = Time; }
+                    return;
+                }
+                // Slower while it's still turning.
+                speed = Mathf.Lerp(SpiderChaseSpeed, s.Speed, off / 90f);
+            }
+            else if (s.StopTime > 0)
+            {
+                // Turning on the spot now and then.
                 s.StopTime--;
                 s.Dir = NormaliseAngle(s.Dir + s.StopRotDelta);
                 s.GoalDir = s.Dir;
+                return;
             }
             else
             {
@@ -1307,46 +1363,69 @@ namespace ARSandbox.AntColony
                     s.StopTime = (int)(s.StopMean - s.StopVar / 2f + s.StopVar * Random.value);
                     s.StopRotDelta = (-45 + Random.value * 90) / Mathf.Max(1, s.StopTime);
                 }
-                if (Random.value < s.ChangeProb && Time >= s.IgnoreTargetUntil) s.GoalDir = s.Dir - s.DirVar / 2f + Random.value * s.DirVar;
-                s.Dir = NormaliseAngle(Mathf.LerpAngle(s.Dir, s.GoalDir, 0.3f));
-                float probe = s.Radius * 0.8f + s.Speed;
-                if (Blocked(s.Pos + Heading(s.Dir) * probe) || Blocked(s.Pos + Heading(s.Dir + 40) * probe) || Blocked(s.Pos + Heading(s.Dir - 40) * probe))
+                if (!turningAway)
                 {
-                    // Turn away and keep turning for a moment (no wandering back towards the water).
-                    if (Time >= s.IgnoreTargetUntil) s.GoalDir = BounceDir(s.Pos, s.Dir, probe);
-                    s.IgnoreTargetUntil = Time + 0.6f;
-                    if (Blocked(s.Pos) && !Escape(s)) { s.Alive = false; s.DeathTime = Time; }
+                    if (Random.value < 0.02f && Foragers.Count > 0)
+                        s.GoalDir = DirDeg(Foragers[Random.Range(0, Foragers.Count)].Pos - s.Pos);
+                    else if (Random.value < s.ChangeProb) s.GoalDir = s.GoalDir - s.DirVar / 2f + Random.value * s.DirVar;
                 }
-                else Move(s, s.Speed);
+                s.Dir = NormaliseAngle(Mathf.LerpAngle(s.Dir, s.GoalDir, 0.1f));
             }
-            LookForAnts(s);
+
+            float probe = s.Radius * 0.8f + speed;
+            if (Blocked(s.Pos + Heading(s.Dir) * probe) || Blocked(s.Pos + Heading(s.Dir + 40) * probe) || Blocked(s.Pos + Heading(s.Dir - 40) * probe))
+            {
+                // Turn away and keep turning for a moment (no wandering back towards the water).
+                if (!turningAway) s.GoalDir = s.Dir = BounceDir(s.Pos, s.Dir, probe);
+                s.IgnoreTargetUntil = Time + 0.6f;
+                s.Prey = null;
+                if (Blocked(s.Pos) && !Escape(s)) { s.Alive = false; s.DeathTime = Time; }
+            }
+            else Move(s, speed);
         }
 
-        private void LookForAnts(Agent s)
+        // The ant it can get to soonest: near, and not behind it. Not ones across water.
+        private Agent FindPrey(Agent s)
         {
-            Vector2 ahead = s.Pos + Heading(s.Dir) * s.Radius;
-            if (CountInArea(ahead, 2.5f) == 0 || Random.value >= 0.1f) return;
+            GetAgentsInArea(s.Pos, SpiderSight, scratch);
+            Agent best = null;
+            float bestCost = float.MaxValue;
+            foreach (Agent a in scratch)
+            {
+                if (!a.Alive) continue;
+                Vector2 to = a.Pos - s.Pos;
+                float d = to.magnitude;
+                if (d > SpiderSight) continue;
+                float cost = d + Mathf.Abs(Mathf.DeltaAngle(s.Dir, DirDeg(to))) * 0.05f;
+                if (a == s.Prey) cost *= 0.8f;      // no dithering between two
+                if (cost >= bestCost || !ClearPath(s.Pos, a.Pos, s.Radius)) continue;
+                bestCost = cost;
+                best = a;
+            }
+            return best;
+        }
+
+        private bool ClearPath(Vector2 from, Vector2 to, float stopShort)
+        {
+            Vector2 d = to - from;
+            float length = d.magnitude - stopShort;
+            if (length <= 0) return true;
+            d.Normalize();
+            for (float at = stopShort; at < length + stopShort; at += 3f) if (Blocked(from + d * at)) return false;
+            return true;
+        }
+
+        // Gets every ant under its fangs.
+        private void SpiderBite(Agent s)
+        {
             Vector2 bite = s.Pos + Heading(s.Dir) * s.Radius * 0.85f;
-            GetAgentsInArea(ahead, 2.5f, scratch);
+            GetAgentsInArea(bite, 3f, scratch);
             foreach (Agent a in scratch)
             {
                 if (!a.Alive || (a.Pos - bite).sqrMagnitude > 3f * 3f) continue;
-                if (Time < s.HurtUntil) return;
-                s.Attacking = true;
-                s.AttackStart = Time;
-                s.StopTime = 0;
-                s.Prey = a;
-                return;
+                Hurt(a, 101f);      // soldiers have 100
+                if (!a.Alive) s.Kills++;
             }
-        }
-
-        private void SpiderBite(Agent s)
-        {
-            Vector2 ahead = s.Pos + Heading(s.Dir) * s.Radius;
-            Vector2 bite = s.Pos + Heading(s.Dir) * s.Radius * 0.85f;
-            GetAgentsInArea(ahead, 2.5f, scratch);
-            foreach (Agent a in scratch)
-                if ((a.Pos - bite).sqrMagnitude <= 3f * 3f) Hurt(a, 100f);
         }
 
         // ------ Grasshoppers ------

@@ -2,7 +2,7 @@
 // The ant colony's see-through layers (AntColonyRenderer), drawn over the sand: pass 0 is the water (a flat
 // sheet at the water level, the sand above it hiding it, shaded with the ripples of AntColonyRipples), pass 1
 // the scent trails (a mesh lying on the sand, coloured from the scent texture: R food trail, G alarm, B home
-// trail). Lives in Resources so it is included in builds.
+// trail), and pass 2 the ant hills (AntColonyNests: dirt, fading into the sand at the foot). Lives in Resources so it is included in builds.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -14,7 +14,8 @@ Shader "Hidden/Sandbox/AntOverlay"
 		_Color("Water", Color) = (0.15, 0.4, 0.7, 0.6)
 		_Strength("Scent strength", Range(0, 4)) = 1.3
 		_RippleTex("Ripples", 2D) = "black" {}
-		_RippleSlope("Ripple slope", Range(0, 20)) = 10
+		_DirtTex("Dirt", 2D) = "white" {}
+		_RippleSlope("Ripple slope", Range(0, 20)) = 6
 	}
 
 	CGINCLUDE
@@ -114,6 +115,60 @@ Shader "Hidden/Sandbox/AntOverlay"
 				float a = max(max(smoothstep(0.15, 0.8, s.r), smoothstep(0.15, 0.8, s.g)), smoothstep(0.45, 1.0, s.b) * 0.45) * 0.8;
 				if (a < 0.02) discard;
 				return fixed4(rgb, a);
+			}
+			ENDCG
+		}
+
+		// Ant hills. Vertex colour: the dirt's tint, and how far it has faded in from the sand around it.
+		Pass
+		{
+			ZWrite On
+			Cull Off
+			Offset -1, -1
+			Blend SrcAlpha OneMinusSrcAlpha
+			CGPROGRAM
+			#pragma vertex vertHill
+			#pragma fragment fragHill
+
+			sampler2D _DirtTex;
+			float4 _PitSize;
+
+			struct hillIn
+			{
+				float4 vertex : POSITION;
+				float3 normal : NORMAL;
+				float4 color : COLOR;
+				UNITY_VERTEX_INPUT_INSTANCE_ID
+			};
+
+			struct hillOut
+			{
+				float4 vertex : SV_POSITION;
+				float4 color : COLOR;
+				float2 metres : TEXCOORD0;
+				UNITY_VERTEX_OUTPUT_STEREO
+			};
+
+			hillOut vertHill(hillIn v)
+			{
+				hillOut o;
+				UNITY_SETUP_INSTANCE_ID(v);
+				UNITY_INITIALIZE_OUTPUT(hillOut, o);
+				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+				o.vertex = UnityObjectToClipPos(v.vertex);
+				o.metres = v.vertex.xz + _PitSize.xy * 0.5;
+				float3 toLight = length(_LightDir.xyz) > 0.5 ? normalize(_LightDir.xyz) : float3(0, 1, 0);
+				float lit = saturate(dot(normalize(UnityObjectToWorldNormal(v.normal)), toLight));
+				o.color = float4(v.color.rgb * (0.45 + 0.65 * lit), v.color.a);
+				return o;
+			}
+
+			fixed4 fragHill(hillOut i) : SV_Target
+			{
+				clip(i.color.a - 0.01);
+				// The ground's dirt (AntGround.shader), and a finer layer of it for grains.
+				float3 dirt = tex2D(_DirtTex, i.metres / 0.22).rgb * 0.5 + tex2D(_DirtTex, i.metres / 0.06).rgb * 0.5;
+				return fixed4(dirt * i.color.rgb, i.color.a);
 			}
 			ENDCG
 		}

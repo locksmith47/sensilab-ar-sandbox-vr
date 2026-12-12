@@ -7,6 +7,7 @@
 //    Fire:  lightning strikes from the hand and starts fires where it hits.
 //    Wind:  orange dust streams down from the hand and is picked up by the wind.
 //    Slime: more of the species picked on the slime page falls from the hand, in its colour.
+//    Ants:  food drops from the hand, a pile at a time.
 //  The hand has to be open, palm down, at least StartHoverMetres above the sand and held still there for
 //  HoldSeconds, so reaching down to dig, scoop or carry sand doesn't set it off. While it is held, a cloud
 //  fades in under the hand, so you can see it coming (and move away if you didn't mean it). Once going, it
@@ -47,6 +48,7 @@ namespace ARSandbox
         public Color RainCloudColour = new Color(0.93f, 0.95f, 0.98f, 0.92f);
         public Color StormCloudColour = new Color(0.34f, 0.35f, 0.4f, 0.95f);
         public Color DustCloudColour = new Color(0.88f, 0.62f, 0.32f, 0.85f);
+        public Color FoodCloudColour = new Color(0.97f, 0.85f, 0.55f, 0.9f);
 
         [Header("Effects")]
         public float RainRadiusMetres = 0.06f;
@@ -69,7 +71,7 @@ namespace ARSandbox
         public int TouchFrames { get; private set; }
         public int Strikes { get; private set; }
 
-        public enum Mode { None, Water, Fire, Wind, Garden, SphWater, Slime }
+        public enum Mode { None, Water, Fire, Wind, Garden, SphWater, Slime, Ants }
         public Mode ActiveMode { get; private set; }
 
         private const int LeftTouchID = 100001, RightTouchID = 100002;
@@ -161,6 +163,8 @@ namespace ARSandbox
             if (garden != null && garden.isActiveAndEnabled) return Mode.Garden;
             var slime = Slime.SlimeMode.Instance;
             if (slime != null && slime.isActiveAndEnabled) return Mode.Slime;
+            var ants = AntColony.AntColonyMode.Instance;
+            if (ants != null && ants.isActiveAndEnabled) return Mode.Ants;
             return Mode.None;
         }
 
@@ -242,6 +246,10 @@ namespace ARSandbox
                 case Mode.Slime:
                     Aim(h.Dust, h.Palm + down * CloudBelowPalmMetres, down, height - CloudBelowPalmMetres, DustSpeed);
                     Slime.SlimeMode.Instance.AddSlimeWorld(h.Surface, DustRadiusMetres, Time.deltaTime);
+                    TouchFrames++;
+                    break;
+                case Mode.Ants:
+                    AntColony.AntColonyMode.Instance.DropFoodWorld(h.Surface, height - CloudBelowPalmMetres, h.Left ? 0 : 1);
                     TouchFrames++;
                     break;
                 case Mode.Fire:
@@ -341,7 +349,8 @@ namespace ARSandbox
             Transform placement = Sand != null && Sand.SandboxVRCamera != null ? Sand.SandboxVRCamera.Placement : null;
             Quaternion frame = placement != null ? placement.rotation : Quaternion.identity;
             h.Cloud.SetPositionAndRotation(h.Palm - up * CloudBelowPalmMetres, frame);
-            Color colour = ActiveMode == Mode.Fire ? StormCloudColour : ActiveMode == Mode.Wind ? DustCloudColour : RainCloudColour;
+            Color colour = ActiveMode == Mode.Fire ? StormCloudColour : ActiveMode == Mode.Wind ? DustCloudColour
+                          : ActiveMode == Mode.Ants ? FoodCloudColour : RainCloudColour;
             if (ActiveMode == Mode.Slime)
             {
                 colour = Slime.SlimeMode.Instance.SelectedColour;

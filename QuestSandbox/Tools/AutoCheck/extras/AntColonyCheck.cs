@@ -57,7 +57,8 @@ namespace ARSandbox.AntColony
                 samples++;
             }
             if (frame % 144 == 0) Log();
-            if (frame == 700) Shots("a0700", Nest(), 0.35f);
+            if (frame == 100) Shots("a0100_nest", Nest(), 0.2f);
+            if (frame == 700) { Shots("a0700", Nest(), 0.35f); Shots("a0700_nest", Nest(), 0.15f); }
             if (frame == 900 && sim.Foragers.Count > 0) Shots("a0900_close", sim.Foragers[sim.Foragers.Count / 2].Pos, 0.07f);
             if (frame == 1000 && sim.Foragers.Count > 0) Shots("a1000_close", sim.Foragers[sim.Foragers.Count - 1].Pos, 0.12f);
             if (frame == 1100) Shots("a1100_food", Food(), 0.3f);
@@ -69,11 +70,51 @@ namespace ARSandbox.AntColony
                 sim.AddGrasshopper(Vector2.Lerp(a, b, 0.3f) + new Vector2(-10, 6));
                 Debug.Log("[AntColonyCheck] added a spider and a grasshopper");
             }
+            if (frame > 1150 && frame < 2056 && frame % 90 == 0)
+                foreach (var o in sim.Others)
+                    if (o.Kind == AgentKind.Spider)
+                        Debug.Log("[AntColonyCheck] spider " + (sim.Time - o.SpawnTime).ToString("F1") + " s: caught " + o.Kills + ", hp " + o.Health.ToString("F0")
+                                  + (o.Alive ? "" : " (dead)") + ", walked " + (o.WalkPhase * 0.4f).ToString("F0") + " cm; soldiers out " + sim.FieldSoldiers);
             if (frame == 1400) Shots("a1400_spider", SpiderPos(), 0.25f);
             if (frame == 1900) Shots("a1900_spider", SpiderPos(), 0.25f);
             if (frame == 1950) mode.SetShowScent(true);
             if (frame == 2000) { Shots("a2000_scent", Nest(), 0.5f); Overview("a2000_scent"); }
             if (frame == 2050) { mode.SetShowScent(false); Overview("a2050"); Panel("a2050"); }
+            // One drop on still water, to see how fast its ring spreads.
+            if (frame == 1960)
+            {
+                deepWater = DeepestWater();
+                Vector2 sz = mode.VRCamera.SandpitSizeMetres();
+                mode.StirWaterAt(new Vector3(deepWater.x * AntColonySim.UnitMetres - sz.x / 2, 0, deepWater.y * AntColonySim.UnitMetres - sz.y / 2), 0.5f);
+            }
+            if (frame == 1978 || frame == 1996) Debug.Log("[AntColonyCheck] ring " + ((frame - 1960) / 72f).ToString("F2") + " s after the drop: crest " + (RingRadius(deepWater) * 100).ToString("F1") + " cm out");
+            // A hand held over the sand by the nest, 20 cm up: food should drop from it.
+            if (frame == 3110)
+            {
+                var trigger = FindFirstObjectByType<HandSimTrigger>();
+                if (trigger == null) Debug.LogError("[AntColonyCheck] no HandSimTrigger");
+                else
+                {
+                    Vector2 at = sim.Queen != null ? sim.Queen.Pos : Nest();
+                    Vector2 toMiddle = new Vector2(sim.Width, sim.Height) * 0.5f - at;
+                    for (int i = 0; i < 20 && sim.Blocked(at + toMiddle.normalized * 30); i++) toMiddle = Quaternion.Euler(0, 0, 18) * toMiddle;
+                    at += toMiddle.normalized * 30;
+                    handAt = at;
+                    Vector2 sz = mode.VRCamera.SandpitSizeMetres();
+                    trigger.DebugPalmWorld = mode.VRCamera.Placement.TransformPoint(new Vector3(at.x * AntColonySim.UnitMetres - sz.x / 2, sim.HeightAt(at) + 0.2f, at.y * AntColonySim.UnitMetres - sz.y / 2));
+                    trigger.DebugHover = true;
+                    foodsBefore = sim.Foods.Count;
+                    Debug.Log("[AntColonyCheck] hand held over " + at + ", blocked " + sim.Blocked(at) + ", foods " + foodsBefore);
+                }
+            }
+            if (frame == 3110 + 78) Shots("a3188_hand", handAt, 0.6f);
+            if (frame == 3110 + 330)
+            {
+                var trigger = FindFirstObjectByType<HandSimTrigger>();
+                if (trigger != null) trigger.DebugHover = false;
+                Debug.Log("[AntColonyCheck] hand food: mode " + (trigger != null ? trigger.ActiveMode.ToString() : "-") + ", foods " + foodsBefore + " -> " + sim.Foods.Count + "; \"" + mode.Status.Replace("\n", " | ") + "\"");
+                Shots("a3440_handfood", handAt, 0.35f);
+            }
             // A finger drawn through the deepest water, then a close look at the ripples.
             if (frame >= 2056 && frame < 2086)
             {
@@ -102,7 +143,28 @@ namespace ARSandbox.AntColony
             if (frame == 3100) { Log(); Shots("a3100_crowd", sim.Queen != null ? sim.Queen.Pos : Nest(), 0.4f); Overview("a3100"); }
         }
 
-        Vector2 deepWater;
+        Vector2 deepWater, handAt;
+        int foodsBefore;
+
+        // Furthest out (metres, along +x) the surface stands off level by a tenth of its most.
+        float RingRadius(Vector2 at)
+        {
+            var src = mode.Ripples.Texture as RenderTexture;
+            if (src == null) return 0;
+            RenderTexture before = RenderTexture.active;
+            RenderTexture.active = src;
+            var read = new Texture2D(src.width, src.height, TextureFormat.RGBAFloat, false, true);
+            read.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0);
+            RenderTexture.active = before;
+            float cell = mode.Ripples.CellMetres, perUnit = AntColonySim.UnitMetres / cell;
+            int cx = (int)(at.x * perUnit), cy = (int)(at.y * perUnit), best = 0;
+            float most = 0;
+            int reach = Mathf.Min(120, src.width - 1 - cx);
+            for (int i = 0; i < reach; i++) most = Mathf.Max(most, Mathf.Abs(read.GetPixel(cx + i, cy).r));
+            for (int i = 0; i < reach; i++) if (Mathf.Abs(read.GetPixel(cx + i, cy).r) > most * 0.1f) best = i;
+            Destroy(read);
+            return best * cell;
+        }
 
         void DumpRipples(string name)
         {

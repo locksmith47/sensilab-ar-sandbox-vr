@@ -13,7 +13,8 @@ Texture2D<float> Wet;
 RWTexture2D<float2> Result;
 int Width;
 int Height;
-float Damping;
+float Stiffness;   // (wave speed * step / cell)^2
+float Keep;        // of the movement, each step
 float4 Drops[16];   // xy: cell, z: radius (cells), w: strength
 int DropCount;
 
@@ -29,11 +30,14 @@ void Step(uint3 id : SV_DispatchThreadID)
 	}
 	float2 s = Source[int2(x, y)];
 	float sum = Source[int2(x + 1, y)].x + Source[int2(x - 1, y)].x + Source[int2(x, y + 1)].x + Source[int2(x, y - 1)].x;
-	float h = (sum * 0.5 - s.y) * Damping;
+	// The 0.999 lets any overall rise or fall left by the drops settle back to level.
+	float h = (s.x + (s.x - s.y) * Keep + (sum - 4 * s.x) * Stiffness) * 0.999;
+	float drop = 0;
 	for (int k = 0; k < DropCount; k++)
 	{
 		float r = length(float2(x, y) - Drops[k].xy) / Drops[k].z;
-		if (r < 1) h -= Drops[k].w * 0.5 * (1 + cos(r * 3.14159265));
+		if (r < 1) drop += Drops[k].w * 0.5 * (1 + cos(r * 3.14159265));
 	}
-	Result[int2(x, y)] = float2(h, s.x);
+	// Taken off both, so a drop moves the water down without also throwing it downwards.
+	Result[int2(x, y)] = float2(h - drop, s.x - drop);
 }

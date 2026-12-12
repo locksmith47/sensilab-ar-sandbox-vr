@@ -3,8 +3,8 @@
 //
 //  Draws the ant colony on the tray (SandboxVRCamera.DrawOnTray): the ants as low-poly 3D models standing on the
 //  slope under them (a frame of their walk each, by how far they've walked), the crumbs they carry,
-//  spiders and grasshoppers (bodies plus leg segments posed each frame), berries, food piles and nests (low-poly
-//  meshes, AntColonyMeshes), then the water level and the scent trails over the sand. Everything is instanced:
+//  spiders and grasshoppers (bodies plus leg segments posed each frame), berries and food piles (low-poly meshes,
+//  AntColonyMeshes), the ant hills (AntColonyNests), then the water level and the scent trails over the sand. Everything is instanced:
 //  instances are gathered once a frame in Build and the draws added to the tray's command buffer in Draw.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -66,7 +66,9 @@ namespace ARSandbox.AntColony
         private Material bodyMaterial, overlayMaterial;
         private readonly Batch[,] ants = new Batch[3, AntColonyMeshes.AntFrames];
         private readonly Batch[] deadAnts = new Batch[3];
-        private Batch bits, berries, spiders, hoppers, legs, nests, brokenNests;
+        private Batch bits, berries, spiders, hoppers, legs;
+        private readonly AntColonyNests nests = new AntColonyNests();
+        private System.Action<Vector2, float, float, float> addGrain;
         private readonly Batch[] foods = new Batch[FoodSource.Types];
         private readonly List<Batch> bodyBatches = new List<Batch>();
         private Mesh waterQuad, scentMesh;
@@ -94,7 +96,9 @@ namespace ARSandbox.AntColony
             }
             bodyMaterial = new Material(body) { name = "Ant Colony Bodies", enableInstancing = true };
             overlayMaterial = new Material(overlay) { name = "Ant Colony Overlay" };
+            overlayMaterial.SetTexture("_DirtTex", Resources.Load<Texture2D>("AntColony/GroundDirt"));
             overlayBlock = new MaterialPropertyBlock();
+            addGrain = AddGrain;
 
             for (int c = 0; c < 3; c++)
             {
@@ -107,8 +111,6 @@ namespace ARSandbox.AntColony
             spiders = BodyBatch(AntColonyMeshes.Spider());
             hoppers = BodyBatch(AntColonyMeshes.Grasshopper());
             legs = BodyBatch(AntColonyMeshes.LegSegment());
-            nests = BodyBatch(AntColonyMeshes.Nest(false));
-            brokenNests = BodyBatch(AntColonyMeshes.Nest(true));
             for (int i = 0; i < foods.Length; i++) foods[i] = BodyBatch(AntColonyMeshes.Food(i));
 
             waterQuad = AntColonyMeshes.Quad();
@@ -131,18 +133,19 @@ namespace ARSandbox.AntColony
             meshes.Add(scentMesh);
             foreach (Mesh m in meshes) if (m != null) Object.Destroy(m);
             bodyBatches.Clear();
+            nests.Clear();
             bodyMaterial = null;
         }
 
         public void Clear()
         {
             foreach (Batch b in bodyBatches) b.Count = 0;
+            nests.Clear();
             sim = null;
         }
 
         // ------ Gathering instances ------
-        // `hover`: food held under a still palm before it drops (type, tray-local position, 0..1 grown), or type -1.
-        public void Build(AntColonySim s, Matrix4x4 trayLocalToWorld, Vector2 sizeMetres, int hoverType, Vector3 hoverLocal, float hoverGrow)
+        public void Build(AntColonySim s, Matrix4x4 trayLocalToWorld, Vector2 sizeMetres)
         {
             foreach (Batch b in bodyBatches) b.Count = 0;
             sim = s;
@@ -151,15 +154,9 @@ namespace ARSandbox.AntColony
             if (s == null || !s.HeightsReady) return;
             float now = s.Time;
 
-            foreach (Nest n in s.Nests) AddNest(n, now);
+            nests.Update(s, half);
+            nests.ScatterGrains(addGrain);
             foreach (FoodSource f in s.Foods) AddFood(f, now);
-            if (hoverType >= 0 && hoverGrow > 0)
-            {
-                float size = 0.026f * Mathf.Lerp(0.2f, 0.6f, hoverGrow);
-                Matrix4x4 m = Matrix4x4.TRS(hoverLocal, Quaternion.Euler(0, hoverGrow * 90f, 0), Vector3.one * size);
-                foods[hoverType].Add(trayToWorld * m, Color.white);
-            }
-
             for (int i = 0; i < s.Foragers.Count; i++) AddAnt(s.Foragers[i], AntLengthMetres);
             for (int i = 0; i < s.Soldiers.Count; i++) AddAnt(s.Soldiers[i], SoldierLengthMetres);
             if (s.Queen != null && s.Queen.Active) AddAnt(s.Queen, QueenLengthMetres);
@@ -176,15 +173,21 @@ namespace ARSandbox.AntColony
             }
         }
 
+        // What things stand on: the sand, or an ant hill on it.
+        private float GroundAt(Vector2 p)
+        {
+            return sim.HeightAt(p) + nests.At(p);
+        }
+
         private Vector3 Local(Vector2 p, float lift)
         {
-            return new Vector3(p.x * U - half.x, sim.HeightAt(p) + lift, p.y * U - half.y);
+            return new Vector3(p.x * U - half.x, GroundAt(p) + lift, p.y * U - half.y);
         }
 
         private Vector3 Normal(Vector2 p, float reach)
         {
-            float dx = (sim.HeightAt(p.x + reach, p.y) - sim.HeightAt(p.x - reach, p.y)) / (2 * reach * U);
-            float dz = (sim.HeightAt(p.x, p.y + reach) - sim.HeightAt(p.x, p.y - reach)) / (2 * reach * U);
+            float dx = (GroundAt(new Vector2(p.x + reach, p.y)) - GroundAt(new Vector2(p.x - reach, p.y))) / (2 * reach * U);
+            float dz = (GroundAt(new Vector2(p.x, p.y + reach)) - GroundAt(new Vector2(p.x, p.y - reach))) / (2 * reach * U);
             return new Vector3(-dx, 1, -dz).normalized;
         }
 
@@ -225,9 +228,9 @@ namespace ARSandbox.AntColony
             // Lift by however much the sand under the head or gaster stands above the slope through the middle.
             float r = a.Dir * Mathf.Deg2Rad;
             Vector2 f = new Vector2(Mathf.Cos(r), Mathf.Sin(r)) * (length / U * 0.4f);
-            float h = sim.HeightAt(p);
-            float slope = (sim.HeightAt(p + f) - sim.HeightAt(p - f)) * 0.5f;
-            float lift = Mathf.Max(0f, Mathf.Max(sim.HeightAt(p + f) - (h + slope), sim.HeightAt(p - f) - (h - slope)));
+            float h = GroundAt(p);
+            float slope = (GroundAt(p + f) - GroundAt(p - f)) * 0.5f;
+            float lift = Mathf.Max(0f, Mathf.Max(GroundAt(p + f) - (h + slope), GroundAt(p - f) - (h - slope)));
             Vector3 pos = Local(p, 0.0003f + lift);
             Matrix4x4 m = trayToWorld * Basis(pos, up, a.Dir, Vector3.one * scale);
             int caste = Caste(a);
@@ -268,15 +271,11 @@ namespace ARSandbox.AntColony
             deadAnts[caste].Add(m, c * 0.8f);
         }
 
-        private void AddNest(Nest n, float now)
+        private void AddGrain(Vector2 p, float size, float turn, float shade)
         {
-            float grow = Mathf.Sqrt(Mathf.Clamp01((now - n.Born) / 1f));
-            float size = 0.05f * Mathf.Max(0.05f, grow);
-            Vector3 pos = Local(n.Pos, -0.001f);
-            Matrix4x4 m = trayToWorld * Basis(pos, Vector3.up, 0, new Vector3(size, size * 0.6f, size));
-            Color sand = new Color(0.78f, 0.62f, 0.42f);
-            if (n.Destroyed) brokenNests.Add(m, sand * 0.8f);
-            else nests.Add(m, sand);
+            if (size <= 0) return;
+            Matrix4x4 m = trayToWorld * Matrix4x4.TRS(Local(p, size * 0.2f), Quaternion.Euler(turn * 1.7f, turn, turn * 0.6f), Vector3.one * size);
+            bits.Add(m, Color.Lerp(new Color(0.25f, 0.17f, 0.1f), new Color(0.5f, 0.37f, 0.24f), shade));
         }
 
         private void AddFood(FoodSource f, float now)
@@ -319,7 +318,13 @@ namespace ARSandbox.AntColony
             float dir = s.Dir;
             if (s.Alive && now < s.HurtUntil) dir += Mathf.Sin(now * 60f) * 6f;
             bool attacking = s.Alive && s.Attacking;
-            float pitch = attacking ? Mathf.Sin(Mathf.Clamp01((now - s.AttackStart) / 0.63f) * Mathf.PI) * 25f : 0f;
+            float pitch = attacking ? Mathf.Sin(Mathf.Clamp01((now - s.AttackStart) / (AntColonySim.SpiderStrikeSeconds * 2f)) * Mathf.PI) * 25f : 0f;
+            // Lunges at its prey, and back.
+            if (attacking)
+            {
+                float r = dir * Mathf.Deg2Rad;
+                centre += new Vector3(Mathf.Cos(r), 0, Mathf.Sin(r)) * (pitch / 25f * B * 0.35f);
+            }
 
             Matrix4x4 frame = Basis(centre, up, dir, Vector3.one);
             if (pitch != 0) frame = frame * Matrix4x4.Rotate(Quaternion.Euler(-pitch, 0, 0));
@@ -343,7 +348,7 @@ namespace ARSandbox.AntColony
                         Vector3 footBody = outward * B * 1.05f + new Vector3(0, 0, swing * B * 0.18f);
                         if (attacking && i == 0) footBody += new Vector3(0, B * 0.6f * Mathf.Sin(pitch * Mathf.Deg2Rad * 3f), B * 0.2f);
                         foot = frame.MultiplyPoint3x4(footBody);
-                        float ground = sim.HeightAt(new Vector2((foot.x + half.x) / U, (foot.z + half.y) / U));
+                        float ground = GroundAt(new Vector2((foot.x + half.x) / U, (foot.z + half.y) / U));
                         if (!attacking || i != 0) foot.y = ground + Mathf.Max(0, Mathf.Cos(legPhase)) * B * 0.15f;
                         knee = Vector3.Lerp(hip, foot, 0.4f) + up * B * 0.45f;
                     }
@@ -423,9 +428,11 @@ namespace ARSandbox.AntColony
         public void Draw(CommandBuffer buffer, Vector4 light)
         {
             if (bodyMaterial == null || sim == null || !sim.HeightsReady) return;
+            overlayBlock.SetVector("_LightDir", light);
+            overlayBlock.SetVector("_PitSize", new Vector4(half.x * 2f, half.y * 2f, 0, 0));
+            nests.Draw(buffer, trayToWorld, overlayMaterial, 2, overlayBlock);
             foreach (Batch b in bodyBatches) if (b.Count > 0) b.Draw(buffer, light);
 
-            overlayBlock.SetVector("_LightDir", light);
             if (sim.WaterHeight >= 0)
             {
                 Matrix4x4 m = trayToWorld * Matrix4x4.TRS(new Vector3(0, sim.WaterHeight, 0), Quaternion.identity,
