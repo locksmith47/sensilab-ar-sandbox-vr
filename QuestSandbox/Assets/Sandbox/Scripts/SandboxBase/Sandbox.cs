@@ -82,6 +82,9 @@ namespace ARSandbox
         // their depth. Lighter now; turning the second off entirely left the contour lines noisy.
         [Range(0, 2)] public float BlurSigma = 1f;
         [Range(0, 2)] public float DownsampledBlurSigma = 0.7f;
+        // At half resolution (the quarter-size mesh is drawn) its cells are already twice as wide, so it gets this
+        // share of DownsampledBlurSigma: the full blur on top smoothed raked grooves almost away.
+        [Range(0, 1)] public float HalfResBlurScale = 0.5f;
 
         [Range(0, 60)]
         public float LowPassHoldTime = 30.0f;
@@ -876,7 +879,9 @@ namespace ARSandbox
                 if (DownsampledBlurSigma > 0.01f)
                 {
                     SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS, blurredDataDSTempRT, processedDepthsRT_DS, DownsampledBlurSigma);
-                    SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2, DownsampledBlurSigma);
+                    float ds2Sigma = SandboxResolution == SandboxResolution.Downsampled_2x ? DownsampledBlurSigma * HalfResBlurScale : DownsampledBlurSigma;
+                    if (ds2Sigma > 0.01f)
+                        SandboxCSHelper.Run_BlurRT(SandboxProcessingShader, processedDepthsRT_DS2, blurredDataDS2TempRT, processedDepthsRT_DS2, ds2Sigma);
                 }
 
                 switch(SandboxResolution)

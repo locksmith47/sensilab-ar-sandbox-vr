@@ -36,6 +36,9 @@ namespace ARSandbox
         // Each spot's limit varies by up to this share either way, so settled sand isn't perfectly even.
         [Range(0, 0.5f)] public float SlumpVariability = 0.15f;
         public int RelaxIterations = 3;
+        // No sliding at all (set while a real place is loaded): dug and piled sand keeps exactly the shape it's
+        // given, since the slump to the angle of repose read as smoothing on real terrain.
+        public static bool FreezeSlopes;
         // Steep sand anywhere (spires from pinching, steep pours) slowly slumps to the angle of repose: one pass
         // over this many rows of the height map each frame, so the whole map is covered every few frames.
         public bool SlumpEverywhere = true;
@@ -237,6 +240,25 @@ namespace ARSandbox
             if (relax) Relax(uv, radius);
         }
 
+        // Comb the sand with a rake whose tine row went from `fromMid` to `toMid` (world, middle of the row), with
+        // its first and last tine tips now at firstTip / lastTip: grooves under the tines, ridges between, the
+        // groove-to-ridge wave `amplitude` metres either side of the sand just ahead (see DepthSource.Comb).
+        public bool CombAt(Vector3 fromMid, Vector3 toMid, Vector3 firstTip, Vector3 lastTip, float spacing, float amplitude,
+                           float ahead, float touch, float maxStep)
+        {
+            if (!Ready) return false;
+            float aFrom, aTo, aFirst, aLast;
+            Vector2 from = SandboxVRCamera.WorldToSandpit(fromMid, out aFrom);
+            Vector2 to = SandboxVRCamera.WorldToSandpit(toMid, out aTo);
+            Vector2 first = SandboxVRCamera.WorldToSandpit(firstTip, out aFirst);
+            Vector2 last = SandboxVRCamera.WorldToSandpit(lastTip, out aLast);
+            float width = SandboxVRCamera.SandpitSizeMetres().x;
+            float mpu = MetresPerUnit;
+            float rowHalf = Vector3.Distance(firstTip, lastTip) * 0.5f;
+            return DepthSource.Comb(from, to, last - first, (rowHalf + spacing * 0.5f) / width, -rowHalf / width, spacing / width,
+                                    ahead / width, amplitude / mpu, aFirst / mpu, aLast / mpu, touch / mpu, Mathf.Max(1e-4f, maxStep / mpu));
+        }
+
         // Let the sand around `world` slide down to the angle of repose (after edits made with relax: false).
         public void RelaxAround(Vector3 world, float radiusMetres)
         {
@@ -247,6 +269,7 @@ namespace ARSandbox
 
         private void Relax(Vector2 uv, float radiusMetres)
         {
+            if (FreezeSlopes) return;
             DepthSource.Relax(uv, radiusMetres / SandboxVRCamera.SandpitSizeMetres().x, MaxStep01, RelaxIterations);
         }
 
@@ -311,10 +334,10 @@ namespace ARSandbox
             if (Ready)
             {
                 // On the GPU, DepthSource slumps the whole map every frame after an edit; on the CPU, a band here.
-                DepthSource.SlumpMaxStep01 = SlumpEverywhere ? MaxStep01 : 0;
+                DepthSource.SlumpMaxStep01 = SlumpEverywhere && !FreezeSlopes ? MaxStep01 : 0;
                 DepthSource.SlumpInertia = SlumpInertia;
                 DepthSource.SlumpVariability = SlumpVariability;
-                if (SlumpEverywhere && !DepthSource.GpuSlump) Slump();
+                if (SlumpEverywhere && !FreezeSlopes && !DepthSource.GpuSlump) Slump();
             }
             if (clumps.Count == 0) return;
             if (!Ready)

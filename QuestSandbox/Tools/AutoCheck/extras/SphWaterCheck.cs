@@ -96,6 +96,21 @@ namespace ARSandbox.SphWater
                 if (frame == 880) { shotUv = rainUv; shotHeight = 0.12f; Shots("s0880_raining", false); shotUv = Uv; }
             }
             if (frame == 920 && trigger != null) trigger.DebugHover = false;
+            // Water thrown over the +x wall: it should leave the fluid and fly on as fading drops.
+            if (frame == 960 && water.Fluid != null)
+            {
+                var f = water.Fluid;
+                float x0 = f.SizeLocal.x * 0.5f - 0.07f, y0 = f.RimHeight + 0.02f;
+                int added = 0;
+                for (int a = 0; a < 5; a++)
+                    for (int b = 0; b < 5; b++)
+                        for (int c = 0; c < 3; c++, added++)
+                            f.Add(new Vector3(x0 + a * f.Spacing, y0 + c * f.Spacing, -0.03f + b * f.Spacing), new Vector3(1.6f, 1.2f, 0));
+                Debug.Log(string.Format("[SphWaterCheck] threw {0} particles over the +x wall (rim {1:F3} m)", added, f.RimHeight));
+            }
+            // ~0.15 s and ~0.35 s after the throw: the drops are about 0.15 m and 0.45 m past the wall.
+            if (frame == 972) { shotUv = new Vector2(1.1f, 0.5f); shotHeight = 0.22f; Shots("s0972_thrown", false); shotUv = Uv; }
+            if (frame == 985) { shotUv = new Vector2(1.3f, 0.5f); shotHeight = 0.12f; Shots("s0985_thrown", false); shotUv = Uv; }
             if (water.Fluid != null) maxStepMs = Mathf.Max(maxStepMs, water.Fluid.LastStepMs);
             if (frame % 36 == 0) Log();
             if (frame == 200) { shotHeight = 0.06f; Shots("s0200_cup_in_flood", false); }
@@ -119,8 +134,8 @@ namespace ARSandbox.SphWater
         void Log()
         {
             var f = water.Fluid;
-            string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, held up {6}, cup {7} at {8:F2} m, substeps {9}, step {10:F2} ms (max {11:F2}), rms speed {12:F3} m/s, deepest {13:F1} mm, substep 1/{14:F0} s",
-                f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.HeldParticles, water.DebugCup, cupHeight, f.LastSubsteps, f.LastStepMs, maxStepMs, f.RmsSpeed, f.DeepestMetres * 1000, f.SubstepSeconds > 0 ? 1f / f.SubstepSeconds : 0);
+            string text = f == null ? "no fluid" : string.Format("count {0}, pending {1}, wet nodes {2}, max depth {3:F1} mm, surface {4:F2} L of {5:F2} L, held up {6}, cup {7} at {8:F2} m, substeps {9}, step {10:F2} ms (max {11:F2}), rms speed {12:F3} m/s, deepest {13:F1} mm, substep 1/{14:F0} s, not water {15}, thrown in the air {16} around {17}",
+                f.Count, f.Pending, f.WetNodes, f.MaxDepthMetres * 1000, f.SurfaceLitres, f.Litres, f.HeldParticles, water.DebugCup, cupHeight, f.LastSubsteps, f.LastStepMs, maxStepMs, f.RmsSpeed, f.DeepestMetres * 1000, f.SubstepSeconds > 0 ? 1f / f.SubstepSeconds : 0, f.Gone, f.ThrownInAir, f.ThrownCentre.ToString("F2"));
             string hand = "";
             if (f != null)
             {
