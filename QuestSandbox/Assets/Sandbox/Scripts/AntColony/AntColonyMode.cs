@@ -8,8 +8,8 @@
 //  or flood the nest and the queen escapes to found a new one on high ground. Low ground below the water level
 //  is water, which the ants walk around.
 //
-//  Hands: ants near a hand on the sand run from it. Hold a hand still a few centimetres over the sand and food
-//  grows under it, then drops. Fingers through the water make ripples (AntColonyRipples). The sand shows dirt
+//  Hands: ants near a hand on the sand run from it. Hold an open hand, palm down, over the sand and food drops
+//  from it (HandSimTrigger, the same gesture as rain in water mode). Fingers through the water make ripples (AntColonyRipples). The sand shows dirt
 //  and grass instead of the contour map (AntColonyGround). The page has the water level, the ground, scent
 //  trails, Drop Food, Add Spider, Add Grasshopper and New Colony.
 //
@@ -46,10 +46,10 @@ namespace ARSandbox.AntColony
         public bool HandsScareAnts = true;
         public float ScareHeightMetres = 0.025f;
         public float ScareRadiusMetres = 0.03f;
-        public bool HoverForFood = true;
         public bool HandsRippleWater = true;
-        public Vector2 HoverHeightMetres = new Vector2(0.02f, 0.14f);
-        public float HoverSeconds = 1.5f;
+        // While a hand is held over the sand (HandSimTrigger): a pile of food this often, up to this many about.
+        public float HandFoodSeconds = 1.5f;
+        public int MaxFoods = 16;
 
         public AntColonySim Sim { get { return sim; } }
         public AntColonyRipples Ripples { get { return ripples; } }
@@ -77,21 +77,11 @@ namespace ARSandbox.AntColony
         private readonly System.Diagnostics.Stopwatch timer = new System.Diagnostics.Stopwatch();
         private readonly List<Vector3> joints = new List<Vector3>();
         private readonly List<Vector2> nearPoints = new List<Vector2>();
-        private readonly Hover[] hovers = { new Hover(), new Hover() };
+        private readonly float[] nextHandFood = new float[2];
         private int nextFoodType;
         private string lastEvent;
         private float lastEventTime = -100f;
         private int lastNestCount;
-
-        private class Hover
-        {
-            public Vector3 Anchor;      // tray-local
-            public float Start;
-            public bool Armed = true;   // false after a drop, until the hand moves away
-            public float Grow;
-            public Vector3 Local;
-            public bool Active;
-        }
 
         private const string WaterKey = "AntColony.WaterLevel";
         private const string ScentKey = "AntColony.ShowScent";
@@ -186,7 +176,6 @@ namespace ARSandbox.AntColony
             drawer.Clear();
             ground.Remove();
             ripples.Clear();
-            foreach (Hover h in hovers) { h.Active = false; h.Grow = 0; }
         }
 
         private void OnDestroy()
@@ -247,8 +236,7 @@ namespace ARSandbox.AntColony
 
             timer.Restart();
             drawer.ShowScent = ShowScent;
-            Hover shown = hovers[0].Active && hovers[0].Grow >= hovers[1].Grow ? hovers[0] : hovers[1];
-            drawer.Build(sim, VRCamera.Placement.localToWorldMatrix, size, shown.Active ? nextFoodType : -1, shown.Local, shown.Grow);
+            drawer.Build(sim, VRCamera.Placement.localToWorldMatrix, size);
             LastBuildMs = (float)timer.Elapsed.TotalMilliseconds;
             ground.Update(sim, VRCamera, size, NaturalGround);
 
@@ -318,7 +306,6 @@ namespace ARSandbox.AntColony
                         sim.Scare(mid, r + radius);
                     }
                 }
-                UpdateHover(hovers[h], left, tray, size);
             }
         }
 
@@ -357,47 +344,29 @@ namespace ARSandbox.AntColony
             ripples.Disturb(trayLocal.x, trayLocal.z, strength, 0.008f);
         }
 
-        // A palm held still over the sand grows food under it, then drops it.
-        private void UpdateHover(Hover hover, bool left, Transform tray, Vector2 size)
+        // Food from a hand held over the sand (HandSimTrigger calls this every frame it is): a pile at the world
+        // point under it, then another beside it every HandFoodSeconds. `from`: how far above the sand it falls from.
+        public void DropFoodWorld(Vector3 onSand, float from, int hand)
         {
-            Vector3 palm, normal;
-            hover.Active = false;
-            if (!HoverForFood || !hands.TryGetPalm(left, out palm, out normal)) { hover.Grow = 0; return; }
-            Vector3 local = tray.InverseTransformPoint(palm);
-            Vector2 p = ToSim(local, size);
-            float above = local.y - sim.HeightAt(p);
-            bool over = p.x > 4 && p.y > 4 && p.x < sim.Width - 4 && p.y < sim.Height - 4 && !sim.Blocked(p)
-                        && above > HoverHeightMetres.x && above < HoverHeightMetres.y;
-            if (!over)
+            if (sim == null || !Ready || !sim.HeightsReady || Time.time < nextHandFood[hand]) return;
+            Vector2 under = ToSim(VRCamera.Placement.InverseTransformPoint(onSand), simSize);
+            nextHandFood[hand] = Time.time + HandFoodSeconds;
+            if (sim.Foods.Count >= MaxFoods) { Event("That's plenty of food for now"); return; }
+            for (int i = 0; i < 24; i++)
             {
-                hover.Grow = 0;
-                hover.Armed = true;
-                hover.Start = Time.time;
-                hover.Anchor = local;
+                // Right under the hand if there's room, then further and further out.
+                Vector2 p = under + Random.insideUnitCircle * i * 0.7f;
+                if (p.x < 4 || p.y < 4 || p.x > sim.Width - 4 || p.y > sim.Height - 4 || sim.Blocked(p)) continue;
+                bool taken = false;
+                foreach (FoodSource other in sim.Foods) if ((other.Pos - p).sqrMagnitude < 8f * 8f) { taken = true; break; }
+                if (taken) continue;
+                FoodSource f = sim.AddFood(p, nextFoodType);
+                f.DropFrom = Mathf.Max(0.02f, from);
+                nextFoodType = RandomFoodType();
+                Event("Food dropped: the ants will find it");
                 return;
             }
-            if ((local - hover.Anchor).magnitude > 0.015f)
-            {
-                if ((local - hover.Anchor).magnitude > 0.05f) hover.Armed = true;
-                hover.Anchor = local;
-                hover.Start = Time.time;
-                hover.Grow = 0;
-                return;
-            }
-            if (!hover.Armed) return;
-            float t = (Time.time - hover.Start) / HoverSeconds;
-            // Nothing shows for the first third, so a hand just passing over doesn't flicker food.
-            hover.Grow = Mathf.Clamp01((t - 0.33f) / 0.67f);
-            hover.Active = hover.Grow > 0;
-            hover.Local = new Vector3(local.x, sim.HeightAt(p) + above * 0.5f, local.z);
-            if (t < 1f) return;
-            FoodSource f = sim.AddFood(p, nextFoodType);
-            f.DropFrom = above * 0.5f;
-            nextFoodType = RandomFoodType();
-            hover.Armed = false;
-            hover.Grow = 0;
-            hover.Active = false;
-            Event("Food dropped: the ants will find it");
+            if (sim.Blocked(under)) Event("Food needs dry sand");
         }
 
         private static int RandomFoodType()

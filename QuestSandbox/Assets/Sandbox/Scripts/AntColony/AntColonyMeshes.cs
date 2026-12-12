@@ -365,48 +365,5 @@ namespace ARSandbox.AntColony
             }
             return b.ToMesh("Ant Colony Food " + type);
         }
-
-        // An ant hill: a low mound of grains, 1 across, with a dark entrance on top. `broken`: dug-up, slumped,
-        // the hole caved in. Tinted (sand colour), the hole fixed.
-        public static Mesh Nest(bool broken)
-        {
-            var b = new Builder();
-            var rng = new System.Random(broken ? 5 : 3);
-            float R() { return (float)rng.NextDouble(); }
-            Color hole = new Color(0.08f, 0.06f, 0.04f, 0);
-            const int segs = 14, rings = 4;
-            float height = broken ? 0.12f : 0.32f;
-            float holeR = broken ? 0.03f : 0.08f;
-            var pts = new Vector3[rings + 1, segs];
-            for (int r = 0; r <= rings; r++)
-            {
-                float t = (float)r / rings;                     // 0 at the rim of the hole, 1 at the foot
-                float radius = Mathf.Lerp(holeR, 0.5f, t);
-                float y = height * (1 - t * t) * (broken ? 0.8f + 0.4f * R() : 1f);
-                for (int s = 0; s < segs; s++)
-                {
-                    float a = s * 2 * Mathf.PI / segs;
-                    float wobble = r == 0 || r == rings ? 1f : 0.9f + 0.2f * R();
-                    pts[r, s] = new Vector3(Mathf.Cos(a) * radius * wobble, r == rings ? 0 : y, Mathf.Sin(a) * radius * wobble);
-                }
-            }
-            for (int r = 0; r < rings; r++)
-                for (int s = 0; s < segs; s++)
-                {
-                    int s1 = (s + 1) % segs;
-                    Color col = Color.Lerp(Tinted, new Color(0.85f, 0.85f, 0.85f, 1), R() * 0.6f);
-                    b.Quad(pts[r, s], pts[r, s1], pts[r + 1, s1], pts[r + 1, s], col);
-                }
-            Vector3 bottom = new Vector3(0, height * (broken ? 0.4f : 0.6f), 0);
-            for (int s = 0; s < segs; s++) b.Tri(bottom, pts[0, (s + 1) % segs], pts[0, s], hole);
-            // Grains scattered around the foot.
-            for (int i = 0; i < (broken ? 18 : 10); i++)
-            {
-                float a = R() * 360f, r = 0.45f + R() * (broken ? 0.3f : 0.12f);
-                Vector3 c = Quaternion.Euler(0, a, 0) * new Vector3(r, 0.015f, 0);
-                b.Box(c, Vector3.one * (0.04f + 0.04f * R()), Quaternion.Euler(R() * 90, R() * 90, 0), Color.Lerp(Tinted, new Color(0.8f, 0.8f, 0.8f, 1), R()));
-            }
-            return b.ToMesh(broken ? "Ant Colony Nest (broken)" : "Ant Colony Nest");
-        }
     }
 }

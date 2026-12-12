@@ -17,8 +17,11 @@ namespace ARSandbox.AntColony
     public class AntColonyRipples
     {
         public float CellMetres = 0.003f;
-        public float StepSeconds = 1f / 240f;   // about half a metre a second across 3 mm cells
-        public float Damping = 0.996f;
+        public float StepSeconds = 1f / 120f;
+        // How fast ripples spread. Slower than real ones (about 0.25 m/s at their slowest), so the pit's water looks
+        // like a lake seen from above, not a tray of it.
+        public float WaveMetresPerSecond = 0.12f;
+        public float FadeSeconds = 0.7f;        // ripples lose about two thirds of their movement in this time
         public float SleepSeconds = 5f;
         public const int MaxDrops = 16;
 
@@ -146,7 +149,10 @@ namespace ARSandbox.AntColony
             compute.SetTexture(kernel, "Wet", wetTex);
             compute.SetInt("Width", Width);
             compute.SetInt("Height", Height);
-            compute.SetFloat("Damping", Damping);
+            // Courant number squared (the scheme needs it under 0.5), and the movement kept each step.
+            float courant = WaveMetresPerSecond * StepSeconds / CellMetres;
+            compute.SetFloat("Stiffness", Mathf.Min(0.45f, courant * courant));
+            compute.SetFloat("Keep", Mathf.Exp(-StepSeconds / FadeSeconds));
             compute.SetVectorArray("Drops", drops);
             int gx = (Width + 7) / 8, gy = (Height + 7) / 8;
             while (accumulator >= StepSeconds && steps < 8)
