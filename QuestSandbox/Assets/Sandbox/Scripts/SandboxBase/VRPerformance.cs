@@ -247,6 +247,7 @@ namespace ARSandbox
         }
 
         private bool modeDrewGround;
+        private TopographyLabelManager labelManager;
 
         // Off-screen cameras render here, after the frame's sandbox update, at most once a frame.
         private void LateUpdate()
@@ -273,6 +274,7 @@ namespace ARSandbox
                               && now - lastOffscreenRender >= 1f / Mathf.Max(1f, SimulationRenderHz);
                 if (due || simDue)
                 {
+                    bool redrawnForSand = due && sandChanged;
                     if (due)
                     {
                         sandChanged = false;
@@ -285,6 +287,11 @@ namespace ARSandbox
                         if (!due && System.Array.IndexOf(SimulationCameraNames, c.name) < 0) continue;
                         c.Render();
                         offscreenRenders++;
+                    }
+                    if (redrawnForSand)
+                    {
+                        if (labelManager == null) labelManager = FindFirstObjectByType<TopographyLabelManager>(FindObjectsInactive.Include);
+                        if (labelManager != null) labelManager.ContoursRedrawn();
                     }
                 }
                 if (due)
