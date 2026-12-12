@@ -43,6 +43,20 @@ namespace ARSandbox
         private float unitHeight = -1;   // a line's height at scale 1
         private bool dirty = true;
 
+        // Set by a mode that draws dark ground (slime): the text turns white with a dark outline.
+        public static bool OnDarkGround;
+        private bool colouredForDark;
+        private int colouredCount;
+        private void ColourLabels()
+        {
+            if (colouredForDark == OnDarkGround && colouredCount == items.Count) return;
+            colouredForDark = OnDarkGround;
+            colouredCount = items.Count;
+            foreach (Item it in items)
+                foreach (TextMesh text in it.Root.GetComponentsInChildren<TextMesh>(true))
+                    text.color = (text == it.Front) != OnDarkGround ? TextColour : HaloColour;
+        }
+
         public static VRContourLabels Attach(SandboxVRCamera vr)
         {
             if (FindFirstObjectByType<VRContourLabels>() != null) return null;   // one set, whichever camera starts first
@@ -158,6 +172,7 @@ namespace ARSandbox
             if (!show)
             {
                 foreach (Item it in items) if (it.Root.activeSelf) it.Root.SetActive(false);
+                dirty = true;   // so they come back when the map does, not only when the sand next changes
                 return;
             }
             VRCamera.TryGetSandboxToWorld(out sandboxToWorld);
@@ -192,6 +207,7 @@ namespace ARSandbox
                 }
             }
 
+            ColourLabels();
             Camera cam = VRCamera.Camera;
             if (cam == null || unitHeight < 0) return;
             Vector3 eye = cam.transform.position;

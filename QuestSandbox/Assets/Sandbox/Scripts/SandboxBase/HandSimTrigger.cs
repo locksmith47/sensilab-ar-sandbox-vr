@@ -6,6 +6,7 @@
 //    Water: rain falls from the hand and adds water where it lands (either water simulation).
 //    Fire:  lightning strikes from the hand and starts fires where it hits.
 //    Wind:  orange dust streams down from the hand and is picked up by the wind.
+//    Slime: more of the species picked on the slime page falls from the hand, in its colour.
 //  The hand has to be open, palm down, at least StartHoverMetres above the sand and held still there for
 //  HoldSeconds, so reaching down to dig, scoop or carry sand doesn't set it off. While it is held, a cloud
 //  fades in under the hand, so you can see it coming (and move away if you didn't mean it). Once going, it
@@ -68,7 +69,7 @@ namespace ARSandbox
         public int TouchFrames { get; private set; }
         public int Strikes { get; private set; }
 
-        public enum Mode { None, Water, Fire, Wind, Garden, SphWater }
+        public enum Mode { None, Water, Fire, Wind, Garden, SphWater, Slime }
         public Mode ActiveMode { get; private set; }
 
         private const int LeftTouchID = 100001, RightTouchID = 100002;
@@ -158,6 +159,8 @@ namespace ARSandbox
             if (wind != null && wind.isActiveAndEnabled) return Mode.Wind;
             var garden = Gardening.GardeningMode.Instance;
             if (garden != null && garden.isActiveAndEnabled) return Mode.Garden;
+            var slime = Slime.SlimeMode.Instance;
+            if (slime != null && slime.isActiveAndEnabled) return Mode.Slime;
             return Mode.None;
         }
 
@@ -202,7 +205,12 @@ namespace ARSandbox
 
             Mode mode = ActiveMode;
             SetEmitting(h.Rain, mode == Mode.Water || mode == Mode.Garden || mode == Mode.SphWater);
-            SetEmitting(h.Dust, mode == Mode.Wind);
+            SetEmitting(h.Dust, mode == Mode.Wind || mode == Mode.Slime);
+            if (mode == Mode.Wind || mode == Mode.Slime)
+            {
+                var dust = h.Dust.main;
+                dust.startColor = mode == Mode.Slime ? Slime.SlimeMode.Instance.SelectedColour : DustColour;
+            }
             if (mode != Mode.Fire)
             {
                 h.Bolt.enabled = false;
@@ -230,6 +238,11 @@ namespace ARSandbox
                 case Mode.Wind:
                     Aim(h.Dust, h.Palm, down, height, DustSpeed);
                     Touch(h, Jitter(h.Surface, DustRadiusMetres));
+                    break;
+                case Mode.Slime:
+                    Aim(h.Dust, h.Palm + down * CloudBelowPalmMetres, down, height - CloudBelowPalmMetres, DustSpeed);
+                    Slime.SlimeMode.Instance.AddSlimeWorld(h.Surface, DustRadiusMetres, Time.deltaTime);
+                    TouchFrames++;
                     break;
                 case Mode.Fire:
                     Lightning(h);
@@ -329,6 +342,11 @@ namespace ARSandbox
             Quaternion frame = placement != null ? placement.rotation : Quaternion.identity;
             h.Cloud.SetPositionAndRotation(h.Palm - up * CloudBelowPalmMetres, frame);
             Color colour = ActiveMode == Mode.Fire ? StormCloudColour : ActiveMode == Mode.Wind ? DustCloudColour : RainCloudColour;
+            if (ActiveMode == Mode.Slime)
+            {
+                colour = Slime.SlimeMode.Instance.SelectedColour;
+                colour.a = DustCloudColour.a;
+            }
             float shown = h.CloudShown;
             float grow = Mathf.SmoothStep(0f, 1f, shown);
             colour.a *= Mathf.Lerp(0.6f, 1f, shown);
