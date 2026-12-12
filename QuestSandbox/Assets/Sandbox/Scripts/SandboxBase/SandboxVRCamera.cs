@@ -77,6 +77,14 @@ namespace ARSandbox
         // Set by a mode (gardening) that wants plain sand while it runs, without changing the saved choice. Static,
         // so every view of the sand (the headset's, a check's capture camera) follows it.
         public static bool ForceSandOnly;
+        // Set by a mode (slime) whose own terrain shader draws the whole surface, lit and opaque: only that is drawn,
+        // with no sand under or over it and no separate shading pass.
+        public static bool ModeDrawsGround;
+        // Whether the contour map is showing (the sand button is off and the map isn't faded right down).
+        public bool ContoursShowing
+        {
+            get { return !SandOnly && !HideMapForImagery && (!ShowSand || MapOverlayOpacity > 0.15f); }
+        }
         // When set (non-zero), the sand is lit from this direction (world, towards the light) instead of the
         // room's key light: the garden's sun.
         public static Vector3 LightDirectionOverride;
@@ -226,6 +234,7 @@ namespace ARSandbox
             float chosenOpacity = (SandOnly || ForceSandOnly || HideMapForImagery) && sand ? 0f : MapOverlayOpacity;
             float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(chosenOpacity, 0.5f) : chosenOpacity;
             bool drawMap = !sand || mapOpacity > 0f;
+            if (ModeDrawsGround && Sandbox.UsingCustomShader) sand = false;   // after drawMap: the mode's shader is the map
 
             if (drawMap)
             {
@@ -314,7 +323,7 @@ namespace ARSandbox
         }
 
         // Towards the room's key light (the one that lights the tray), so the sand matches the tray.
-        private Vector4 LightDirection()
+        public Vector4 LightDirection()
         {
             if (LightDirectionOverride.sqrMagnitude > 1e-6f) return LightDirectionOverride.normalized;
             if (keyLight == null)

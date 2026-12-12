@@ -9,14 +9,20 @@ using UnityEngine.UI;
 
 namespace ARSandbox.Slime
 {
-    // Slime mode's page on the panel, built at startup from a copy of the Wind Simulation page (its title and
-    // slider rows) plus copies of the Water page's button: Species (1 to 4), Sand (valleys to peaks), and
-    // New Species and Restart. Exit Simulation (the panel's own button) leaves the mode.
+    // Slime mode's page on the panel, built at startup from a copy of the Wind Simulation page: how many Species,
+    // which one is picked (a row of coloured buttons, from the page's hemisphere buttons: hands add that one, and
+    // the Glow switch under them is for it), Speed and Sand sliders, and New Species and Restart (copies of the
+    // Water page's button). Exit Simulation (the panel's own button) leaves the mode.
     public class UI_SlimeMenu : MonoBehaviour
     {
         private SlimeMode slime;
-        private Slider speciesSlider, sandSlider;
-        private UI_SliderText sandText;
+        private Slider speciesSlider, speedSlider, sandSlider;
+        private UI_SliderText speciesText, speedText, sandText;
+        private Toggle glowToggle;
+        private Text glowLabel;
+        private readonly GameObject[] picks = new GameObject[SlimeSim.MaxSpecies];
+        private readonly Image[] pickFrames = new Image[SlimeSim.MaxSpecies];
+        private static readonly Color Picked = new Color(0.12f, 0.12f, 0.14f, 1f), NotPicked = new Color(1f, 1f, 1f, 0.392f);
 
         private static readonly string[] SpeciesLabels = { "", "1", "2", "3", "4" };
 
@@ -55,14 +61,19 @@ namespace ARSandbox.Slime
             Transform title = panel.Find("WindSpeedTitle");
             Transform sliderRow = panel.Find("WindSpeedSlider");
             Transform fill = panel.Find("ExtraFill");
-            if (title == null || sliderRow == null) return false;
+            Transform glowRow = panel.Find("EnableWindToggle");
+            Transform pickRow = panel.Find("HemisphereRadioButtons");
+            if (title == null || sliderRow == null || glowRow == null || pickRow == null) return false;
             foreach (Transform child in panel)
-                if (child != title && child != sliderRow && child != fill)
+                if (child != title && child != sliderRow && child != fill && child != glowRow && child != pickRow)
                     Destroy(child.gameObject);
             int index = 0;
 
             Transform sandTitle = Instantiate(title.gameObject, panel, false).transform;
             Transform sandRow = Instantiate(sliderRow.gameObject, panel, false).transform;
+            Transform speedTitle = Instantiate(title.gameObject, panel, false).transform;
+            Transform speedRow = Instantiate(sliderRow.gameObject, panel, false).transform;
+            Transform pickTitle = Instantiate(title.gameObject, panel, false).transform;
 
             // Species.
             title.SetSiblingIndex(index++);
@@ -70,13 +81,41 @@ namespace ARSandbox.Slime
             foreach (Text t in title.GetComponentsInChildren<Text>(true)) t.text = "Species";
             sliderRow.SetSiblingIndex(index++);
             sliderRow.name = "SpeciesSlider";
-            UI_SliderText unused;
             speciesSlider = SetUpSlider(sliderRow, 1, SlimeSim.MaxSpecies, true, slime.SpeciesCount, "Species:", "",
-                                        SpeciesLabels, 0, out unused);
+                                        SpeciesLabels, 0, out speciesText);
             if (speciesSlider == null) return false;
-            speciesSlider.onValueChanged.AddListener(slime.SetSpeciesCount);
+            speciesSlider.onValueChanged.AddListener(v => { slime.SetSpeciesCount(v); Refresh(); });
             SetText(sliderRow, "SliderMinTitle", "One");
             SetText(sliderRow, "SliderMaxTitle", "Four");
+
+            // Which one hands add, and whether it glows.
+            pickTitle.SetSiblingIndex(index++);
+            pickTitle.name = "PickTitle";
+            foreach (Text t in pickTitle.GetComponentsInChildren<Text>(true)) t.text = "Your Hand Adds";
+            pickRow.SetSiblingIndex(index++);
+            pickRow.name = "PickSpecies";
+            if (!FillPicks(pickRow)) return false;
+            glowRow.SetSiblingIndex(index++);
+            glowRow.name = "GlowToggle";
+            glowToggle = glowRow.GetComponentInChildren<Toggle>(true);
+            Transform description = Volcano.VolcanoMode.FindDeep(glowRow, "Description");
+            glowLabel = description != null ? description.GetComponent<Text>() : null;
+            if (glowToggle == null) return false;
+            glowToggle.onValueChanged = new Toggle.ToggleEvent();
+            glowToggle.onValueChanged.AddListener(slime.SetSelectedGlow);
+
+            // Speed. The slider is a power scale, so the slow end has room.
+            speedTitle.SetSiblingIndex(index++);
+            speedTitle.name = "SpeedTitle";
+            foreach (Text t in speedTitle.GetComponentsInChildren<Text>(true)) t.text = "Speed";
+            speedRow.SetSiblingIndex(index++);
+            speedRow.name = "SpeedSlider";
+            speedSlider = SetUpSlider(speedRow, 0f, 1f, false, SpeedToSlider(slime.Speed), "Speed:", "x", null, 2, out speedText);
+            if (speedSlider == null) return false;
+            speedSlider.onValueChanged = new Slider.SliderEvent();
+            speedSlider.onValueChanged.AddListener(v => { slime.SetSpeed(SliderToSpeed(v)); ShowSpeed(); });
+            SetText(speedRow, "SliderMinTitle", "Slow");
+            SetText(speedRow, "SliderMaxTitle", "Fast");
 
             // Sand: which way the slime goes on slopes.
             sandTitle.SetSiblingIndex(index++);
@@ -101,7 +140,66 @@ namespace ARSandbox.Slime
                 AddButton(button, panel, index++, "RestartSlime", "Restart", slime.Restart);
             }
             if (fill != null) fill.SetAsLastSibling();
+            Refresh();
             return true;
+        }
+
+        // Four copies of one of the row's two buttons, in the species' colours.
+        private bool FillPicks(Transform row)
+        {
+            Transform group = row.childCount > 0 ? row.GetChild(0) : null;
+            if (group == null || group.childCount == 0) return false;
+            GameObject template = group.GetChild(0).gameObject;
+            for (int i = 1; i < group.childCount; i++) Destroy(group.GetChild(i).gameObject);
+            for (int i = 0; i < picks.Length; i++)
+            {
+                GameObject pick = i == 0 ? template : Instantiate(template, group, false);
+                pick.name = "Pick" + SlimeSim.Names[i];
+                Button button = pick.GetComponentInChildren<Button>(true);
+                if (button == null) return false;
+                int species = i;
+                button.onClick = new Button.ButtonClickedEvent();
+                button.onClick.AddListener(() => { slime.Select(species); Refresh(); });
+                var face = button.GetComponent<Image>();
+                if (face != null) face.color = Color.Lerp(SlimeSim.Colours[i], Color.white, 0.15f);
+                foreach (Text t in pick.GetComponentsInChildren<Text>(true)) t.text = SlimeSim.Names[i];
+                picks[i] = pick;
+                pickFrames[i] = pick.GetComponent<Image>();
+            }
+            return true;
+        }
+
+        private static float SpeedToSlider(float speed)
+        {
+            return Mathf.Log(speed / SlimeMode.MinSpeed) / Mathf.Log(SlimeMode.MaxSpeed / SlimeMode.MinSpeed);
+        }
+        private static float SliderToSpeed(float v)
+        {
+            return SlimeMode.MinSpeed * Mathf.Pow(SlimeMode.MaxSpeed / SlimeMode.MinSpeed, v);
+        }
+        private void ShowSpeed()
+        {
+            if (speedText != null && speedText.UI_Text != null) speedText.UI_Text.text = "Speed: " + slime.Speed.ToString("F2") + "x";
+        }
+
+        // Everything on the page from the mode's settings.
+        public void Refresh()
+        {
+            if (slime == null || speciesSlider == null || speedSlider == null || sandSlider == null) return;
+            speciesSlider.SetValueWithoutNotify(slime.SpeciesCount);
+            if (speciesText != null) speciesText.UpdateText(slime.SpeciesCount);
+            for (int i = 0; i < picks.Length; i++)
+            {
+                if (picks[i] == null) continue;
+                picks[i].SetActive(i < slime.SpeciesCount);
+                if (pickFrames[i] != null) pickFrames[i].color = i == slime.Selected ? Picked : NotPicked;
+            }
+            if (glowToggle != null) glowToggle.SetIsOnWithoutNotify(slime.SelectedGlows);
+            if (glowLabel != null) glowLabel.text = SlimeSim.Names[slime.Selected] + " Glows";
+            speedSlider.SetValueWithoutNotify(SpeedToSlider(slime.Speed));
+            ShowSpeed();
+            sandSlider.SetValueWithoutNotify(slime.SandPull);
+            ShowSand(slime.SandPull);
         }
 
         private void ShowSand(float v)
@@ -162,10 +260,7 @@ namespace ARSandbox.Slime
 
         private void OnEnable()
         {
-            if (slime == null) return;
-            if (speciesSlider != null) speciesSlider.SetValueWithoutNotify(slime.SpeciesCount);
-            if (sandSlider != null) sandSlider.SetValueWithoutNotify(slime.SandPull);
-            ShowSand(slime.SandPull);
+            Refresh();
         }
     }
 }

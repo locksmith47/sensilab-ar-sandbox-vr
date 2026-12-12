@@ -1,10 +1,11 @@
 // SlimeCheck.cs - a driver for AutoCheck runs of slime mode. NOT part of the project: copy it into the checked
 // copy's Assets (e.g. Assets/_SlimeCheck/SlimeCheck.cs) and set SANDBOX_SLIMECHECK=1, then run
-//   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 1600
-// It turns slime mode on, raises a mound at uv (0.3, 0.5) and digs a pit at (0.72, 0.5), lets the slime grow and
-// saves screenshots of the whole pit (above and at an angle) at several times, then switches to three species
-// with new behaviour, and shoots the panel's Slime page and the main menu. It also times the sim's GPU work on
-// this PC (a forced sync after each step, minus an empty sync) to SANDBOX_SLIMECHECK_OUT (default: current folder).
+//   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 6000 (the last shots wait a second of real time)
+// It turns slime mode on, raises a mound at uv (0.3, 0.5) and digs a pit at (0.72, 0.5), and saves screenshots to
+// SANDBOX_SLIMECHECK_OUT (default: current folder) of: one species at full speed, with contours and with the sand
+// button on; slow running (logging steps run); four species with the real hand trigger held over the sand adding
+// pink (logging agents before and after); glow off for half of them; the panel at each; the main menu; and the
+// sand after leaving the mode (it should be back to normal). It also times the sim's GPU work on this PC.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 using System.IO;
@@ -45,6 +46,8 @@ namespace ARSandbox.Slime
                 if (slime == null) { Debug.LogError("[SlimeCheck] no SlimeMode"); return; }
                 slime.SetSpeciesCount(1);
                 slime.SetSandPull(-0.5f);
+                slime.SetSpeed(1f);
+                slime.Select(0); slime.SetSelectedGlow(true);
                 slime.Open();
                 Debug.Log("[SlimeCheck] slime mode on: " + slime.isActiveAndEnabled + "; main-menu button "
                           + FindInactive("SlimeBtn") + "; page " + FindInactive("SlimeMenu"));
@@ -56,27 +59,87 @@ namespace ARSandbox.Slime
                 float units = 0.12f / Mathf.Max(1e-5f, slime.VRCamera.HeightToMetres(1f));
                 for (int k = 6; k > 0; k--) depth.ApplyBrush(new Vector2(0.3f, 0.5f), 0.14f * k / 6f, units / 6f);
                 for (int k = 6; k > 0; k--) depth.ApplyBrush(new Vector2(0.72f, 0.5f), 0.12f * k / 6f, -units / 8f);
-                Debug.Log("[SlimeCheck] raised a mound at (0.3, 0.5) and dug a pit at (0.72, 0.5)");
             }
             if (frame == 30 && slime.Sim != null) slime.Restart();
-            if (frame == 300 || frame == 700 || frame == 1050) Shots("s" + frame.ToString("0000"), false);
-            if (frame == 1060)
+            if (frame == 60 || frame == 300 || frame == 599 || frame == 1109) LogLabels();
+            if (frame == 600) Shots("a_one_species", true);
+            if (frame == 601) SetSandOnly(true);
+            if (frame == 605) Shots("b_sand_button_on", false);
+            if (frame == 606) SetSandOnly(false);
+            // Slow: 0.05x for 144 frames (2 s) should run about 7 steps.
+            if (frame == 610) { slime.SetSpeed(0.05f); steps = slime.Sim.StepsRun; }
+            if (frame == 754) Debug.Log("[SlimeCheck] 0.05x ran " + (slime.Sim.StepsRun - steps) + " steps in 144 frames (expect about 7)");
+            if (frame == 755) { slime.SetSpeed(0.5f); slime.SetSpeciesCount(4); slime.Restart(); for (int i = 0; i < 4; i++) { slime.Select(i); slime.SetSelectedGlow(true); } slime.Select(2); RefreshPage(); }
+            // The real hand trigger, with a pretend hand over the front left of the pit.
+            if (frame == 900)
             {
-                slime.SetSpeciesCount(3);
-                slime.NewSpecies();
-                slime.Restart();
-                Debug.Log("[SlimeCheck] three species, new behaviour, restarted");
+                hand = FindFirstObjectByType<HandSimTrigger>();
+                if (hand == null) Debug.LogError("[SlimeCheck] no HandSimTrigger");
+                else
+                {
+                    Vector2 size = slime.VRCamera.SandpitSizeMetres();
+                    hand.DebugPalmWorld = slime.VRCamera.Placement.TransformPoint(new Vector3(-0.22f * size.x, 0.36f, -0.3f * size.y));
+                    hand.DebugHover = true;
+                    agents = slime.Sim.AgentCount;
+                }
             }
-            if (frame == 1450) Shots("s" + frame.ToString("0000") + "_3species", true);
-            if (frame >= 1460 && frame < 1520) TimeGpu();
-            if (frame == 1520)
+            if (frame == 1100 && hand != null)
             {
+                Debug.Log(string.Format("[SlimeCheck] hand: mode {0}, ticks {1}, agents {2} -> {3}", hand.ActiveMode, hand.TouchFrames, agents, slime.Sim.AgentCount));
+                if (slime.Sim.AgentCount <= agents) Debug.LogError("[SlimeCheck] the hand added nothing");
+                Shots("c_hand_adds_pink", true);
+                hand.DebugHover = false;
+            }
+            if (frame == 1101)
+            {
+                slime.Select(0); slime.SetSelectedGlow(false);
+                slime.Select(2); slime.SetSelectedGlow(false);
+                RefreshPage();
+            }
+            if (frame == 1110) Shots("d_yellow_pink_no_glow", true);
+            if (frame >= 1120 && frame < 1180) TimeGpu();
+            if (frame == 1180)
+            {
+                exitTime = Time.unscaledTime;
                 Debug.Log(string.Format("[SlimeCheck] PC GPU: empty sync {0:F3} ms, step+sync {1:F3} ms -> sim about {2:F3} ms a step",
                                         emptyMs / timed, stepMs / timed, (stepMs - emptyMs) / timed));
+                FindFirstObjectByType<ModeSelector>(FindObjectsInactive.Include).DisableCurrentMode();
                 var menus = FindFirstObjectByType<UI_MenuManager>(FindObjectsInactive.Include);
                 if (menus != null) menus.OpenMainMenu();
             }
-            if (frame == 1530) PanelShot("main_menu");
+            if (exitTime > 0 && !exitShot && Time.unscaledTime - exitTime > 1f && frame > 1190)
+            {
+                exitShot = true;
+                LogLabels();
+ Shots("e_after_exit", false); PanelShot("e_main_menu");
+            }
+        }
+
+        static void LogLabels()
+        {
+            var m = FindFirstObjectByType<TopographyLabelManager>(FindObjectsInactive.Include);
+            var v = FindFirstObjectByType<VRContourLabels>(FindObjectsInactive.Include);
+            int showing = 0, all = 0;
+            if (v != null)
+                foreach (Transform t in v.transform) { all++; if (t.gameObject.activeInHierarchy) showing++; }
+            Debug.Log(string.Format("[SlimeCheck] contour labels: manager {0}, enabled {1}, labels {2}, readbacks {3}/{4}, places {5}; in the headset view {6} of {7}",
+                                    m != null && m.isActiveAndEnabled, m != null && m.ContourLabelsEnabled, m != null && m.Labels != null ? m.Labels.Count : -1,
+                                    TopographyLabelManager.DebugProcessed, TopographyLabelManager.DebugRequests, TopographyLabelManager.DebugPotential, showing, all));
+        }
+
+        float exitTime;
+        bool exitShot;
+        int steps, agents;
+        HandSimTrigger hand;
+
+        static void SetSandOnly(bool on)
+        {
+            foreach (var v in FindObjectsByType<SandboxVRCamera>(FindObjectsSortMode.None)) v.SandOnly = on;
+        }
+
+        static void RefreshPage()
+        {
+            foreach (var m in Resources.FindObjectsOfTypeAll<UI_SlimeMenu>()) if (m.gameObject.scene.IsValid()) m.Refresh();
         }
 
         // ------ GPU timing ------
@@ -95,7 +158,8 @@ namespace ARSandbox.Slime
             if (!slime.VRCamera.TryGetSandboxToWorld(out s2w)) return;
             Matrix4x4 s2l = slime.VRCamera.Placement.worldToLocalMatrix * s2w;
             sw.Restart();
-            sim.Step(slime.VRCamera.Sandbox, s2l, slime.VRCamera.SandpitSizeMetres(), 1f / 72f);
+            sim.Speed = 1f;
+            sim.Advance(slime.VRCamera.Sandbox, s2l, slime.VRCamera.SandpitSizeMetres(), 1f / 72f);
             Sync();
             float step = (float)sw.Elapsed.TotalMilliseconds;
             emptyMs += empty;

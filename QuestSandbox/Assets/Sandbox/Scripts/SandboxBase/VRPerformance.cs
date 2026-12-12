@@ -246,6 +246,8 @@ namespace ARSandbox
             gcAlloc.Dispose();
         }
 
+        private bool modeDrewGround;
+
         // Off-screen cameras render here, after the frame's sandbox update, at most once a frame.
         private void LateUpdate()
         {
@@ -259,6 +261,11 @@ namespace ARSandbox
             if (throttled.Count > 0)
             {
                 float now = Time.unscaledTime;
+                if (modeDrewGround != SandboxVRCamera.ModeDrawsGround)
+                {
+                    modeDrewGround = !modeDrewGround;
+                    sandChanged = true;   // the panel's view looks different now
+                }
                 bool simRunning = AnySimulationRunning();
                 bool due = now - lastOffscreenRender >= 1f / Mathf.Max(0.1f, IdleRenderHz);
                 if (sandChanged && now - lastOffscreenRender >= 1f / Mathf.Max(1f, ChangingRenderHz)) due = true;
@@ -329,7 +336,8 @@ namespace ARSandbox
 
         private bool AnySimulationRunning()
         {
-            return AnyRunning(simulations);
+            // A mode that draws its own ground (slime) moves all the time too, so the panel's view keeps up with it.
+            return SandboxVRCamera.ModeDrawsGround || AnyRunning(simulations);
         }
 
         private static bool AnyRunning(MonoBehaviour[] sims)

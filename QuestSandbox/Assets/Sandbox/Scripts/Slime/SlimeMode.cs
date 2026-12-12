@@ -5,7 +5,6 @@
 //
 
 using UnityEngine;
-using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace ARSandbox.Slime
@@ -15,6 +14,9 @@ namespace ARSandbox.Slime
     // each its own colour, that like their own trail and avoid (or chase) the others'. They feel the sand: by
     // default they run down into the valleys and pits and slow climbing a slope, so digging a channel or a hole
     // draws the slime in and a mound parts it; the page's Sand slider turns that round so they climb the peaks.
+    // The sand goes dark while it runs, with white contour lines if contours are showing (SlimeGround.shader), and
+    // species can glow. Holding an open hand, palm down, over the sand adds more of the species picked on the page
+    // (HandSimTrigger).
     //
     // Built at startup like volcano mode (a main-menu button and page copied from the wind simulation's), so the
     // scene doesn't change. Exit Simulation turns it off; the slime is kept until Restart.
@@ -28,6 +30,13 @@ namespace ARSandbox.Slime
         // Trail cells across the pit (the depth follows the pit's shape).
         public int Resolution = 384;
         public int Agents = 150000;
+        // Room for the ones added by hand; past this they replace the ones that have been around longest.
+        public int MaxAgents = 220000;
+        // How fast it runs: 1 = 72 steps a second, as first built.
+        public const float MinSpeed = 0.05f, MaxSpeed = 2f;
+        public float Speed = 0.5f;
+        public float AddedPerSecond = 9000f;
+        public Color GroundColour = new Color(0.17f, 0.18f, 0.22f);
         [Range(1, 4)] public int SpeciesCount = 1;
         // + climb to the peaks, - run down into the valleys.
         [Range(-1, 1)] public float SandPull = -0.5f;
@@ -36,13 +45,25 @@ namespace ARSandbox.Slime
 
         private SlimeSim sim;
         private bool simFailed;
-        private Light keyLight;
+        private Shader groundShader;
+        private bool groundApplied;
+        private float toAdd;
+        private bool[] glow = { true, true, true, true };
+        private int selected;
         private UI_MenuManager menuManager;
         private ModeSelector modeSelector;
         private GameObject optionsMenu;
 
         private const string SpeciesKey = "Slime.Species";
         private const string PullKey = "Slime.SandPull";
+        private const string SpeedKey = "Slime.Speed";
+        private const string SelectedKey = "Slime.Selected";
+        private const string GlowKey = "Slime.Glow";
+
+        // The species hands add and the page's glow switch is for.
+        public int Selected { get { return Mathf.Clamp(selected, 0, SpeciesCount - 1); } }
+        public Color SelectedColour { get { return SlimeSim.Colours[Selected]; } }
+        public bool SelectedGlows { get { return glow[Selected]; } }
 
         // ------ Building it ------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -74,6 +95,10 @@ namespace ARSandbox.Slime
             Instance = this;
             SpeciesCount = Mathf.Clamp(PlayerPrefs.GetInt(SpeciesKey, SpeciesCount), 1, SlimeSim.MaxSpecies);
             SandPull = Mathf.Clamp(PlayerPrefs.GetFloat(PullKey, SandPull), -1f, 1f);
+            Speed = Mathf.Clamp(PlayerPrefs.GetFloat(SpeedKey, Speed), MinSpeed, MaxSpeed);
+            selected = PlayerPrefs.GetInt(SelectedKey, 0);
+            int glowing = PlayerPrefs.GetInt(GlowKey, ~0);
+            for (int i = 0; i < glow.Length; i++) glow[i] = (glowing & (1 << i)) != 0;
             if (!BuildMainMenuButton()) Debug.LogWarning("[SlimeMode] Couldn't add the Slime button to the main menu");
             optionsMenu = UI_SlimeMenu.Build(this, menus);
         }
@@ -106,20 +131,44 @@ namespace ARSandbox.Slime
         private void OnEnable()
         {
             Instance = this;
-            SandboxVRCamera.DrawOnTray += DrawSlime;
         }
 
         private void OnDisable()
         {
-            SandboxVRCamera.DrawOnTray -= DrawSlime;
+            RemoveGround();
+            toAdd = 0;
         }
 
         private void OnDestroy()
         {
-            SandboxVRCamera.DrawOnTray -= DrawSlime;
+            RemoveGround();
             if (sim != null) sim.Release();
             sim = null;
             if (Instance == this) Instance = null;
+        }
+
+        // Dark ground in place of the map, on the headset's view and the panel's.
+        private void ApplyGround(Matrix4x4 sandboxToLocal)
+        {
+            Sandbox sandbox = VRCamera.Sandbox;
+            if (!groundApplied || !sandbox.UsingCustomShader) sandbox.SetSandboxShader(groundShader);
+            groundApplied = true;
+            SandboxVRCamera.ModeDrawsGround = true;
+            VRContourLabels.OnDarkGround = true;
+            float lines = !VRCamera.ContoursShowing ? 0f : VRCamera.ShowSand ? VRCamera.MapOverlayOpacity : 1f;
+            Shader.SetGlobalFloat("_SlimeContours", lines);
+            Shader.SetGlobalVector("_SlimeGround", GroundColour.linear);
+            Shader.SetGlobalMatrix("_SlimeToTray", sandboxToLocal);
+            Shader.SetGlobalVector("_SlimeLight", VRCamera.Placement.InverseTransformDirection(VRCamera.LightDirection()));
+        }
+
+        private void RemoveGround()
+        {
+            if (!groundApplied) return;
+            groundApplied = false;
+            SandboxVRCamera.ModeDrawsGround = false;
+            VRContourLabels.OnDarkGround = false;
+            if (VRCamera != null && VRCamera.Sandbox != null) VRCamera.Sandbox.SetDefaultShader();
         }
 
         private bool EnsureSim()
@@ -127,8 +176,8 @@ namespace ARSandbox.Slime
             if (sim != null) return true;
             if (simFailed) return false;
             var cs = Resources.Load<ComputeShader>("Slime/SlimeSim");
-            var draw = Resources.Load<Shader>("Slime/Slime");
-            if (!SlimeSim.Supported || cs == null || draw == null || !draw.isSupported)
+            groundShader = Resources.Load<Shader>("Slime/SlimeGround");
+            if (!SlimeSim.Supported || cs == null || groundShader == null || !groundShader.isSupported)
             {
                 Debug.LogWarning("[SlimeMode] Slime shaders missing or compute unsupported; no slime");
                 simFailed = true;
@@ -137,7 +186,8 @@ namespace ARSandbox.Slime
             Vector2 size = VRCamera.SandpitSizeMetres();
             int w = Mathf.Max(32, Resolution);
             int h = Mathf.Max(32, Mathf.RoundToInt(w * size.y / size.x));
-            sim = new SlimeSim(cs, draw, w, h, Agents) { SpeciesCount = SpeciesCount, TerrainPull = SandPull };
+            sim = new SlimeSim(cs, w, h, Agents, MaxAgents) { SpeciesCount = SpeciesCount, TerrainPull = SandPull };
+            sim.Restart();   // with the species it's just been given
             Debug.Log(string.Format("[SlimeMode] {0} agents on a {1} x {2} grid ({3:F1} mm cells)", sim.AgentCount, w, h,
                                     size.x / w * 1000));
             return true;
@@ -160,25 +210,23 @@ namespace ARSandbox.Slime
             Matrix4x4 sandboxToLocal = VRCamera.Placement.worldToLocalMatrix * sandboxToWorld;
             sim.SpeciesCount = SpeciesCount;
             sim.TerrainPull = SandPull;
-            sim.Step(VRCamera.Sandbox, sandboxToLocal, VRCamera.SandpitSizeMetres(), Time.deltaTime);
+            sim.Speed = Speed;
+            glow.CopyTo(sim.Glow, 0);
+            sim.Advance(VRCamera.Sandbox, sandboxToLocal, VRCamera.SandpitSizeMetres(), Time.deltaTime);
+            sim.Publish();
+            ApplyGround(sandboxToLocal);
         }
 
-        private void DrawSlime(SandboxVRCamera camera, CommandBuffer buffer)
+        // More of the picked species, falling on the sand at a world point for this long (a hand held over it).
+        public void AddSlimeWorld(Vector3 onSand, float radiusMetres, float seconds)
         {
-            if (sim == null || camera == null || camera.Placement == null) return;
-            sim.Draw(buffer, camera.Placement.localToWorldMatrix, LightDirection());
-        }
-
-        private Vector3 LightDirection()
-        {
-            if (keyLight == null)
-            {
-                var go = GameObject.Find(VRRoomLayout.KeyLightName);
-                keyLight = go != null ? go.GetComponent<Light>() : RenderSettings.sun;
-            }
-            Vector3 toLight = keyLight != null ? -keyLight.transform.forward
-                                               : (Quaternion.Euler(VRRoomLayout.DefaultKeyLightEuler) * Vector3.back);
-            return toLight.normalized;
+            if (sim == null || !Ready) return;
+            toAdd += AddedPerSecond * seconds;
+            int count = Mathf.FloorToInt(toAdd);
+            toAdd -= count;
+            float above;
+            Vector2 uv = VRCamera.WorldToSandpit(onSand, out above);
+            sim.Add(uv, radiusMetres / VRCamera.SandpitSizeMetres().x, count, Selected);
         }
 
         // ------ The page's controls ------
@@ -207,6 +255,29 @@ namespace ARSandbox.Slime
                 sim.SpeciesCount = n;
                 sim.ReassignSpecies();
             }
+        }
+
+        public void Select(int species)
+        {
+            selected = Mathf.Clamp(species, 0, SlimeSim.MaxSpecies - 1);
+            PlayerPrefs.SetInt(SelectedKey, selected);
+            PlayerPrefs.Save();
+        }
+
+        public void SetSelectedGlow(bool on)
+        {
+            glow[Selected] = on;
+            int mask = 0;
+            for (int i = 0; i < glow.Length; i++) if (glow[i]) mask |= 1 << i;
+            PlayerPrefs.SetInt(GlowKey, mask);
+            PlayerPrefs.Save();
+        }
+
+        public void SetSpeed(float speed)
+        {
+            Speed = Mathf.Clamp(speed, MinSpeed, MaxSpeed);
+            PlayerPrefs.SetFloat(SpeedKey, Speed);
+            PlayerPrefs.Save();
         }
 
         public void SetSandPull(float pull)
