@@ -1,0 +1,295 @@
+// SlimeSim.compute
+// Slime mode's agents and trails (Scripts/Slime/SlimeSim.cs), ported from Lachlan's slime-simulation project:
+// a Physarum-style sim where each agent walks forward, senses the trail ahead, ahead-left and ahead-right, turns
+// towards what its species likes and lays its own species' trail. Up to 4 species, each with its own speed,
+// sensor distance and angles, and how much it likes (or avoids) each species' trail.
+//
+// On the sandbox, the grid covers the sandpit and the agents also feel the sand: TerrainPull adds the slope
+// towards each sensor (positive: they climb to the peaks, negative: they run down into the valleys), and they
+// slow down going uphill. The pit's walls are walls.
+//
+// Trails are laid with atomic counts (Deposits), then Diffuse blurs, decays and adds them into the other trail
+// texture, so no two agents race on a texel and nothing reads and writes the same texture.
+//
+// Every step is the same size. SlimeSim runs more or fewer of them a second for the speed, and the drawing blends
+// between the last two, so slow speeds are still smooth. Hands add agents (AddAgents), and GlowDown and GlowBlur
+// make a small blurred copy of the trails for the light they throw on the sand.
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+
+#pragma kernel Terrain
+#pragma kernel InitAgents
+#pragma kernel SetSpecies
+#pragma kernel UpdateAgents
+#pragma kernel Diffuse
+#pragma kernel ClearTrail
+#pragma kernel AddAgents
+#pragma kernel GlowDown
+#pragma kernel GlowBlur
+#pragma kernel ClearGlow
+
+struct Agent
+{
+	float2 Position;   // grid cells
+	float Angle;       // radians
+	uint Species;
+};
+
+RWStructuredBuffer<Agent> Agents;
+RWStructuredBuffer<uint> Deposits;       // 4 counts (one per species) per cell
+uint AgentCount;
+uint Seed;
+int2 Size;                                // trail grid, cells
+
+// Terrain from the sandbox's procedural mesh (as in LavaFlow.compute), tray-local metres.
+StructuredBuffer<float3> VertexBuffer;
+uint MeshWidth;
+uint MeshHeight;
+float4 HeightRow;
+RWTexture2D<float> TerrainOut;
+Texture2D<float> TerrainIn;
+
+Texture2D<float4> TrailIn;
+RWTexture2D<float4> TrailOut;
+
+// Per species: speed (cells a step), sensor distance (cells), sensor angle (radians), turn (radians).
+float4 Behaviour[4];
+// Per species: how much it likes the trail of species 0..3.
+float4 Attraction[4];
+float4 SpeciesSplit;      // cumulative shares of species 0..3
+float CellMetres;
+float TerrainPull;        // + peaks, - valleys
+float TerrainWeight;      // trail units per unit of slope at full pull
+float ClimbDrag;          // speed / (1 + ClimbDrag x uphill slope)
+float SpawnRadius;        // share of the smaller side
+float Deposit;            // trail per agent per step
+float DiffuseRate;        // share of the 3 x 3 mean mixed in each step
+float Decay;              // share lost each step
+float MaxTrail;
+
+static const float TwoPi = 6.28318530718;
+
+uint Hash(uint s)
+{
+	s = s * 747796405u + 2891336453u;
+	uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+	return (w >> 22u) ^ w;
+}
+
+float Rand(inout uint s)
+{
+	s = Hash(s);
+	return s / 4294967295.0;
+}
+
+uint PickSpecies(float r)
+{
+	if (r < SpeciesSplit.x) return 0;
+	if (r < SpeciesSplit.y) return 1;
+	if (r < SpeciesSplit.z) return 2;
+	return 3;
+}
+
+bool Inside(float2 p) { return p.x >= 0 && p.y >= 0 && p.x < Size.x && p.y < Size.y; }
+
+[numthreads(8, 8, 1)]
+void Terrain(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x >= Size.x || (int)id.y >= Size.y) return;
+	float2 g = (float2(id.xy) + 0.5) / float2(Size);
+	float fx = g.x * (MeshWidth - 1);
+	float fy = g.y * (MeshHeight - 1);
+	uint x0 = min((uint)fx, MeshWidth - 2);
+	uint y0 = min((uint)fy, MeshHeight - 2);
+	float tx = fx - x0, ty = fy - y0;
+	uint i00 = x0 + y0 * MeshWidth;
+	float3 p = lerp(lerp(VertexBuffer[i00], VertexBuffer[i00 + 1], tx),
+	                lerp(VertexBuffer[i00 + MeshWidth], VertexBuffer[i00 + MeshWidth + 1], tx), ty);
+	TerrainOut[id.xy] = dot(HeightRow, float4(p, 1));
+}
+
+// A disc in the middle of the pit, every agent facing outwards (the classic burst).
+[numthreads(64, 1, 1)]
+void InitAgents(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= AgentCount) return;
+	uint s = Hash(id.x * 9781u + Seed);
+	float a = Rand(s) * TwoPi;
+	float r = sqrt(Rand(s)) * SpawnRadius * min(Size.x, Size.y);
+	Agent agent;
+	agent.Position = float2(Size) * 0.5 + r * float2(cos(a), sin(a));
+	agent.Angle = a + (Rand(s) - 0.5) * 0.6;
+	agent.Species = PickSpecies(Rand(s));
+	Agents[id.x] = agent;
+}
+
+[numthreads(64, 1, 1)]
+void SetSpecies(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= AgentCount) return;
+	uint s = Hash(id.x * 7919u + Seed);
+	Agent agent = Agents[id.x];
+	agent.Species = PickSpecies(Rand(s));
+	Agents[id.x] = agent;
+}
+
+float HeightAt(float2 p)
+{
+	int2 c = clamp(int2(p), int2(0, 0), Size - 1);
+	return TerrainIn.Load(int3(c, 0));
+}
+
+float Sense(float2 pos, float angle, float distance, float4 likes, float hereHeight)
+{
+	float2 p = pos + distance * float2(cos(angle), sin(angle));
+	if (!Inside(p)) return -1e4;
+	float4 trail = TrailIn.Load(int3(int2(p), 0));
+	float slope = (HeightAt(p) - hereHeight) / max(distance * CellMetres, 1e-5);
+	return dot(trail, likes) + TerrainPull * TerrainWeight * slope;
+}
+
+[numthreads(64, 1, 1)]
+void UpdateAgents(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= AgentCount) return;
+	Agent agent = Agents[id.x];
+	uint s = Hash(id.x * 2654435761u ^ Seed);
+	uint sp = min(agent.Species, 3u);
+	float4 b = Behaviour[sp];
+	float4 likes = Attraction[sp];
+	float speed = b.x, dist = b.y, sensorAngle = b.z, turn = b.w;
+
+	float here = HeightAt(agent.Position);
+	float f = Sense(agent.Position, agent.Angle, dist, likes, here);
+	float fl = Sense(agent.Position, agent.Angle + sensorAngle, dist, likes, here);
+	float fr = Sense(agent.Position, agent.Angle - sensorAngle, dist, likes, here);
+
+	float r = Rand(s);
+	if (f >= fl && f >= fr) { }
+	else if (f < fl && f < fr) agent.Angle += (r < 0.5 ? -1 : 1) * turn;
+	else if (fl > fr) agent.Angle += turn * r;
+	else agent.Angle -= turn * r;
+	agent.Angle += (Rand(s) - 0.5) * 0.15;   // a little wander
+
+	float2 dir = float2(cos(agent.Angle), sin(agent.Angle));
+	float step = speed;
+	// Slower uphill.
+	float ahead = HeightAt(agent.Position + dir * max(step, 1));
+	float uphill = max(0, (ahead - here) / (max(step, 1) * CellMetres));
+	step /= 1 + ClimbDrag * uphill;
+
+	float2 next = agent.Position + dir * step;
+	if (!Inside(next))
+	{
+		// Off the edge: stay, and head somewhere new.
+		next = clamp(agent.Position, float2(0.01, 0.01), float2(Size) - 0.01);
+		agent.Angle = Rand(s) * TwoPi;
+	}
+	agent.Position = next;
+	agent.Angle = fmod(agent.Angle + TwoPi * 8, TwoPi);
+	Agents[id.x] = agent;
+
+	int2 c = clamp(int2(next), int2(0, 0), Size - 1);
+	uint unused;
+	InterlockedAdd(Deposits[(c.y * Size.x + c.x) * 4 + sp], 1u, unused);
+}
+
+[numthreads(8, 8, 1)]
+void Diffuse(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= Size.x || p.y >= Size.y) return;
+	float4 sum = 0;
+	[unroll] for (int y = -1; y <= 1; y++)
+	[unroll] for (int x = -1; x <= 1; x++)
+	{
+		int2 q = clamp(p + int2(x, y), int2(0, 0), Size - 1);
+		sum += TrailIn.Load(int3(q, 0));
+	}
+	float4 here = TrailIn.Load(int3(p, 0));
+	float4 v = lerp(here, sum / 9, DiffuseRate);
+	v *= 1 - Decay;
+	uint i = (p.y * Size.x + p.x) * 4;
+	v += Deposit * float4(Deposits[i], Deposits[i + 1], Deposits[i + 2], Deposits[i + 3]);
+	Deposits[i] = 0;
+	Deposits[i + 1] = 0;
+	Deposits[i + 2] = 0;
+	Deposits[i + 3] = 0;
+	TrailOut[p] = min(v, MaxTrail);
+}
+
+[numthreads(8, 8, 1)]
+void ClearTrail(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= Size.x || p.y >= Size.y) return;
+	TrailOut[p] = 0;
+	uint i = (p.y * Size.x + p.x) * 4;
+	Deposits[i] = 0;
+	Deposits[i + 1] = 0;
+	Deposits[i + 2] = 0;
+	Deposits[i + 3] = 0;
+}
+
+// More agents of one species, in a disc on the sand, facing every way. They take the slots from AddStart on,
+// wrapping round at Capacity, so once it's full they replace others.
+uint Capacity;
+uint AddStart;
+uint AddCount;
+uint AddSpecies;
+float3 AddDisc;            // centre and radius, cells
+
+[numthreads(64, 1, 1)]
+void AddAgents(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= AddCount) return;
+	uint s = Hash(id.x * 6007u + Seed);
+	float a = Rand(s) * TwoPi;
+	float r = sqrt(Rand(s)) * AddDisc.z;
+	Agent agent;
+	agent.Position = clamp(AddDisc.xy + r * float2(cos(a), sin(a)), float2(0.01, 0.01), float2(Size) - 0.01);
+	agent.Angle = Rand(s) * TwoPi;
+	agent.Species = AddSpecies;
+	Agents[(AddStart + id.x) % Capacity] = agent;
+}
+
+// ------ Glow ------
+int2 GlowSize;
+int2 GlowDirection;
+float GlowGain;
+Texture2D<float4> GlowIn;
+RWTexture2D<float4> GlowOut;
+
+// How solid the trails are under each glow cell (each species 0..1), from 4 x 4 trail cells.
+[numthreads(8, 8, 1)]
+void GlowDown(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= GlowSize.x || p.y >= GlowSize.y) return;
+	float4 sum = 0;
+	[unroll] for (int y = 0; y < 4; y++)
+	[unroll] for (int x = 0; x < 4; x++)
+		sum += 1 - exp(-TrailIn.Load(int3(min(p * 4 + int2(x, y), Size - 1), 0)) * GlowGain);
+	GlowOut[p] = sum / 16;
+}
+
+[numthreads(8, 8, 1)]
+void GlowBlur(uint3 id : SV_DispatchThreadID)
+{
+	int2 p = int2(id.xy);
+	if (p.x >= GlowSize.x || p.y >= GlowSize.y) return;
+	static const float w[5] = { 0.2042, 0.1802, 0.1238, 0.0663, 0.0276 };
+	float4 sum = GlowIn.Load(int3(p, 0)) * w[0];
+	[unroll] for (int k = 1; k < 5; k++)
+	{
+		sum += GlowIn.Load(int3(clamp(p + GlowDirection * k, int2(0, 0), GlowSize - 1), 0)) * w[k];
+		sum += GlowIn.Load(int3(clamp(p - GlowDirection * k, int2(0, 0), GlowSize - 1), 0)) * w[k];
+	}
+	GlowOut[p] = sum;
+}
+
+[numthreads(8, 8, 1)]
+void ClearGlow(uint3 id : SV_DispatchThreadID)
+{
+	GlowOut[id.xy] = 0;
+}
