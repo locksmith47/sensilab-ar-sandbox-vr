@@ -2,9 +2,9 @@
 //  UI_AntColonyMenu.cs
 //
 //  Ant Colony mode's page on the panel, built at startup from a copy of the Wind Simulation page (its title, a
-//  slider row and a toggle row) plus copies of the Water page's button, like the volcano page: a status line
-//  (the colony's numbers and what just happened), Water Level, "Dirt and grass ground", "Show scent trails", and Drop Food, Add Spider,
-//  Add Grasshopper and New Colony. Exit Simulation (the panel's own button) leaves the mode.
+//  slider row and a toggle row) plus copies of the Water page's button, like the volcano page: a status line (what
+//  just happened), a graph of the ants out and in the nest, the food to drop and Drop Food, Water Level, "Dirt and
+//  grass ground", "Show scent trails", Spider and Grasshopper, and New Colony. Exit Simulation (the panel's own button) leaves the mode.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 //
@@ -22,6 +22,15 @@ namespace ARSandbox.AntColony
         private Toggle scentToggle, groundToggle;
         private Text statusText;
         private float nextStatus;
+        private AntColonyGraph graph;
+        private Text newColonyText;
+        private readonly Image[] foodFrames = new Image[FoodSource.Types];
+        private static readonly Color Picked = new Color(0.12f, 0.12f, 0.14f, 1f), NotPicked = new Color(1f, 1f, 1f, 0.392f);
+        // As on the page, three to a row.
+        private static readonly int[] FoodOrder =
+        {
+            FoodSource.Blueberries, FoodSource.Strawberry, FoodSource.Raspberry, FoodSource.Seeds, FoodSource.Sugar, FoodSource.Crumbs,
+        };
 
         public static GameObject Build(AntColonyMode mode, UI_MenuManager menus)
         {
@@ -59,9 +68,10 @@ namespace ARSandbox.AntColony
             Transform sliderRow = panel.Find("WindSpeedSlider");
             Transform toggleRow = panel.Find("EnableWindToggle");
             Transform fill = panel.Find("ExtraFill");
-            if (title == null || sliderRow == null || toggleRow == null) return false;
+            Transform pairRow = panel.Find("HemisphereRadioButtons");
+            if (title == null || sliderRow == null || toggleRow == null || pairRow == null) return false;
             foreach (Transform child in panel)
-                if (child != title && child != sliderRow && child != toggleRow && child != fill)
+                if (child != title && child != sliderRow && child != toggleRow && child != fill && child != pairRow)
                     Destroy(child.gameObject);
             int index = 0;
 
@@ -88,6 +98,28 @@ namespace ARSandbox.AntColony
                 statusText.resizeTextMinSize = Mathf.Max(10, Mathf.RoundToInt(statusText.fontSize * 0.55f));
                 statusText.text = "";
             }
+
+            // The colony over time.
+            graph = AntColonyGraph.Add(panel, toggleRow, statusText, mode);
+            graph.transform.parent.SetSiblingIndex(index++);
+
+            // What food to drop.
+            Transform foodTitle = Instantiate(title.gameObject, panel, false).transform;
+            foodTitle.name = "FoodTitle";
+            foodTitle.SetSiblingIndex(index++);
+            foreach (Text t in foodTitle.GetComponentsInChildren<Text>(true)) t.text = "Food";
+            for (int r = 0; r < 2; r++)
+            {
+                Transform row = Instantiate(pairRow.gameObject, panel, false).transform;
+                row.name = "FoodRow" + r;
+                row.SetSiblingIndex(index++);
+                int first = r * 3;
+                if (!FillRow(row, 3, i => FoodSource.Names[FoodOrder[first + i]], i => { mode.SetFoodType(FoodOrder[first + i]); ShowFood(); },
+                             (i, frame) => foodFrames[FoodOrder[first + i]] = frame)) return false;
+            }
+            Transform button = menus.UI_WaterSimulation != null
+                ? AntColonyMode.FindDeep(menus.UI_WaterSimulation.transform, "ResetLandscapeBG") : null;
+            if (button != null) AddButton(button, panel, index++, "DropFood", "Drop Food", mode.DropFood);
 
             // Water level.
             title.SetSiblingIndex(index++);
@@ -144,21 +176,53 @@ namespace ARSandbox.AntColony
             }
             SetText(toggleRow, "Description", "Show scent trails");
 
-            // Buttons: copies of the Water page's Reset Landscape button.
-            Transform button = menus.UI_WaterSimulation != null
-                ? AntColonyMode.FindDeep(menus.UI_WaterSimulation.transform, "ResetLandscapeBG") : null;
-            if (button != null)
-            {
-                AddButton(button, panel, index++, "DropFood", "Drop Food", mode.DropFood);
-                AddButton(button, panel, index++, "AddSpider", "Add Spider", mode.AddSpider);
-                AddButton(button, panel, index++, "AddGrasshopper", "Add Grasshopper", mode.AddGrasshopper);
-                AddButton(button, panel, index++, "NewColony", "New Colony", mode.NewColony);
-            }
+            pairRow.name = "Visitors";
+            pairRow.SetSiblingIndex(index++);
+            if (!FillRow(pairRow, 2, i => i == 0 ? "Add Spider" : "Add Grasshopper", i => { if (i == 0) mode.AddSpider(); else mode.AddGrasshopper(); }, null)) return false;
+            if (button != null) newColonyText = AddButton(button, panel, index++, "NewColony", "New Colony", mode.NewColonyButton);
+            ShowFood();
             if (fill != null) fill.SetAsLastSibling();
             return true;
         }
 
-        private static void AddButton(Transform template, Transform panel, int index, string name, string label,
+        // A copy of the wind page's pair of buttons, filled with `count` of them.
+        private static bool FillRow(Transform row, int count, System.Func<int, string> label, System.Action<int> action, System.Action<int, Image> frame)
+        {
+            Transform group = row.childCount > 0 ? row.GetChild(0) : null;
+            if (group == null || group.childCount == 0) return false;
+            GameObject template = group.GetChild(0).gameObject;
+            for (int i = group.childCount - 1; i >= 1; i--) DestroyImmediate(group.GetChild(i).gameObject);
+            for (int i = 0; i < count; i++)
+            {
+                GameObject item = i == 0 ? template : Instantiate(template, group, false);
+                int which = i;
+                item.name = label(i).Replace(" ", "");
+                Button button = item.GetComponentInChildren<Button>(true);
+                if (button == null) return false;
+                button.onClick = new Button.ButtonClickedEvent();
+                button.onClick.AddListener(() => action(which));
+                foreach (Text t in item.GetComponentsInChildren<Text>(true))
+                {
+                    t.text = label(i);
+                    t.resizeTextForBestFit = true;
+                    t.resizeTextMaxSize = t.fontSize;
+                    t.resizeTextMinSize = 10;
+                    t.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    t.verticalOverflow = VerticalWrapMode.Truncate;
+                }
+                var image = item.GetComponent<Image>();
+                if (image != null) image.color = NotPicked;
+                if (frame != null) frame(i, image);
+            }
+            return true;
+        }
+
+        private void ShowFood()
+        {
+            for (int i = 0; i < foodFrames.Length; i++) if (foodFrames[i] != null) foodFrames[i].color = i == mode.FoodType ? Picked : NotPicked;
+        }
+
+        private static Text AddButton(Transform template, Transform panel, int index, string name, string label,
                                       UnityEngine.Events.UnityAction action)
         {
             GameObject copy = Instantiate(template.gameObject, panel, false);
@@ -167,9 +231,10 @@ namespace ARSandbox.AntColony
             copy.transform.SetSiblingIndex(index);
             foreach (Text t in copy.GetComponentsInChildren<Text>(true)) t.text = label;
             Button b = copy.GetComponentInChildren<Button>(true);
-            if (b == null) return;
+            if (b == null) return null;
             b.onClick = new Button.ButtonClickedEvent();
             b.onClick.AddListener(action);
+            return copy.GetComponentInChildren<Text>(true);
         }
 
         private static void SetText(Transform row, string child, string text)
@@ -187,6 +252,7 @@ namespace ARSandbox.AntColony
             if (waterText != null) waterText.UpdateText(mode.WaterLevel);
             if (scentToggle != null) scentToggle.SetIsOnWithoutNotify(mode.ShowScent);
             if (groundToggle != null) groundToggle.SetIsOnWithoutNotify(mode.NaturalGround);
+            ShowFood();
         }
 
         private void Update()
@@ -195,6 +261,8 @@ namespace ARSandbox.AntColony
             nextStatus = Time.time + 0.25f;
             string s = mode.isActiveAndEnabled ? mode.Status : "";
             if (statusText.text != s) statusText.text = s;
+            string again = mode.WaitingForQueen ? "Place Queen for Me" : "New Colony";
+            if (newColonyText != null && newColonyText.text != again) newColonyText.text = again;
         }
     }
 }

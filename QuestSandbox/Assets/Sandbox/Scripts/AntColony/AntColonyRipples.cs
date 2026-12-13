@@ -16,8 +16,8 @@ namespace ARSandbox.AntColony
 {
     public class AntColonyRipples
     {
-        public float CellMetres = 0.003f;
-        public float StepSeconds = 1f / 120f;
+        public float CellMetres = 0.006f;
+        public float StepSeconds = 1f / 60f;
         // How fast ripples spread. Slower than real ones (about 0.25 m/s at their slowest), so the pit's water looks
         // like a lake seen from above, not a tray of it.
         public float WaveMetresPerSecond = 0.12f;
@@ -40,7 +40,8 @@ namespace ARSandbox.AntColony
         private int kernel;
         private Vector2 size;
         private float accumulator, awakeFor;
-        private int nextWetRow, wetRowsSinceUpload;
+        private int nextWetRow, wetRowsLeft, wetHeights = -1;
+        private float wetLevel = float.NaN;
         private bool failed;
         private readonly Vector4[] drops = new Vector4[MaxDrops];
         private int dropCount;
@@ -83,6 +84,8 @@ namespace ARSandbox.AntColony
             wetTex.SetPixelData(wet, 0);
             wetTex.Apply(false);
             nextWetRow = 0;
+            wetHeights = -1;
+            wetRowsLeft = 0;
             Clear();
             return true;
         }
@@ -106,17 +109,25 @@ namespace ARSandbox.AntColony
         {
             if (state == null || dropCount >= MaxDrops) return;
             drops[dropCount++] = new Vector4((px + size.x * 0.5f) / CellMetres - 0.5f, (pz + size.y * 0.5f) / CellMetres - 0.5f,
-                                             Mathf.Max(1f, radiusMetres / CellMetres), strength);
+                                             Mathf.Max(1.6f, radiusMetres / CellMetres), strength);
             awakeFor = SleepSeconds;
         }
 
-        // Which cells are water, a few rows a frame (the sand changes slowly); uploaded once all have been done.
+        // Which cells are water: gone over a few rows a frame after the sand or the water level changes, and uploaded
+        // once all have been done.
         public void UpdateWet(AntColonySim sim, int rows)
         {
             if (state == null) return;
             float water = sim.WaterHeight;
+            if (wetRowsLeft <= 0)
+            {
+                if (wetHeights == sim.HeightVersion && wetLevel == water) return;
+                wetHeights = sim.HeightVersion;
+                wetLevel = water;
+                wetRowsLeft = Height;
+            }
             float unitsPerCell = CellMetres / AntColonySim.UnitMetres;
-            for (int r = 0; r < rows; r++)
+            for (int r = 0; r < rows && wetRowsLeft > 0; r++)
             {
                 int y = nextWetRow;
                 float sy = (y + 0.5f) * unitsPerCell;
@@ -128,9 +139,8 @@ namespace ARSandbox.AntColony
                     wet[o + x] = (byte)(w ? 255 : 0);
                 }
                 nextWetRow = (nextWetRow + 1) % Height;
-                if (++wetRowsSinceUpload >= Height)
+                if (--wetRowsLeft == 0)
                 {
-                    wetRowsSinceUpload = 0;
                     wetTex.SetPixelData(wet, 0);
                     wetTex.Apply(false);
                 }

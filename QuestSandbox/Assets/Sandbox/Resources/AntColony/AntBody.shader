@@ -26,6 +26,9 @@ Shader "Hidden/Sandbox/AntBody"
 			#pragma fragment frag
 			#pragma multi_compile_instancing
 			#pragma multi_compile _ SANDBOX_CUT
+			// One matrix an instance instead of two. (Legs are stretched, but only along their length, which their
+			// normals are square to.)
+			#pragma instancing_options assumeuniformscaling
 			#include "UnityCG.cginc"
 
 			float4 _LightDir;
