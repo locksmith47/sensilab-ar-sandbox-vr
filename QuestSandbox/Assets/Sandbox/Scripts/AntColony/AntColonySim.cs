@@ -101,6 +101,14 @@ namespace ARSandbox.AntColony
         public bool InCollection(Vector2 p) { return !Destroyed && (p - Pos).sqrMagnitude < CollectionRange * CollectionRange; }
     }
 
+    // One thing carried home and not eaten yet: a FoodSource type, or a dead animal.
+    public struct StoredFood
+    {
+        public const int Prey = -1;
+        public int Type;
+        public float Left;      // how much of it, in ants' loads
+    }
+
     public class FoodSource
     {
         // Fruit is big: ants break pieces off it (a blueberry, a chunk of strawberry, a raspberry's drupelets) that
@@ -134,6 +142,8 @@ namespace ARSandbox.AntColony
         public float FoodPerAnt = 2f;
         public float HatchSeconds = 10f;
         public float EggsPerSecond = 4f;
+        // She eats into the store slowly, so it fills up while food is coming in: about this long to finish it.
+        public float StoreSeconds = 20f;
         public int MaxForagers = 1000;          // as big as the colony gets
         public int MaxSoldiers = 100;
         // With fewer foragers than this she lays from her own reserves, so bad luck doesn't end a young colony.
@@ -190,7 +200,9 @@ namespace ARSandbox.AntColony
         public int OutCount { get { return fieldForagers + fieldSoldiers; } }
         public int InNestCount { get { return totalForagers + totalSoldiers - OutCount; } }
         public int EggCount { get { return eggs.Count; } }
-        public float FoodStore { get; private set; }
+        // What's in the nest's store, oldest (next to be eaten) first: one entry for each thing carried home.
+        public readonly List<StoredFood> Stored = new List<StoredFood>();
+        public float FoodStore { get { float sum = 0; foreach (StoredFood f in Stored) sum += f.Left; return sum; } }
         public float WaterHeight { get; private set; }  // metres above the sand bed; below it is water
         public float LowHeight { get; private set; }
         public float HighHeight { get; private set; }
@@ -333,7 +345,7 @@ namespace ARSandbox.AntColony
             FoodCollected = 0;
             totalForagers = totalSoldiers = 0;
             eggs.Clear();
-            FoodStore = 0;
+            Stored.Clear();
             nextEgg = 0;
             fieldForagers = fieldSoldiers = 0;
             antsPerSecond = 0;
@@ -455,11 +467,12 @@ namespace ARSandbox.AntColony
             int foragers = totalForagers + eggs.Count;
             if (Time >= nextEgg)
             {
-                if (FoodStore >= FoodPerAnt && foragers + totalSoldiers < MaxForagers + MaxSoldiers)
+                float store = FoodStore;
+                if (store >= FoodPerAnt && foragers + totalSoldiers < MaxForagers + MaxSoldiers)
                 {
-                    FoodStore -= FoodPerAnt;
+                    EatFromStore(FoodPerAnt);
                     eggs.Enqueue(Time + HatchSeconds);
-                    nextEgg = Time + 1f / EggsPerSecond;
+                    nextEgg = Time + Mathf.Max(1f / EggsPerSecond, FoodPerAnt * StoreSeconds / Mathf.Max(store, 10f));
                 }
                 else if (foragers < FewForagers)
                 {
@@ -475,12 +488,34 @@ namespace ARSandbox.AntColony
             }
         }
 
+        // A colony that can't grow any more doesn't pile up food for ever: the oldest goes.
+        private const int MostStored = 200;
+
+        private void Store(int type, float amount)
+        {
+            if (Stored.Count >= MostStored) Stored.RemoveAt(0);
+            Stored.Add(new StoredFood { Type = type, Left = amount });
+        }
+
+        private void EatFromStore(float amount)
+        {
+            while (amount > 0.001f && Stored.Count > 0)
+            {
+                StoredFood f = Stored[0];
+                float bite = Mathf.Min(amount, f.Left);
+                amount -= bite;
+                f.Left -= bite;
+                if (f.Left > 0.001f) Stored[0] = f; else Stored.RemoveAt(0);
+            }
+        }
+
         // Ants come out: a steady trickle until OutShare of them are, more when food is coming in.
         private void Spawn()
         {
             Nest nest = OperatingNest();
             if (nest == null || Time < nest.Born + 2f) return;
-            float steady = fieldForagers < Mathf.Min(FieldForagersForSteadySpawn, totalForagers * OutShare)
+            bool hungry = Stored.Count == 0 && totalForagers < 60;      // a small colony with nothing in store: nearly all go
+            float steady = fieldForagers < Mathf.Min(FieldForagersForSteadySpawn, totalForagers * (hungry ? MostOutShare : OutShare))
                            ? Mathf.Min(SteadyAntsPerSecond, 1f + totalForagers * 0.05f) : 0f;
             antsPerSecond *= Mathf.Pow(0.99f, TickSeconds * 60f);
             antsOnTick += TickSeconds * (steady + antsPerSecond);
@@ -488,8 +523,31 @@ namespace ARSandbox.AntColony
             {
                 int n = Mathf.FloorToInt(antsOnTick);
                 antsOnTick -= n;
-                CreateAnts(Mathf.Min(n, Mathf.CeilToInt(totalForagers * MostOutShare) - fieldForagers));
+                n = Mathf.Min(n, Mathf.CeilToInt(totalForagers * MostOutShare) - fieldForagers);
+                // A small colony with nothing in store can't count on its few scouts stumbling over food: half of
+                // them set off roughly towards the nearest, as if they'd caught its smell.
+                FoodSource smelt = hungry ? NearestFood(nest.Pos, 60f) : null;
+                if (smelt == null) { CreateAnts(n); return; }
+                for (int i = 0; i < n; i++)
+                {
+                    if (Random.value < 0.5f) CreateAnts(1, nest.Pos, DirDeg(smelt.Pos - nest.Pos) + Random.Range(-25f, 25f));
+                    else CreateAnts(1);
+                }
             }
+        }
+
+        private FoodSource NearestFood(Vector2 from, float within)
+        {
+            FoodSource best = null;
+            float bestSqr = within * within;
+            foreach (FoodSource f in Foods)
+            {
+                float d = (f.Pos - from).sqrMagnitude;
+                if (f.Gone || d > bestSqr) continue;
+                bestSqr = d;
+                best = f;
+            }
+            return best;
         }
 
         // For tests: a colony this big, all at once.
@@ -605,7 +663,9 @@ namespace ARSandbox.AntColony
             foreach (Agent o in Others) if (o.Kind == AgentKind.Berry) berries++;
             if (berries >= MaxBerries) return null;
             var b = new Agent { Kind = AgentKind.Berry, Pos = pos, Dir = Random.value * 360f, Alive = false, SpawnTime = Time };
-            b.Health = 1f; b.Radius = 2.4f; b.Weight = 4 + Random.value * 2; b.LiftStrength = 1; b.IsFoodSource = true;
+            // 4 to 6 ants' worth, or less while only a few are out: they'd never get a big piece moving.
+            b.Weight = Mathf.Min(4f + Random.value * 2f, 1.5f + fieldForagers * 0.1f);
+            b.Health = 1f; b.Radius = 2.4f * Mathf.Pow(Mathf.Min(1f, b.Weight / 4f), 1f / 3f); b.LiftStrength = 1; b.IsFoodSource = true;
             b.FoodType = type;
             b.Variant = Random.Range(0, 3);
             Others.Add(b);
@@ -625,7 +685,27 @@ namespace ARSandbox.AntColony
                 return true;
             }
             pos = new Vector2(Width * 0.5f, Height * 0.5f);
-            return !Blocked(pos);
+            return withinOfNest == float.MaxValue && !Blocked(pos);
+        }
+
+        // A dry spot between `near` and `far` from the nest, with dry ground all the way there.
+        public bool TrySpotByNest(float near, float far, out Vector2 pos)
+        {
+            pos = Vector2.zero;
+            Nest nest = OperatingNest();
+            if (nest == null) return false;
+            const float margin = 12f;
+            for (int i = 0; i < 80; i++)
+            {
+                Vector2 dir = Heading(Random.value * 360f);
+                float d = Random.Range(near, far);
+                pos = nest.Pos + dir * d;
+                if (pos.x < margin || pos.y < margin || pos.x > Width - margin || pos.y > Height - margin) continue;
+                bool clear = true;
+                for (float s = 2f; s <= d + 4f && clear; s += 2f) clear = !Blocked(nest.Pos + dir * s);
+                if (clear) return true;
+            }
+            return false;
         }
 
         // A hand on the sand: ants close by panic and run for home, laying alarm scent.
@@ -803,6 +883,15 @@ namespace ARSandbox.AntColony
             a.LiftVec = Heading(angle) * radius;
         }
 
+        // Two or more ants stuck with a piece of fruit too heavy for them cut it down, until they can carry it.
+        private void Trim(Agent t)
+        {
+            if (t.Kind != AgentKind.Berry || t.WeightSupported < 2f || t.Weight <= 2f || IsLifted(t)) return;
+            float w = Mathf.Max(2f, t.Weight - 0.3f * TickSeconds);
+            t.Radius *= Mathf.Pow(w / t.Weight, 1f / 3f);
+            t.Weight = w;
+        }
+
         // Everyone carrying `t` lets go and heads home.
         private void FreeLifters(Agent t)
         {
@@ -829,7 +918,7 @@ namespace ARSandbox.AntColony
                         FreeLifters(t);
                         FoodCollected++;
                         antsPerSecond += t.Weight;
-                        if (t.IsFoodSource || !t.Alive) FoodStore += t.Weight;
+                        if (t.IsFoodSource || !t.Alive) Store(t.IsFoodSource ? t.FoodType : StoredFood.Prey, t.Weight);
                         t.LiftedToDestination = true;
                         return;
                     }
@@ -948,7 +1037,7 @@ namespace ARSandbox.AntColony
                 if (nest.InCollection(a.Pos))
                 {
                     if (a.FearMode && Random.value < 0.7f) CreateSoldiers(1, nest.Pos, a.Dir + 180f);   // back the way it came
-                    if (a.HasFood) ReturnFood();
+                    if (a.HasFood) ReturnFood(a.FoodType);
                     foundNest = true;
                     ReturnForager(a);
                     break;
@@ -1075,6 +1164,7 @@ namespace ARSandbox.AntColony
                 StopLifting(a);
                 return;
             }
+            if (t.Lifters.Count > 0 && t.Lifters[0] == a) Trim(t);
             if (!a.InLiftPosition)
             {
                 GetIntoLiftPosition(a, t);
@@ -1391,6 +1481,11 @@ namespace ARSandbox.AntColony
             if (Time < f.DelayUntil || f.Gone) return;
             if (f.Large)
             {
+                // Pieces already waiting for enough ants to carry them come first; more only spread the ants thinner.
+                int waiting = 0;
+                foreach (Agent o in Others)
+                    if (o.Kind == AgentKind.Berry && !IsLifted(o) && (o.Pos - f.Pos).sqrMagnitude < 20f * 20f) waiting++;
+                if (waiting > fieldForagers / 150) return;
                 AddBerry(f.Pos + new Vector2(Random.Range(-1f, 1f), Random.Range(-1f, 1f)), f.Type);
                 f.DelayUntil = Time + 1.5f;
             }
@@ -1398,10 +1493,10 @@ namespace ARSandbox.AntColony
             if (f.Left <= 0) f.Gone = true;
         }
 
-        private void ReturnFood()
+        private void ReturnFood(int type)
         {
             FoodCollected++;
-            FoodStore += 1f;
+            Store(type, 1f);
             antsPerSecond += 1.2f;
         }
 
