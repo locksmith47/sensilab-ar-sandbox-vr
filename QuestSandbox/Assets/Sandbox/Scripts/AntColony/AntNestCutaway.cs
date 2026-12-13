@@ -45,9 +45,9 @@ namespace ARSandbox.AntColony
         // The held portal: how far beyond the window things are shown, how many ants, and their colour (light, on
         // the dark soil).
         public float PortalDepthMetres = 0.7f;
-        public int MaxPortalAnts = 120;
+        public int MaxPortalAnts = 60;
         public Color PortalAntColour = new Color(1f, 0.9f, 0.7f, 2.2f);
-        public Color PortalSoilColour = new Color(0.12f, 0.08f, 0.05f, 0.85f);
+        public Color PortalSoilColour = new Color(0.13f, 0.085f, 0.05f, 0.97f);
         // For checks: where to look from (world), instead of the main camera.
         public static Vector3? ViewFromOverride;
 
@@ -96,6 +96,8 @@ namespace ARSandbox.AntColony
         private const int ItemSlots = 2 + FoodSource.Types, PreySlot = ItemSlots - 1, MaxItems = 128;
         public int MaxStoresShown = 96;
         // The queen underground, drawn bigger than life so she's easy to find.
+        public Color QueenFaceColour = new Color(0.85f, 0.2f, 0.5f);
+        public Color QueenXrayColour = new Color(1f, 0.15f, 0.55f, 2.6f);   // hot pink: nothing else is
         public float QueenScale = AntColonyRenderer.QueenLengthMetres * 1.25f;
         public int MaxEggsShown = 40;
         private Mesh[] itemMeshes;
@@ -342,6 +344,10 @@ namespace ARSandbox.AntColony
             if (!SandboxVRCamera.ForceSandOnly) { SandboxVRCamera.ForceSandOnly = true; forcedSandOnly = true; }
 
             timer.Restart();
+            // The ground along the face, for darkening the see-through tunnels with depth.
+            float topSum = 0f;
+            for (int i = 0; i < 32; i++) topSum += xrayTop[i >> 2][i & 3];
+            portalGround = topSum / 32f;
             BuildFaces(sim);
             GatherSegments();
             GatherAnts(sim, tray.localToWorldMatrix);
@@ -493,6 +499,9 @@ namespace ARSandbox.AntColony
             float w = cutWidth * 0.5f;
             foreach (TunnelNetwork net in tunnels.Networks)
             {
+                if (roomOf.Length < net.Nodes.Count) roomOf = new int[Mathf.NextPowerOfTwo(net.Nodes.Count)];
+                for (int i = 0; i < net.Nodes.Count; i++) roomOf[i] = -1;
+                foreach (Room room in net.Rooms) { roomOf[room.A] = (int)room.Kind; roomOf[room.B] = (int)room.Kind; }
                 for (int i = 0; i < net.Nodes.Count && segmentCount < MaxSegments; i++)
                 {
                     TunnelNode node = net.Nodes[i];
@@ -502,8 +511,10 @@ namespace ARSandbox.AntColony
                     float reach = Mathf.Max(node.R, parent.R) + 0.002f;
                     // Only the ones that a face cuts (the rest are hidden in the soil or were in the cut-away sand).
                     if (!CrossesFace(node.P, parent.P, c, r, n, w, reach)) continue;
-                    segments[segmentCount * 2] = new Vector4(node.P.x, node.P.y, node.P.z, node.R);
-                    segments[segmentCount * 2 + 1] = new Vector4(parent.P.x, parent.P.y, parent.P.z, parent.R);
+                    // w: the section (0 tunnel, 1 + RoomKind) plus the radius, for the shaders' tints.
+                    // Each end its own, so the tint fades along the piece joining a room to its tunnel.
+                    segments[segmentCount * 2] = new Vector4(node.P.x, node.P.y, node.P.z, 1 + roomOf[i] + node.R);
+                    segments[segmentCount * 2 + 1] = new Vector4(parent.P.x, parent.P.y, parent.P.z, 1 + roomOf[node.Parent] + parent.R);
                     segmentCount++;
                 }
             }
@@ -552,7 +563,7 @@ namespace ARSandbox.AntColony
                     Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f);
                     Vector3 shown, along;
                     if (OnFace(mid, (next.P - ch.P).normalized, ch.R, c, r, n, w, out shown, out along))
-                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, QueenScale), AntColonyRenderer.QueenColour);
+                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, AntColonyRenderer.QueenLengthMetres), QueenFaceColour);
                     break;
                 }
             }
@@ -629,7 +640,7 @@ namespace ARSandbox.AntColony
                     Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f) + Vector3.down * ch.R * 0.5f;
                     if (!Shown(mid, 0f, c, r, n, w)) break;
                     queenXrayAt[0] = trayToWorld * Basis(mid, Vector3.up, (next.P - ch.P).normalized, QueenScale);
-                    queenXrayColour[0] = new Color(1f, 0.75f, 0.45f, 2.4f);
+                    queenXrayColour[0] = QueenXrayColour;
                     queenXrayCount = 1;
                     break;
                 }
@@ -913,6 +924,7 @@ namespace ARSandbox.AntColony
         private void DrawXray(CommandBuffer buffer, Vector4 light)
         {
             buffer.SetGlobalMatrix(XrayMatrixId, xrayMatrix);
+            buffer.SetGlobalFloat("_XrayGround", portalGround);
             // The queen first: each pixel is drawn once, so she wins over the tubes around her.
             if (queenXrayCount > 0)
             {

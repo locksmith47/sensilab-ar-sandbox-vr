@@ -34,6 +34,7 @@ Shader "Hidden/Sandbox/AntCutaway"
 			sampler2D _DirtTex;
 			float _Ambient;
 			float4 _LightDir;
+			// Capsule ends: xyz, w = section + radius (section 0 tunnel, 1 queen, 2 nursery, 3 pantry, 4 rest).
 			float4 _Seg[256];
 			float _SegCount;
 
@@ -54,6 +55,13 @@ Shader "Hidden/Sandbox/AntCutaway"
 				float lit : TEXCOORD3;
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
+
+			// A room's tint (rgb) and how much of it (a): 0 tunnel, 1 queen, 2 nursery, 3 pantry, 4 rest.
+			float4 RoomTint(float k)
+			{
+				return k < 0.5 ? float4(0.19, 0.13, 0.08, 0) : k < 1.5 ? float4(0.42, 0.16, 0.5, 1) : k < 2.5 ? float4(0.18, 0.34, 0.46, 1)
+				     : k < 3.5 ? float4(0.16, 0.4, 0.14, 1) : float4(0.45, 0.4, 0.12, 1);
+			}
 
 			float Hash(float2 p)
 			{
@@ -112,7 +120,7 @@ Shader "Hidden/Sandbox/AntCutaway"
 				col *= floorFace ? 1 : lerp(0.7, 1, smoothstep(0.0, 0.0015, depth));
 
 				// The tunnels crossing the face.
-				float best = 1e3, bestR = 1, bestY = 0;
+				float best = 1e3, bestR = 1, bestY = 0, bestKa = 0, bestKb = 0, bestT = 0;
 				[loop]
 				int count = (int)_SegCount;
 				for (int k = 0; k < count; k++)
@@ -121,9 +129,10 @@ Shader "Hidden/Sandbox/AntCutaway"
 					float3 ab = b.xyz - a.xyz;
 					float t = saturate(dot(p - a.xyz, ab) / max(dot(ab, ab), 1e-10));
 					float3 c = a.xyz + ab * t;
-					float r = lerp(a.w, b.w, t);
+					float ka = floor(a.w), kb = floor(b.w);
+					float r = lerp(a.w - ka, b.w - kb, t);
 					float d = length(p - c) - r;
-					if (d < best) { best = d; bestR = r; bestY = c.y; }
+					if (d < best) { best = d; bestR = r; bestY = c.y; bestKa = ka; bestKb = kb; bestT = t; }
 				}
 				float aa = max(fwidth(best), 1e-5);
 				float inside = 1 - saturate(best / aa + 0.5);
@@ -132,6 +141,11 @@ Shader "Hidden/Sandbox/AntCutaway"
 				col = lerp(col, col * 1.12 + 0.04, rim * 0.7);
 				float v = saturate((p.y - bestY) / max(bestR, 1e-4) * 0.5 + 0.5);
 				float3 hole = lerp(float3(0.19, 0.13, 0.08), float3(0.05, 0.035, 0.025), v);
+				// Rooms a little tinted (as in the see-through view): queen purple, nursery blue, pantry green, rest yellow.
+				// Each end has its own section, blended along the piece, so a room fades into its tunnel.
+				float4 ra = RoomTint(bestKa), rb = RoomTint(bestKb);
+				float4 room = lerp(ra, rb, bestT);
+				hole = lerp(hole, room.rgb * lerp(1, 0.45, v), 0.6 * room.a);
 				col = lerp(col, hole, inside);
 
 				col *= _Ambient + (1 - _Ambient) * i.lit;

@@ -45,6 +45,8 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			float _CutSegCount;
 			// 1 while the frame is a held portal (AntPortal.shader marks its window in the stencil).
 			float _XrayPortal;
+			// The sand's mean height (tray metres), for darkening with depth.
+			float _XrayGround;
 
 			float FaceTop(float x)
 			{
@@ -122,7 +124,7 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 					float4 a = _CutSeg[k * 2], b = _CutSeg[k * 2 + 1];
 					float3 ab = b.xyz - a.xyz;
 					float s = saturate(dot(hitTray - a.xyz, ab) / max(dot(ab, ab), 1e-10));
-					if (length(hitTray - (a.xyz + ab * s)) < lerp(a.w, b.w, s)) discard;
+					if (length(hitTray - (a.xyz + ab * s)) < lerp(frac(a.w), frac(b.w), s)) discard;
 				}
 				// Softly in at the face, fainter the further back, out at the sides.
 				fade = smoothstep(0, 0.05, q.z) * lerp(1, 0.2, smoothstep(0.1, 1, q.z)) * (1 - smoothstep(0.92, 1, abs(q.x)));
@@ -136,7 +138,11 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 				// Strong ones (ants, stores: alpha over 1) are solid shapes; tubes are mostly outline.
 				float body = lerp(lerp(0.35, 1, rim), 1, saturate(i.color.a - 1));
 				float a = saturate(i.color.a * _Strength * fade * body);
-				return fixed4(i.color.rgb * lit, a);
+				// Further back is darker too, so crossing tunnels read in depth.
+				// (By depth below the ground, so lifting the portal doesn't change it.)
+				float below = _XrayGround - mul(_XrayWorldToTray, float4(i.world, 1)).y;
+				float deep = lerp(1, 0.45, smoothstep(0.01, 0.08, below));
+				return fixed4(i.color.rgb * lit * deep, a);
 			}
 			ENDCG
 		}
