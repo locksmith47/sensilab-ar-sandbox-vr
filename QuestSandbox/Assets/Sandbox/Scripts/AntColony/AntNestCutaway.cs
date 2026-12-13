@@ -34,7 +34,7 @@ namespace ARSandbox.AntColony
         public bool ShowXray = true;
         public float XrayDepthMetres = 0.09f;
         public Color XrayTunnelColour = new Color(0.95f, 0.62f, 0.32f, 1f);
-        public Color XrayAntColour = new Color(0.12f, 0.07f, 0.04f, 1.6f);
+        public Color XrayAntColour = new Color(0.08f, 0.05f, 0.03f, 2.2f);
         public int MaxSegments = 96;
         // For checks: where to look from (world), instead of the main camera.
         public static Vector3? ViewFromOverride;
@@ -77,7 +77,36 @@ namespace ARSandbox.AntColony
         private readonly int[] xrayAntCounts = new int[AntColonyMeshes.AntFrames];
         private MaterialPropertyBlock tubeBlock, ballBlock;
         private readonly MaterialPropertyBlock[] xrayAntBlocks = new MaterialPropertyBlock[AntColonyMeshes.AntFrames];
+        // What's in the rooms: eggs in the nursery, food in the pantry (slot 0 eggs, 1 + type for food), on the face
+        // and see-through behind it.
+        private const int ItemSlots = 1 + FoodSource.Types, MaxItems = 128;
+        public int MaxEggsShown = 40;
+        private Mesh[] itemMeshes;
+        private readonly Matrix4x4[][] itemAt = new Matrix4x4[ItemSlots][];
+        private readonly Vector4[][] itemColours = new Vector4[ItemSlots][];
+        private readonly int[] itemCounts = new int[ItemSlots];
+        private readonly MaterialPropertyBlock[] itemBlocks = new MaterialPropertyBlock[ItemSlots];
+        private readonly Matrix4x4[][] xrayItemAt = new Matrix4x4[ItemSlots][];
+        private readonly Vector4[][] xrayItemColours = new Vector4[ItemSlots][];
+        private readonly int[] xrayItemCounts = new int[ItemSlots];
+        private readonly MaterialPropertyBlock[] xrayItemBlocks = new MaterialPropertyBlock[ItemSlots];
+        // Tints for the food meshes on the face (seeds, sugar and crumbs are tinted; fruit has its own colours), and
+        // their colours see-through.
+        private static readonly Color[] FoodTint =
+        {
+            Color.white, new Color(0.34f, 0.2f, 0.08f), new Color(0.97f, 0.97f, 0.95f), new Color(0.85f, 0.56f, 0.22f), Color.white, Color.white,
+        };
+        private static readonly Color[] FoodXray =
+        {
+            new Color(0.85f, 0.15f, 0.3f, 1.4f), new Color(0.6f, 0.4f, 0.18f, 1.4f), new Color(1f, 1f, 1f, 1.4f),
+            new Color(0.9f, 0.6f, 0.25f, 1.4f), new Color(0.3f, 0.35f, 0.9f, 1.4f), new Color(0.95f, 0.2f, 0.2f, 1.4f),
+        };
+        private static readonly Color EggColour = new Color(0.97f, 0.95f, 0.86f, 0f);
+        private static readonly Color EggXray = new Color(1f, 0.98f, 0.9f, 1.5f);
+
         private static readonly int XrayMatrixId = Shader.PropertyToID("_XrayMatrix");
+        private static readonly int XrayWorldToTrayId = Shader.PropertyToID("_XrayWorldToTray");
+        private readonly Vector4[] xrayTop = new Vector4[8];
         private bool failed, forcedSandOnly;
         private float side = 1f;
 
@@ -159,6 +188,19 @@ namespace ARSandbox.AntColony
                 antMeshes[1, f] = AntColonyMeshes.Ant(AntColonyMeshes.Soldier, f, false);
             }
             queenMesh = AntColonyMeshes.Ant(AntColonyMeshes.Queen, 0, false);
+            itemMeshes = new Mesh[ItemSlots];
+            var egg = new AntColonyMeshes.Builder();
+            egg.Ellipsoid(Vector3.zero, new Vector3(0.55f, 0.5f, 0.9f), 4, 8, EggColour);
+            itemMeshes[0] = egg.ToMesh("Ant Egg");
+            for (int t = 0; t < FoodSource.Types; t++)
+                itemMeshes[1 + t] = t == FoodSource.Blueberries ? AntColonyMeshes.Berry()
+                                  : t == FoodSource.Strawberry ? AntColonyMeshes.StrawberryPiece()
+                                  : t == FoodSource.Raspberry ? AntColonyMeshes.RaspberryPiece() : AntColonyMeshes.Carried(t);
+            for (int i = 0; i < ItemSlots; i++)
+            {
+                itemAt[i] = new Matrix4x4[MaxItems]; itemColours[i] = new Vector4[MaxItems]; itemBlocks[i] = new MaterialPropertyBlock();
+                xrayItemAt[i] = new Matrix4x4[MaxItems]; xrayItemColours[i] = new Vector4[MaxItems]; xrayItemBlocks[i] = new MaterialPropertyBlock();
+            }
             Shader xray = Resources.Load<Shader>("AntColony/AntTunnelXray");
             if (xray != null && xray.isSupported)
             {
@@ -250,6 +292,13 @@ namespace ARSandbox.AntColony
             xrayToTray.SetColumn(2, -cutNormal * XrayDepthMetres);
             xrayToTray.SetColumn(3, new Vector4(cutCentre.x, 0f, cutCentre.z, 1f));
             xrayMatrix = (tray.localToWorldMatrix * xrayToTray).inverse;
+            worldToTray = tray.worldToLocalMatrix;
+            for (int i = 0; i < 32; i++)
+            {
+                Vector3 p = cutCentre + cutRight * (cutWidth * 0.5f * (i / 31f * 2f - 1f));
+                float top = OnPit(p) ? HeightAtLocal(sim, ClampToPit(p)) : 0f;
+                xrayTop[i >> 2][i & 3] = top;
+            }
             if (!Cutting) Shader.EnableKeyword(CutKeyword);
             Cutting = true;
             // The map shaders don't know the clip box; plain sand (or the ant ground) while cutting.
@@ -260,6 +309,7 @@ namespace ARSandbox.AntColony
             GatherSegments();
             GatherAnts(sim, tray.localToWorldMatrix);
             GatherXray(tray.localToWorldMatrix);
+            GatherRooms(sim, tray.localToWorldMatrix);
             LastCutMs = (float)timer.Elapsed.TotalMilliseconds;
         }
 
@@ -425,7 +475,7 @@ namespace ARSandbox.AntColony
             }
         }
 
-        private Matrix4x4 xrayMatrix;
+        private Matrix4x4 xrayMatrix, worldToTray;
 
         // ------ The see-through tunnels behind the face ------
         private void GatherXray(Matrix4x4 trayToWorld)
@@ -470,6 +520,90 @@ namespace ARSandbox.AntColony
             }
         }
 
+        // ------ What's in the rooms ------
+        private void GatherRooms(AntColonySim sim, Matrix4x4 trayToWorld)
+        {
+            for (int i = 0; i < ItemSlots; i++) { itemCounts[i] = 0; xrayItemCounts[i] = 0; }
+            if (tunnels.Networks.Count == 0) return;
+            // The colony's own nest (the first) holds its eggs and stores.
+            TunnelNetwork net = tunnels.Networks[0];
+            int nurseries = net.Count(RoomKind.Nursery), pantries = net.Count(RoomKind.Pantry);
+            int eggs = Mathf.Min(sim.EggCount, MaxEggsShown);
+            // Before there's a nursery, the queen keeps her eggs with her.
+            RoomKind eggRoom = nurseries > 0 ? RoomKind.Nursery : RoomKind.Queen;
+            int eggRooms = Mathf.Max(1, nurseries);
+            for (int i = 0; i < eggs; i++)
+            {
+                Room room = NthRoom(net, eggRoom, i % eggRooms);
+                if (room != null) PlaceItem(net, room, i / eggRooms, 0, 0.0019f, EggColour, EggXray, trayToWorld);
+            }
+            List<int> stores = tunnels.Pantry;
+            if (pantries > 0)
+                for (int i = 0; i < stores.Count; i++)
+                {
+                    int type = stores[i];
+                    bool fruit = FoodSource.IsLarge(type);
+                    Room room = NthRoom(net, RoomKind.Pantry, i % pantries);
+                    if (room != null) PlaceItem(net, room, i / pantries, 1 + type, fruit ? 0.0048f : 0.0036f, FoodTint[type], FoodXray[type], trayToWorld);
+                }
+        }
+
+        private static Room NthRoom(TunnelNetwork net, RoomKind kind, int k)
+        {
+            foreach (Room r in net.Rooms)
+            {
+                if (r.Kind != kind || net.Nodes[r.A].Broken || net.Nodes[r.B].Broken) continue;
+                if (k-- == 0) return r;
+            }
+            return null;
+        }
+
+        // The index-th thing in a room: spread along its floor in a low heap, shown on the face where the cut opens
+        // the room, and see-through behind it.
+        private void PlaceItem(TunnelNetwork net, Room room, int index, int slot, float size, Color colour, Color xrayColour, Matrix4x4 trayToWorld)
+        {
+            Vector3 a = net.Nodes[room.A].P, b = net.Nodes[room.B].P;
+            float R = Mathf.Min(net.Nodes[room.A].R, net.Nodes[room.B].R);
+            Vector3 axis = b - a;
+            if (axis.sqrMagnitude < 1e-8f) return;
+            Vector3 dir = axis.normalized;
+            Vector3 side = Vector3.Cross(Vector3.up, dir);
+            side = side.sqrMagnitude > 1e-6f ? side.normalized : Vector3.right;
+            float t = Mathf.Lerp(-0.25f, 1.25f, Mathf.Repeat(index * 0.618034f + 0.21f, 1f));
+            float across = (Mathf.Repeat(index * 0.3819f + 0.47f, 1f) - 0.5f) * 1.3f * R;
+            float lift = (index % 3 == 2 ? size * 0.9f : 0f) + size * 0.4f;
+            Vector3 centre = a + axis * Mathf.Clamp01(t) + dir * (t - Mathf.Clamp01(t)) * R;
+            float floor = Mathf.Sqrt(Mathf.Max(0f, R * R - across * across));
+            Vector3 p = centre + side * across + Vector3.down * (floor * 0.9f) + Vector3.up * lift;
+            Quaternion turn = Quaternion.Euler(index * 37f % 30f - 15f, index * 77f, index * 53f % 40f - 20f);
+            Vector3 c = cutCentre, r = cutRight, n = cutNormal;
+            float w = cutWidth * 0.5f;
+
+            // On the face, if the cut opens this room.
+            Vector3 shown, along, face;
+            float behind, rs;
+            if (OnFace(centre, dir, R, c, r, n, w, false, out shown, out along, out face, out behind, out rs))
+            {
+                Vector3 offset = side * across;
+                offset -= face * Vector3.Dot(offset, face);
+                if (offset.magnitude < rs * 0.8f && itemCounts[slot] < MaxItems)
+                {
+                    float floorHere = Mathf.Sqrt(Mathf.Max(0f, rs * rs - offset.sqrMagnitude));
+                    Vector3 q = centre + face * behind + offset + Vector3.down * (floorHere * 0.88f) + Vector3.up * lift + face * 0.0014f;
+                    int k = itemCounts[slot]++;
+                    itemAt[slot][k] = trayToWorld * Matrix4x4.TRS(q, turn, Vector3.one * size);
+                    itemColours[slot][k] = colour;
+                }
+            }
+            // See-through behind it.
+            if (xrayMaterial != null && ShowXray && Behind(p, 0f, c, r, n, w) && xrayItemCounts[slot] < MaxItems)
+            {
+                int k = xrayItemCounts[slot]++;
+                xrayItemAt[slot][k] = trayToWorld * Matrix4x4.TRS(p, turn, Vector3.one * size);
+                xrayItemColours[slot][k] = xrayColour;
+            }
+        }
+
         // Within reach of the see-through box behind the face.
         private bool Behind(Vector3 p, float reach, Vector3 c, Vector3 r, Vector3 n, float w)
         {
@@ -499,11 +633,20 @@ namespace ARSandbox.AntColony
         // (a hole too small for an ant lying along it) show none. `centre`: the tunnel's axis where the ant is.
         private bool OnFace(Vector3 centre, Vector3 fwd, float radius, Vector3 c, Vector3 r, Vector3 n, float w, out Vector3 shown, out Vector3 along)
         {
+            Vector3 face;
+            float behind, rs;
+            return OnFace(centre, fwd, radius, c, r, n, w, true, out shown, out along, out face, out behind, out rs);
+        }
+
+        private bool OnFace(Vector3 centre, Vector3 fwd, float radius, Vector3 c, Vector3 r, Vector3 n, float w, bool record,
+                            out Vector3 shown, out Vector3 along, out Vector3 face, out float behind, out float rs)
+        {
+            rs = 0f;
             float x = Vector3.Dot(centre - c, r), z = Vector3.Dot(centre - c, n);
             shown = centre;
             along = fwd;
-            Vector3 face;
-            float behind;
+            face = Vector3.zero;
+            behind = 0f;
             if (Mathf.Abs(x) <= w && z <= 0f) { face = n; behind = -z; }
             else if (z >= 0f && z <= TrenchDepthMetres && Mathf.Abs(x) > w) { face = -r * Mathf.Sign(x); behind = Mathf.Abs(x) - w; }
             else return false;
@@ -512,7 +655,7 @@ namespace ARSandbox.AntColony
             // How far the axis is from the face where the ant's projection lands, and the hole's radius there.
             float off = behind * Mathf.Sqrt(Mathf.Max(0f, 1f - steep * steep));
             if (off > radius * 0.5f) return false;
-            float rs = Mathf.Sqrt(radius * radius - off * off);
+            rs = Mathf.Sqrt(radius * radius - off * off);
             // Room along the hole for the ant's body.
             if (steep > 0.05f && rs / steep < 0.0045f) return false;
             Vector3 onFace = centre + face * behind;
@@ -520,7 +663,7 @@ namespace ARSandbox.AntColony
             along = fwd - face * Vector3.Dot(fwd, face);
             if (along.sqrMagnitude < 1e-6f) return false;
             along.Normalize();
-            if (shownCount < shownAt.Length) shownAt[shownCount++] = shown;
+            if (record && shownCount < shownAt.Length) shownAt[shownCount++] = shown;
             return true;
         }
 
@@ -574,8 +717,27 @@ namespace ARSandbox.AntColony
                 buffer.DrawMeshInstanced(mesh, 0, antMaterial, 0, antMatrices[slot], count, block);
             }
 
+            for (int i = 0; i < ItemSlots; i++)
+            {
+                if (itemCounts[i] == 0) continue;
+                itemBlocks[i].SetVectorArray("_Color", itemColours[i]);
+                itemBlocks[i].SetVector("_LightDir", light);
+                buffer.DrawMeshInstanced(itemMeshes[i], 0, antMaterial, 0, itemAt[i], itemCounts[i], itemBlocks[i]);
+            }
+
             if (xrayMaterial == null || (tubeCount == 0 && ballCount == 0)) return;
             buffer.SetGlobalMatrix(XrayMatrixId, xrayMatrix);
+            buffer.SetGlobalMatrix(XrayWorldToTrayId, worldToTray);
+            buffer.SetGlobalVectorArray("_XrayTop", xrayTop);
+            buffer.SetGlobalVectorArray("_CutSeg", segments);
+            buffer.SetGlobalFloat("_CutSegCount", segmentCount);
+            for (int i = 0; i < ItemSlots; i++)
+            {
+                if (xrayItemCounts[i] == 0) continue;
+                xrayItemBlocks[i].SetVectorArray("_Color", xrayItemColours[i]);
+                xrayItemBlocks[i].SetVector("_LightDir", light);
+                buffer.DrawMeshInstanced(itemMeshes[i], 0, xrayMaterial, 0, xrayItemAt[i], xrayItemCounts[i], xrayItemBlocks[i]);
+            }
             for (int f = 0; f < AntFrames; f++)
             {
                 if (xrayAntCounts[f] == 0) continue;

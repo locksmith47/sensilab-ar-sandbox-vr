@@ -23,6 +23,9 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			ZWrite Off
 			ZTest Always
 			Cull Back
+			// Each pixel once (the first drawn wins: ants and stores, then tubes), so overlapping tubes and joints
+			// don't build up into beads.
+			Stencil { Ref 128 ReadMask 128 WriteMask 128 Comp NotEqual Pass Replace }
 			// Colour blended; the eye buffer's alpha stays 1 so passthrough never shows through.
 			Blend SrcAlpha OneMinusSrcAlpha, Zero One
 			CGPROGRAM
@@ -32,6 +35,21 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			#include "UnityCG.cginc"
 
 			float4x4 _XrayMatrix;
+			float4x4 _XrayWorldToTray;
+			// The face's top (tray metres above the bed) at 32 points across it, x = -1..1.
+			float4 _XrayTop[8];
+			// The tunnel capsules crossing the face (as AntCutaway.shader's _Seg), so open holes stay clear.
+			float4 _CutSeg[192];
+			float _CutSegCount;
+
+			float FaceTop(float x)
+			{
+				float f = saturate(x * 0.5 + 0.5) * 31;
+				int i = (int)f;
+				int j = min(i + 1, 31);
+				float a = _XrayTop[i >> 2][i & 3], b = _XrayTop[j >> 2][j & 3];
+				return lerp(a, b, f - i);
+			}
 			float _Strength;
 			float4 _LightDir;
 
@@ -72,8 +90,25 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			{
 				float3 q = mul(_XrayMatrix, float4(i.world, 1)).xyz;
 				if (abs(q.x) > 1 || q.z < 0 || q.z > 1) discard;
-				// Softly in at the face, out at the back and the sides.
-				float fade = smoothstep(0, 0.06, q.z) * (1 - smoothstep(0.55, 1, q.z)) * (1 - smoothstep(0.92, 1, abs(q.x)));
+				// Only seen through the cut face: where the line of sight crosses the face below its top edge, and
+				// not through an open tunnel there.
+				float3 eye = mul(_XrayMatrix, float4(_WorldSpaceCameraPos, 1)).xyz;
+				if (eye.z >= 0) discard;
+				float t = eye.z / (eye.z - q.z);
+				float3 hit = lerp(eye, q, t);
+				if (abs(hit.x) > 1 || hit.y < 0 || hit.y > FaceTop(hit.x)) discard;
+				float3 hitTray = mul(_XrayWorldToTray, float4(lerp(_WorldSpaceCameraPos, i.world, t), 1)).xyz;
+				int count = (int)_CutSegCount;
+				[loop]
+				for (int k = 0; k < count; k++)
+				{
+					float4 a = _CutSeg[k * 2], b = _CutSeg[k * 2 + 1];
+					float3 ab = b.xyz - a.xyz;
+					float s = saturate(dot(hitTray - a.xyz, ab) / max(dot(ab, ab), 1e-10));
+					if (length(hitTray - (a.xyz + ab * s)) < lerp(a.w, b.w, s)) discard;
+				}
+				// Softly in at the face, fainter the further back, out at the sides.
+				float fade = smoothstep(0, 0.05, q.z) * lerp(1, 0.2, smoothstep(0.1, 1, q.z)) * (1 - smoothstep(0.92, 1, abs(q.x)));
 				float3 n = normalize(i.normal);
 				float3 view = normalize(_WorldSpaceCameraPos - i.world);
 				// Rims read as tube outlines; the light gives them some roundness.

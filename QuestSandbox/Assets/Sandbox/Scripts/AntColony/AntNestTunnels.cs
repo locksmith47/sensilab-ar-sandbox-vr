@@ -32,13 +32,26 @@ namespace ARSandbox.AntColony
         public float PreferredDepth;    // metres below the nest's starting surface this branch keeps to
     }
 
+    // What a chamber is for: the queen's (the founding chamber), the nursery (eggs), the pantry (stored food), or
+    // somewhere to rest.
+    public enum RoomKind { Queen, Nursery, Pantry, Rest }
+
+    public class Room
+    {
+        public int A, B;                // its two nodes (a short wide gallery)
+        public RoomKind Kind;
+    }
+
     public class TunnelNetwork
     {
+        public readonly List<Room> Rooms = new List<Room>();
         public Nest Nest;
         public readonly List<TunnelNode> Nodes = new List<TunnelNode>();
         public readonly List<Nest> Holes = new List<Nest>();
         public readonly List<int> HoleNodes = new List<int>();
         public int FoundingChamber = -1;
+        public bool Has(RoomKind kind) { foreach (Room r in Rooms) if (r.Kind == kind) return true; return false; }
+        public int Count(RoomKind kind) { int c = 0; foreach (Room r in Rooms) if (r.Kind == kind) c++; return c; }
         public float DigCredit;
         public float SurfaceAtNest;     // tray-local height of the sand at the nest when it was founded
     }
@@ -67,7 +80,7 @@ namespace ARSandbox.AntColony
         public float MinCover = 0.009f;             // metres of sand kept over a tunnel when it's dug
         public float MinAboveBed = 0.005f;
         // Digging: tunnel steps a second, plus this many for each ant at home.
-        public float DigPerSecond = 0.25f;
+        public float DigPerSecond = 0.4f;
         public float DigPerAntAtHome = 0.003f;
         public int StartingSteps = 10;              // the queen's shaft and founding chamber
         public int MaxTunnelAnts = 160;
@@ -77,6 +90,11 @@ namespace ARSandbox.AntColony
         public readonly List<TunnelAnt> Ants = new List<TunnelAnt>();
         public int AntsAtHome { get; private set; }
         public int HolesOpened { get; private set; }
+        // Food stored in the pantries, by type (FoodSource), oldest first: what the foragers and the teams carrying
+        // fruit have brought home, eaten away as the queen lays (it follows the sim's FoodStore).
+        public readonly List<int> Pantry = new List<int>();
+        public int MaxPantryItems = 48;
+        private readonly HashSet<Agent> carrying = new HashSet<Agent>(), stillCarrying = new HashSet<Agent>();
 
         private const float U = AntColonySim.UnitMetres;
         private float nextExposureCheck;
@@ -138,6 +156,7 @@ namespace ARSandbox.AntColony
                 foreach (TunnelNetwork n in Networks) CheckExposure(sim, n);
             }
             UpdateAnts(dt, home);
+            TrackFood(sim);
         }
 
         public bool IsHole(Nest nest)
@@ -210,6 +229,7 @@ namespace ARSandbox.AntColony
                 int a = AddNode(n, last, tip.P + d * ChamberRadius * 0.8f + Vector3.down * 0.002f, ChamberRadius * 1.15f, true, depthNow);
                 AddNode(n, a, n.Nodes[a].P + d * ChamberRadius * 1.8f, ChamberRadius * 1.15f, true, depthNow);
                 n.FoundingChamber = a;
+                n.Rooms.Add(new Room { A = a, B = a + 1, Kind = RoomKind.Queen });
                 return;
             }
             float angle = (last * 0.5f + n.Nest.Pos.x * 0.37f) % (Mathf.PI * 2f);
@@ -269,7 +289,9 @@ namespace ARSandbox.AntColony
                 float depth = n.SurfaceAtNest - node.P.y;
                 float slope = Mathf.Clamp((preferred - depth) / 0.01f, -1f, 1f) * 0.7f + Rand(-0.15f, 0.15f);
                 Vector3 dir = (h + Vector3.down * slope).normalized;
-                bool chamber = !branching && depth > 0.015f && Rand() < 0.1f;
+                // The colony wants a nursery soon after the queen's chamber, then a pantry, then more of either.
+                bool needRoom = (!n.Has(RoomKind.Nursery) && n.Nodes.Count >= 12) || (!n.Has(RoomKind.Pantry) && n.Nodes.Count >= 18);
+                bool chamber = !branching && depth > 0.012f && (needRoom || Rand() < 0.08f);
                 float r = chamber ? ChamberRadius * Rand(0.85f, 1.1f) : TunnelRadius * Rand(0.9f, 1.1f);
                 Vector3 p = node.P + dir * (StepMetres + (chamber ? r : 0f));
                 if (!Fits(sim, n, from, p, r)) continue;
@@ -283,6 +305,7 @@ namespace ARSandbox.AntColony
                     {
                         int a = AddNode(n, from, p, r, true, depth);
                         int b = AddNode(n, a, q, r, true, depth);
+                        n.Rooms.Add(new Room { A = a, B = b, Kind = NextRoomKind(n) });
                         n.Nodes[b].DeadEnd = Rand() < 0.6f;
                         return true;
                     }
@@ -399,6 +422,27 @@ namespace ARSandbox.AntColony
             if (sim != null) foreach (Nest h in n.Holes) sim.Nests.Remove(h);
             n.Holes.Clear();
             n.HoleNodes.Clear();
+        }
+
+        // ------ The pantry ------
+        private void TrackFood(AntColonySim sim)
+        {
+            stillCarrying.Clear();
+            foreach (Agent a in sim.Foragers) if (a.Active && a.HasFood) stillCarrying.Add(a);
+            foreach (Agent o in sim.Others) if (o.Active && o.IsFoodSource && o.Lifters.Count > 0) stillCarrying.Add(o);
+            foreach (Agent a in carrying)
+            {
+                if (stillCarrying.Contains(a)) continue;
+                // Gone home with it (not died, not dropped it).
+                bool home = a.Kind == AgentKind.Berry ? (a.LiftedToDestination || !a.Active) : (!a.Active && a.Alive);
+                if (home && Networks.Count > 0) Pantry.Add(a.FoodType);
+            }
+            carrying.Clear();
+            foreach (Agent a in stillCarrying) carrying.Add(a);
+            // As much as the colony has in store (a forager's load is about one; a fruit piece several).
+            int target = Mathf.Clamp(Mathf.RoundToInt(sim.FoodStore), 0, MaxPantryItems);
+            while (Pantry.Count > target) Pantry.RemoveAt(0);
+            if (Networks.Count == 0) Pantry.Clear();
         }
 
         // ------ Ants at home ------

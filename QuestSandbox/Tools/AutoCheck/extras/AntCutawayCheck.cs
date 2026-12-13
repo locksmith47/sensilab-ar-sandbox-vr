@@ -1,6 +1,6 @@
 // AntCutawayCheck.cs - a driver for AutoCheck runs of the ant nest cutaway. NOT part of the project: copy it into
 // the checked copy's Assets (e.g. Assets/_AntCutawayCheck/AntCutawayCheck.cs) and set SANDBOX_CUTCHECK=1, then run
-//   autocheck.ps1 -Mode capture -NoEdits -SetUpVR -WarmupFrames 3600
+//   autocheck.ps1 -Mode capture -NoEdits -SetUpVR -WarmupFrames 3900
 // (-SetUpVR: the committed scene has no bucket, and the cutaway frame is a copy of it.) It turns Ant Colony mode
 // on, lets the colony dig for a while, logs the tunnels (nests, nodes, chambers, ants at home and in the tunnels,
 // costs), then stands the cutaway frame in the sand next to the nest and saves screenshots of the cut from the
@@ -99,12 +99,17 @@ namespace ARSandbox.AntColony
             if (frame == 3400) { Log(); HoleShots("c3400_hole"); LogHoleUse(); }
             if (frame == 3420) PlaceThroughChamber();
             if (frame == 3430) { CutShots("c3430"); Overview("c3430"); }
-            if (frame == 3500)
+            // Through the nursery and the pantry.
+            if (frame == 3600) PlaceThroughRoom(RoomKind.Nursery);
+            if (frame == 3610) CutShots("c3610_nursery");
+            if (frame == 3700) PlaceThroughRoom(RoomKind.Pantry);
+            if (frame == 3710) CutShots("c3710_pantry");
+            if (frame == 3800)
             {
                 cut.Tool.ResetPlace();
                 Debug.Log("[CutCheck] frame back to the shelf: cutting " + cut.Cutting);
             }
-            if (frame == 3510) { Overview("c3510_reset"); Log(); }
+            if (frame == 3810) { Overview("c3810_reset"); Log(); }
         }
 
         // ------ Placing the frame ------
@@ -138,6 +143,25 @@ namespace ARSandbox.AntColony
             Transform t = cut.Tool.transform;
             Vector3 front = -t.forward;   // the frame's local -Z
             AntNestCutaway.ViewFromOverride = t.position + (far ? -front : front) * 0.6f + mode.VRCamera.Placement.up * 0.4f;
+        }
+
+        void PlaceThroughRoom(RoomKind kind)
+        {
+            var net = Network();
+            if (net == null) return;
+            foreach (var room in net.Rooms)
+            {
+                if (room.Kind != kind) continue;
+                Vector3 c = Vector3.Lerp(net.Nodes[room.A].P, net.Nodes[room.B].P, 0.5f);
+                Vector3 axis = net.Nodes[room.B].P - net.Nodes[room.A].P;
+                // The frame along the room, so the cut runs down its length.
+                float yaw = -Mathf.Atan2(axis.z, axis.x) * Mathf.Rad2Deg;
+                cut.Tool.PlaceAt(new Vector3(c.x, c.z, yaw));
+                LookFrom(false);
+                Debug.Log("[CutCheck] frame placed through the " + kind + " at (" + c.x.ToString("F3") + ", " + c.z.ToString("F3") + ")");
+                return;
+            }
+            Debug.LogWarning("[CutCheck] no " + kind + " room yet");
         }
 
         // ------ Digging ------
@@ -210,6 +234,9 @@ namespace ARSandbox.AntColony
                 }
             }
             var sim = mode.Sim;
+            string rooms = "";
+            foreach (var n in t.Networks) foreach (var r in n.Rooms) rooms += r.Kind + " ";
+            Debug.Log("[CutCheck] rooms: " + rooms + "; eggs " + sim.EggCount + ", food store " + sim.FoodStore.ToString("F1") + ", pantry items " + t.Pantry.Count + " (" + string.Join(",", t.Pantry) + "); queen out " + (sim.Queen != null) + "; colony " + sim.InNestCount + " in, " + sim.OutCount + " out");
             Debug.Log(string.Format("[CutCheck] frame {0} sim t={1:F1}s: {2} networks, {3} nodes ({4} chamber nodes, {5} dug away), deepest {6:F1} cm, holes {7} (opened {8}); at home {9}, in tunnels {10}; ants out {11}; nests in sim {12}; cutting {13}, segments shown {14}, ants shown {15}; tunnel ms {16:F3} (avg {17:F3}, max {18:F3}), cut ms {19:F3} (avg {20:F3}, max {21:F3}); sim tick {22:F2} ms",
                 frame, sim.Time, t.Networks.Count, nodes, chambers, broken, deepest * 100, holes, t.HolesOpened, t.AntsAtHome, t.Ants.Count, sim.FieldForagers, sim.Nests.Count,
                 cut.Cutting, cut.SegmentsShown, cut.AntsShown, cut.LastTunnelMs, samples > 0 ? sumTunnel / samples : 0, maxTunnel, cut.LastCutMs, samples > 0 ? sumCut / samples : 0, maxCut, mode.LastTickMs));
