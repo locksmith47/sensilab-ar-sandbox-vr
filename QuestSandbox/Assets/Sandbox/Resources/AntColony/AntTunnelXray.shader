@@ -104,7 +104,7 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 					float3 eyeP = mul(_XrayMatrix, float4(_WorldSpaceCameraPos, 1)).xyz;
 					float tp = eyeP.z / (eyeP.z - q.z);
 					float2 through = lerp(eyeP.xy, q.xy, tp);
-					fade = (1 - smoothstep(0.85, 1, max(abs(through.x), abs(through.y)))) * lerp(1, 0.45, smoothstep(0.15, 1, q.z));
+					fade = (1 - smoothstep(0.85, 1, max(abs(through.x), abs(through.y)))) * lerp(1, 0.75, smoothstep(0.3, 1, q.z));
 				}
 				else
 				{
