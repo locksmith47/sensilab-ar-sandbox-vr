@@ -248,6 +248,16 @@ namespace ARSandbox
 
         private bool modeDrewGround;
         private TopographyLabelManager labelManager;
+        // The contour camera draws from the height texture the data camera made on its last render, so after a
+        // sand change its picture (which the contour labels are placed from) is one render behind: the labels
+        // came out at the old sand's contours (a freshly loaded real place got the previous terrain's labels).
+        // So the frame after a sand change, the contour camera renders again from the new heights, and the
+        // labels are placed from that.
+        public string ContourCameraName = "SandboxContourCamera";
+        private bool contourFollowUp;
+        // RenderOrderNote: the contour camera rendered straight after the data camera drew a blank picture (the
+        // height texture it samples was still bound as the render target), so the active target is cleared
+        // before every on-demand render.
 
         // Off-screen cameras render here, after the frame's sandbox update, at most once a frame.
         private void LateUpdate()
@@ -272,6 +282,19 @@ namespace ARSandbox
                 if (sandChanged && now - lastOffscreenRender >= 1f / Mathf.Max(1f, ChangingRenderHz)) due = true;
                 bool simDue = !due && simRunning && now - lastSimulationRender >= 1f / Mathf.Max(1f, SimulationRenderHz)
                               && now - lastOffscreenRender >= 1f / Mathf.Max(1f, SimulationRenderHz);
+                if (contourFollowUp && !due)
+                {
+                    contourFollowUp = false;
+                    foreach (Camera c in throttled)
+                    {
+                        if (c == null || !c.gameObject.activeInHierarchy || c.name != ContourCameraName) continue;
+                        RenderTexture.active = null;   // see RenderOrderNote
+                        c.Render();
+                        offscreenRenders++;
+                        if (labelManager == null) labelManager = FindFirstObjectByType<TopographyLabelManager>(FindObjectsInactive.Include);
+                        if (labelManager != null) labelManager.ContoursRedrawn();
+                    }
+                }
                 if (due || simDue)
                 {
                     bool redrawnForSand = due && sandChanged;
@@ -285,14 +308,11 @@ namespace ARSandbox
                     {
                         if (c == null || !c.gameObject.activeInHierarchy) continue;
                         if (!due && System.Array.IndexOf(SimulationCameraNames, c.name) < 0) continue;
+                        RenderTexture.active = null;   // see RenderOrderNote
                         c.Render();
                         offscreenRenders++;
                     }
-                    if (redrawnForSand)
-                    {
-                        if (labelManager == null) labelManager = FindFirstObjectByType<TopographyLabelManager>(FindObjectsInactive.Include);
-                        if (labelManager != null) labelManager.ContoursRedrawn();
-                    }
+                    if (redrawnForSand) contourFollowUp = true;   // labels are placed after the follow-up render
                 }
                 if (due)
                 {
@@ -307,6 +327,7 @@ namespace ARSandbox
                         {
                             if (c == null || !c.gameObject.activeInHierarchy) continue;
                             if (System.Array.IndexOf(DepthFeedCameraNames, c.name) < 0) continue;
+                            RenderTexture.active = null;   // see RenderOrderNote
                             c.Render();
                             offscreenRenders++;
                         }
@@ -325,6 +346,8 @@ namespace ARSandbox
                 throttled.Add(c);
                 Debug.Log("[VRPerformance] " + c.name + " now renders on demand");
             }
+            // Render in ThrottledCameraNames order every time (FindObjectsByType's order varies from run to run).
+            throttled.Sort((a, b) => System.Array.IndexOf(ThrottledCameraNames, a.name).CompareTo(System.Array.IndexOf(ThrottledCameraNames, b.name)));
         }
 
         private static MonoBehaviour[] FindSimulations()

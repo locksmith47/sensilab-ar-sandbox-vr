@@ -163,6 +163,19 @@ namespace ARSandbox.RealTerrain
             {
                 for (int i = 0; i < lm.Labels.Count && i < 8; i++) labels += lm.Labels[i].Text + "; ";
                 labels = lm.Labels.Count + " labels: " + labels;
+                // Each label against the real ground under it, and under the same spot mirrored top to bottom and
+                // left to right (a flipped contour picture would put labels at the wrong places).
+                if (terrain != null && terrain.Loaded)
+                {
+                    string cmp = "";
+                    for (int i = 0; i < lm.Labels.Count && i < 12; i++)
+                    {
+                        Vector2 n = lm.Labels[i].ContourLabelProps.NormalisedPosition;
+                        cmp += string.Format("{0} @({1:F2},{2:F2}) ground {3:F0} / flipY {4:F0} / flipX {5:F0}; ", lm.Labels[i].Text, n.x, n.y,
+                            terrain.ElevationAt(n), terrain.ElevationAt(new Vector2(n.x, 1 - n.y)), terrain.ElevationAt(new Vector2(1 - n.x, n.y)));
+                    }
+                    Debug.Log("[RealTerrainCheck] label vs ground: " + cmp);
+                }
             }
             var vrl = FindFirstObjectByType<VRContourLabels>();
             Debug.Log("[RealTerrainCheck] contour labels enabled " + (lm != null && lm.ContourLabelsEnabled) + ", readbacks " + TopographyLabelManager.DebugRequests
