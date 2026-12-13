@@ -570,7 +570,10 @@ namespace ARSandbox.AntColony
             side = side.sqrMagnitude > 1e-6f ? side.normalized : Vector3.right;
             float t = Mathf.Lerp(-0.25f, 1.25f, Mathf.Repeat(index * 0.618034f + 0.21f, 1f));
             float across = (Mathf.Repeat(index * 0.3819f + 0.47f, 1f) - 0.5f) * 1.3f * R;
-            float lift = (index % 3 == 2 ? size * 0.9f : 0f) + size * 0.4f;
+            // A heap: higher towards the middle of the floor, each piece a little up or down.
+            float heap = 1f - Mathf.Abs(Mathf.Repeat(index * 0.618034f + 0.21f, 1f) * 2f - 1f);
+            float jitter = Mathf.Repeat(index * 0.7548f + 0.13f, 1f);
+            float lift = size * (0.35f + heap * Mathf.Min(1.6f, index / 10f) * jitter);
             Vector3 centre = a + axis * Mathf.Clamp01(t) + dir * (t - Mathf.Clamp01(t)) * R;
             float floor = Mathf.Sqrt(Mathf.Max(0f, R * R - across * across));
             Vector3 p = centre + side * across + Vector3.down * (floor * 0.9f) + Vector3.up * lift;

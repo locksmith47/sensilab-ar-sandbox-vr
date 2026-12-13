@@ -306,7 +306,7 @@ namespace ARSandbox.AntColony
                 Vector3 dir = (h + Vector3.down * slope).normalized;
                 // The colony wants a nursery soon after the queen's chamber, then a pantry, then more of either.
                 bool needRoom = (!n.Has(RoomKind.Nursery) && n.Nodes.Count >= 12) || (!n.Has(RoomKind.Pantry) && n.Nodes.Count >= 18);
-                bool chamber = !branching && depth > 0.012f && (needRoom || Rand() < 0.08f);
+                bool chamber = depth > 0.012f && (needRoom || (!branching && Rand() < 0.08f));
                 float r = chamber ? ChamberRadius * Rand(0.85f, 1.1f) : TunnelRadius * Rand(0.9f, 1.1f);
                 Vector3 p = node.P + dir * (StepMetres + (chamber ? r : 0f));
                 if (!Fits(sim, n, from, p, r)) continue;
