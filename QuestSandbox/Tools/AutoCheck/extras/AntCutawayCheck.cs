@@ -33,6 +33,9 @@ namespace ARSandbox.AntColony
         Vector3 digNode;
         int holesBefore, digTries;
         bool digging, queenPlaced;
+        // SANDBOX_CUTCHECK_LONG=1: a grown nest instead of the usual checks. Feeds the colony (food close to the nest
+        // every few seconds) and takes pictures through the nest at the end (run with -WarmupFrames 15000).
+        readonly bool longRun = System.Environment.GetEnvironmentVariable("SANDBOX_CUTCHECK_LONG") == "1";
         int lookAgainAt = -1;
 
         void Start()
@@ -70,6 +73,7 @@ namespace ARSandbox.AntColony
                 samples++;
             }
             if (frame % 360 == 0) Log();
+            if (longRun) { LongRun(); return; }
             if (frame == 400) { Overview("c0400"); Shelf("c0400"); }
             if (cut.Tool == null) { if (frame == 400) Debug.LogError("[CutCheck] no cutaway frame (no bucket in the scene? run with -SetUpVR)"); return; }
 
@@ -115,6 +119,52 @@ namespace ARSandbox.AntColony
                 Debug.Log("[CutCheck] frame back to the shelf: cutting " + cut.Cutting);
             }
             if (frame == 3810) { Overview("c3810_reset"); Log(); }
+        }
+
+        void LongRun()
+        {
+            var sim = mode.Sim;
+            if (frame > 100 && frame < 13000 && frame % 300 == 0 && sim.Foods.Count < 6 && sim.Nests.Count > 0)
+            {
+                Vector2 nest = sim.Nests[0].Pos;
+                for (int i = 0; i < 20; i++)
+                {
+                    Vector2 p = nest + Random.insideUnitCircle.normalized * Random.Range(18f, 35f);
+                    if (p.x < 10 || p.y < 10 || p.x > sim.Width - 10 || p.y > sim.Height - 10 || sim.Blocked(p)) continue;
+                    sim.AddFood(p, Random.Range(0, FoodSource.Types));
+                    break;
+                }
+            }
+            if (frame == 13500) PlaceThroughChamber();
+            if (frame == 13510) { CutShots("L13510_queen"); Overview("L13510"); Log(); }
+            if (frame == 13600) PlaceThroughChamber(90f);
+            if (frame == 13610) CutShots("L13610_queen_turned");
+            if (frame == 13700) PlaceThroughRoom(RoomKind.Nursery);
+            if (frame == 13710) CutShots("L13710_nursery");
+            if (frame == 13800) PlaceThroughRoom(RoomKind.Pantry);
+            if (frame == 13810) CutShots("L13810_pantry");
+            // Across the middle of the whole nest, and further out.
+            if (frame == 13900) PlaceAcrossNest(0f, 0f);
+            if (frame == 13910) CutShots("L13910_across");
+            if (frame == 14000) PlaceAcrossNest(90f, 0f);
+            if (frame == 14010) CutShots("L14010_across_turned");
+            if (frame == 14100) PlaceAcrossNest(0f, 0.05f);
+            if (frame == 14110) { CutShots("L14110_further"); Log(); }
+        }
+
+        // Through the middle of all the tunnels, offset `along` metres (towards the viewer's side).
+        void PlaceAcrossNest(float yaw, float offset)
+        {
+            var net = Network();
+            if (net == null) return;
+            Vector3 mid = Vector3.zero;
+            foreach (var node in net.Nodes) mid += node.P;
+            mid /= net.Nodes.Count;
+            Vector3 normal = Quaternion.Euler(0, yaw, 0) * Vector3.back;
+            Vector3 at = mid + normal * offset;
+            cut.Tool.PlaceAt(new Vector3(at.x, at.z, yaw));
+            lookAgainAt = frame + 3;
+            Debug.Log("[CutCheck] frame across the nest at (" + at.x.ToString("F3") + ", " + at.z.ToString("F3") + ") yaw " + yaw);
         }
 
         // ------ Placing the frame ------
