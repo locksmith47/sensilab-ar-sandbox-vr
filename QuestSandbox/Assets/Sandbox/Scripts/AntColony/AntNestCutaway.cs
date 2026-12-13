@@ -131,10 +131,12 @@ namespace ARSandbox.AntColony
         private Mesh quadMesh;
         private MaterialPropertyBlock portalBlock, queenXrayBlock;
         private Matrix4x4 portalQuad, trayToPortal;
-        private float portalGround;
+        private float portalGround, xrayGround;
         private readonly Matrix4x4[] queenXrayAt = new Matrix4x4[1];
         private readonly Vector4[] queenXrayColour = new Vector4[1];
         private int queenXrayCount;
+        // She's shown on the cut face this frame (so not see-through behind it as well).
+        private bool queenOnFace;
         private bool antColoursPortal;
         private float side = 1f;
 
@@ -347,7 +349,7 @@ namespace ARSandbox.AntColony
             // The ground along the face, for darkening the see-through tunnels with depth.
             float topSum = 0f;
             for (int i = 0; i < 32; i++) topSum += xrayTop[i >> 2][i & 3];
-            portalGround = topSum / 32f;
+            xrayGround = topSum / 32f;
             BuildFaces(sim);
             GatherSegments();
             GatherAnts(sim, tray.localToWorldMatrix);
@@ -381,10 +383,18 @@ namespace ARSandbox.AntColony
                 for (int j = 0; j < 8; j++)
                     sum += HeightAtLocal(sim, new Vector3(half.x * ((i + 0.5f) / 4f - 1f), 0f, half.y * ((j + 0.5f) / 4f - 1f)));
             portalGround = sum / 64f;
+            // Depth is read from the sand over the colony's nest (it's often in a hill).
+            if (tunnels.Networks.Count > 0)
+            {
+                Vector3 nest = tunnels.Networks[0].Nodes.Count > 0 ? tunnels.Networks[0].Nodes[0].P : Vector3.zero;
+                xrayGround = HeightAtLocal(sim, nest);
+            }
+            else xrayGround = portalGround;
             Portaling = true;
 
             timer.Restart();
             segmentCount = 0;
+            queenOnFace = false;
             for (int i = 0; i < Slots; i++) antCounts[i] = 0;
             Matrix4x4 trayToWorld = tray.localToWorldMatrix;
             GatherXray(trayToWorld);
@@ -551,6 +561,7 @@ namespace ARSandbox.AntColony
             float w = cutWidth * 0.5f;
             float length = AntColonyRenderer.AntLengthMetres;
             shownCount = 0;
+            queenOnFace = false;
             // The queen rests in the founding chamber while she's home (not out founding a new nest).
             bool queenOut = sim.Queen != null && sim.Queen.Active && !sim.Queen.Digging;
             if (!queenOut)
@@ -563,7 +574,10 @@ namespace ARSandbox.AntColony
                     Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f);
                     Vector3 shown, along;
                     if (OnFace(mid, (next.P - ch.P).normalized, ch.R, c, r, n, w, out shown, out along))
+                    {
+                        queenOnFace = true;
                         AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, AntColonyRenderer.QueenLengthMetres), QueenFaceColour);
+                    }
                     break;
                 }
             }
@@ -629,7 +643,7 @@ namespace ARSandbox.AntColony
             }
             // The queen, at home in her chamber.
             queenXrayCount = 0;
-            bool queenOut = Mode.Sim.Queen != null && Mode.Sim.Queen.Active && !Mode.Sim.Queen.Digging;
+            bool queenOut = (!Portaling && queenOnFace) || Mode.Sim.Queen != null && Mode.Sim.Queen.Active && !Mode.Sim.Queen.Digging;
             if (!queenOut)
             {
                 foreach (TunnelNetwork net in tunnels.Networks)
@@ -924,7 +938,11 @@ namespace ARSandbox.AntColony
         private void DrawXray(CommandBuffer buffer, Vector4 light)
         {
             buffer.SetGlobalMatrix(XrayMatrixId, xrayMatrix);
-            buffer.SetGlobalFloat("_XrayGround", portalGround);
+            buffer.SetGlobalFloat("_XrayGround", xrayGround);
+            buffer.SetGlobalMatrix(XrayWorldToTrayId, worldToTray);
+            buffer.SetGlobalVectorArray("_XrayTop", xrayTop);
+            buffer.SetGlobalVectorArray("_CutSeg", segments);
+            buffer.SetGlobalFloat("_CutSegCount", segmentCount);
             // The queen first: each pixel is drawn once, so she wins over the tubes around her.
             if (queenXrayCount > 0)
             {
@@ -932,10 +950,6 @@ namespace ARSandbox.AntColony
                 queenXrayBlock.SetVector("_LightDir", light);
                 buffer.DrawMeshInstanced(queenMesh, 0, xrayMaterial, 0, queenXrayAt, queenXrayCount, queenXrayBlock);
             }
-            buffer.SetGlobalMatrix(XrayWorldToTrayId, worldToTray);
-            buffer.SetGlobalVectorArray("_XrayTop", xrayTop);
-            buffer.SetGlobalVectorArray("_CutSeg", segments);
-            buffer.SetGlobalFloat("_CutSegCount", segmentCount);
             for (int i = 0; i < ItemSlots; i++)
             {
                 if (xrayItemCounts[i] == 0) continue;
