@@ -23,9 +23,10 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			ZWrite Off
 			ZTest Always
 			Cull Back
-			// Each pixel once (the first drawn wins: ants and stores, then tubes), so overlapping tubes and joints
-			// don't build up into beads.
-			Stencil { Ref 128 ReadMask 128 WriteMask 128 Comp NotEqual Pass Replace }
+			// Only where the cut face is what you see (it sets bit 64), so never over the frame, hands or anything
+			// else in front of it; and each pixel once (bit 128: the first drawn wins: ants and stores, then
+			// tubes), so overlapping tubes and joints don't build up into beads.
+			Stencil { Ref 64 ReadMask 192 WriteMask 128 Comp Equal Pass Invert }
 			// Colour blended; the eye buffer's alpha stays 1 so passthrough never shows through.
 			Blend SrcAlpha OneMinusSrcAlpha, Zero One
 			CGPROGRAM

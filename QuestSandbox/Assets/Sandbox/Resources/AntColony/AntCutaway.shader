@@ -23,6 +23,8 @@ Shader "Hidden/Sandbox/AntCutaway"
 		Pass
 		{
 			Cull Off
+			// Marks where the face is what you see, for the see-through tunnels (AntTunnelXray.shader).
+			Stencil { Ref 64 WriteMask 64 Pass Replace }
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment frag

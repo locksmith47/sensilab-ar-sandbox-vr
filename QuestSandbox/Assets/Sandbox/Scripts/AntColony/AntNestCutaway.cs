@@ -80,7 +80,8 @@ namespace ARSandbox.AntColony
         private readonly MaterialPropertyBlock[] xrayAntBlocks = new MaterialPropertyBlock[AntColonyMeshes.AntFrames];
         // What's in the rooms: eggs in the nursery, food in the pantry (slot 0 eggs, 1 + type for food), on the face
         // and see-through behind it.
-        private const int ItemSlots = 1 + FoodSource.Types, MaxItems = 128;
+        private const int ItemSlots = 2 + FoodSource.Types, PreySlot = ItemSlots - 1, MaxItems = 128;
+        public int MaxStoresShown = 96;
         public int MaxEggsShown = 40;
         private Mesh[] itemMeshes;
         private readonly Matrix4x4[][] itemAt = new Matrix4x4[ItemSlots][];
@@ -197,6 +198,7 @@ namespace ARSandbox.AntColony
                 itemMeshes[1 + t] = t == FoodSource.Blueberries ? AntColonyMeshes.Berry()
                                   : t == FoodSource.Strawberry ? AntColonyMeshes.StrawberryPiece()
                                   : t == FoodSource.Raspberry ? AntColonyMeshes.RaspberryPiece() : AntColonyMeshes.Carried(t);
+            itemMeshes[PreySlot] = AntColonyMeshes.Ant(AntColonyMeshes.Forager, 0, true);   // a dead animal, in bits
             for (int i = 0; i < ItemSlots; i++)
             {
                 itemAt[i] = new Matrix4x4[MaxItems]; itemColours[i] = new Vector4[MaxItems]; itemBlocks[i] = new MaterialPropertyBlock();
@@ -417,13 +419,27 @@ namespace ARSandbox.AntColony
                     TunnelNode parent = net.Nodes[node.Parent];
                     if (parent.Broken) continue;
                     float reach = Mathf.Max(node.R, parent.R) + 0.002f;
-                    // Within the box grown by its radius?
-                    if (!NearBox(node.P, parent.P, c, r, n, w, reach)) continue;
+                    // Only the ones that a face cuts (the rest are hidden in the soil or were in the cut-away sand).
+                    if (!CrossesFace(node.P, parent.P, c, r, n, w, reach)) continue;
                     segments[segmentCount * 2] = new Vector4(node.P.x, node.P.y, node.P.z, node.R);
                     segments[segmentCount * 2 + 1] = new Vector4(parent.P.x, parent.P.y, parent.P.z, parent.R);
                     segmentCount++;
                 }
             }
+        }
+
+        private bool CrossesFace(Vector3 a, Vector3 b, Vector3 c, Vector3 r, Vector3 n, float w, float reach)
+        {
+            float ax = Vector3.Dot(a - c, r), bx = Vector3.Dot(b - c, r);
+            float az = Vector3.Dot(a - c, n), bz = Vector3.Dot(b - c, n);
+            float d = TrenchDepthMetres;
+            // The back face (z = 0, |x| < w).
+            if (Mathf.Min(az, bz) <= reach && Mathf.Max(az, bz) >= -reach && Mathf.Min(ax, bx) <= w + reach && Mathf.Max(ax, bx) >= -w - reach) return true;
+            // The sides (x = +-w, 0 < z < d).
+            bool alongSides = Mathf.Min(az, bz) <= d + reach && Mathf.Max(az, bz) >= -reach;
+            if (alongSides && Mathf.Min(ax, bx) <= w + reach && Mathf.Max(ax, bx) >= w - reach) return true;
+            if (alongSides && Mathf.Min(ax, bx) <= -w + reach && Mathf.Max(ax, bx) >= -w - reach) return true;
+            return false;
         }
 
         private bool NearBox(Vector3 a, Vector3 b, Vector3 c, Vector3 r, Vector3 n, float w, float reach)
@@ -539,15 +555,22 @@ namespace ARSandbox.AntColony
                 Room room = NthRoom(net, eggRoom, i % eggRooms);
                 if (room != null) PlaceItem(net, room, i / eggRooms, 0, 0.0019f, EggColour, EggXray, trayToWorld);
             }
-            List<int> stores = tunnels.Pantry;
+            // The colony's store (AntColonySim.Stored, oldest first): the newest MaxStoresShown of it.
+            List<StoredFood> stores = sim.Stored;
             if (pantries > 0)
-                for (int i = 0; i < stores.Count; i++)
+            {
+                int first = Mathf.Max(0, stores.Count - MaxStoresShown);
+                for (int i = first; i < stores.Count; i++)
                 {
-                    int type = stores[i];
-                    bool fruit = FoodSource.IsLarge(type);
-                    Room room = NthRoom(net, RoomKind.Pantry, i % pantries);
-                    if (room != null) PlaceItem(net, room, i / pantries, 1 + type, fruit ? 0.0048f : 0.0036f, FoodTint[type], FoodXray[type], trayToWorld);
+                    int type = stores[i].Type, k = i - first;
+                    Room room = NthRoom(net, RoomKind.Pantry, k % pantries);
+                    if (room == null) continue;
+                    if (type < 0 || type >= FoodSource.Types)
+                        PlaceItem(net, room, k / pantries, PreySlot, 0.006f, new Color(0.3f, 0.22f, 0.15f), new Color(0.35f, 0.25f, 0.15f, 1.4f), trayToWorld);
+                    else
+                        PlaceItem(net, room, k / pantries, 1 + type, FoodSource.IsLarge(type) ? 0.0048f : 0.0036f, FoodTint[type], FoodXray[type], trayToWorld);
                 }
+            }
         }
 
         private static Room NthRoom(TunnelNetwork net, RoomKind kind, int k)

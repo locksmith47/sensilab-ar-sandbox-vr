@@ -90,13 +90,6 @@ namespace ARSandbox.AntColony
         public readonly List<TunnelAnt> Ants = new List<TunnelAnt>();
         public int AntsAtHome { get; private set; }
         public int HolesOpened { get; private set; }
-        // Food stored in the pantries, by type (FoodSource), oldest first: what the foragers and the teams carrying
-        // fruit have brought home, eaten away as the queen lays (it follows the sim's FoodStore).
-        public readonly List<int> Pantry = new List<int>();
-        public int MaxPantryItems = 48;
-        public float PantryEatSeconds = 12f;
-        private float nextEaten;
-        private readonly HashSet<Agent> carrying = new HashSet<Agent>(), stillCarrying = new HashSet<Agent>();
 
         private const float U = AntColonySim.UnitMetres;
         private float nextExposureCheck;
@@ -158,7 +151,6 @@ namespace ARSandbox.AntColony
                 foreach (TunnelNetwork n in Networks) CheckExposure(sim, n);
             }
             UpdateAnts(dt, home);
-            TrackFood(sim);
         }
 
         public bool IsHole(Nest nest)
@@ -292,7 +284,8 @@ namespace ARSandbox.AntColony
                 along.y = 0;
                 Vector3 side = Vector3.Cross(Vector3.up, along.sqrMagnitude > 1e-8f ? along.normalized : Vector3.right);
                 heading = side * (Rand() < 0.5f ? -1f : 1f) + along.normalized * Rand(-0.4f, 0.6f);
-                preferred = Mathf.Clamp(preferred + Rand(-0.008f, 0.02f), 0.012f, 0.1f);
+                // Some branches head well down from the start, so the nest fills the ground below too.
+                preferred = Rand() < 0.35f ? Rand(0.05f, 0.1f) : Mathf.Clamp(preferred + Rand(-0.008f, 0.02f), 0.012f, 0.1f);
             }
             heading.Normalize();
 
@@ -456,32 +449,6 @@ namespace ARSandbox.AntColony
             if (sim != null) foreach (Nest h in n.Holes) sim.Nests.Remove(h);
             n.Holes.Clear();
             n.HoleNodes.Clear();
-        }
-
-        // ------ The pantry ------
-        private void TrackFood(AntColonySim sim)
-        {
-            stillCarrying.Clear();
-            foreach (Agent a in sim.Foragers) if (a.Active && a.HasFood) stillCarrying.Add(a);
-            foreach (Agent o in sim.Others) if (o.Active && o.IsFoodSource && o.Lifters.Count > 0) stillCarrying.Add(o);
-            foreach (Agent a in carrying)
-            {
-                if (stillCarrying.Contains(a)) continue;
-                // Gone home with it (not died, not dropped it).
-                bool home = a.Kind == AgentKind.Berry ? (a.LiftedToDestination || !a.Active) : (!a.Active && a.Alive);
-                if (home && Networks.Count > 0) Pantry.Add(a.FoodType);
-            }
-            carrying.Clear();
-            foreach (Agent a in stillCarrying) carrying.Add(a);
-            // Eaten slowly (the colony keeps a store; the sim spends its own FoodStore on eggs straight away).
-            while (Pantry.Count > MaxPantryItems) Pantry.RemoveAt(0);
-            if (Pantry.Count > 0 && UnityEngine.Time.time >= nextEaten)
-            {
-                Pantry.RemoveAt(0);
-                nextEaten = UnityEngine.Time.time + PantryEatSeconds * 24f / (24f + Pantry.Count);
-            }
-            else if (Pantry.Count == 0) nextEaten = UnityEngine.Time.time + PantryEatSeconds;
-            if (Networks.Count == 0) Pantry.Clear();
         }
 
         // ------ Ants at home ------
