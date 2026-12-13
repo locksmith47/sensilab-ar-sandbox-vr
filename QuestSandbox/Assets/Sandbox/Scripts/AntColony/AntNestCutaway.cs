@@ -1,0 +1,466 @@
+//
+//  AntNestCutaway.cs
+//
+//  The ant nest cutaway: stand the cutaway frame (AntCutawayTool) in the sand and the sand on your side of it is
+//  taken away for the frame's width, like a trench dug up to a sheet of glass, so you look at a cross-section of
+//  the ground. The cut faces (the back, the two sides and the floor of the trench) show the soil and every tunnel
+//  and chamber of the nests (AntNestTunnels) where they cross it, with the ants walking through them. It works
+//  while the frame is held too, so you can sweep it through the sand. The side of the frame the sand is taken
+//  from follows where you stand.
+//
+//  The sand, the ant hills, the water and the ants on the surface are hidden inside the trench by a clip box the
+//  shaders share (the global keyword SANDBOX_CUT and _SandCutMatrix: SandSurface, AntBody and AntOverlay test them). The faces
+//  are a mesh rebuilt each frame on the sand's heights, drawn with AntCutaway.shader, which works out the tunnels
+//  per pixel from the few capsules near the cut.
+//
+//  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+//
+
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace ARSandbox.AntColony
+{
+    public class AntNestCutaway : MonoBehaviour
+    {
+        public AntColonyMode Mode;
+        public AntCutawayTool Tool;
+        // The trench: as wide as the frame, this deep on the viewer's side.
+        public float TrenchDepthMetres = 0.11f;
+        public int Columns = 64;
+        public int MaxSegments = 96;
+        // For checks: where to look from (world), instead of the main camera.
+        public static Vector3? ViewFromOverride;
+
+        public AntNestTunnels Tunnels { get { return tunnels; } }
+        public bool Cutting { get; private set; }
+        // Main-thread cost of the last frame's tunnel digging and walking, and of building the cut (ms).
+        public float LastTunnelMs { get; private set; }
+        public float LastCutMs { get; private set; }
+        private readonly System.Diagnostics.Stopwatch timer = new System.Diagnostics.Stopwatch();
+
+        private readonly AntNestTunnels tunnels = new AntNestTunnels();
+        private Material faceMaterial, antMaterial;
+        private Mesh faceMesh;
+        private Mesh[,] antMeshes;
+        private Mesh queenMesh;
+        private readonly List<Vector3> verts = new List<Vector3>();
+        private readonly List<Vector3> normals = new List<Vector3>();
+        private readonly List<Vector2> uvs = new List<Vector2>();
+        private readonly List<int> tris = new List<int>();
+        private Vector4[] segments;
+        private int segmentCount;
+        private MaterialPropertyBlock faceBlock;
+        // One draw per walk frame, foragers then soldiers, then the queen.
+        private const int Slots = AntColonyMeshes.AntFrames * 2 + 1, QueenSlot = Slots - 1, MaxPerSlot = 256;
+        private readonly Matrix4x4[][] antMatrices = new Matrix4x4[Slots][];
+        private readonly Vector4[][] antColours = new Vector4[Slots][];
+        private readonly int[] antCounts = new int[Slots];
+        private readonly MaterialPropertyBlock[] antBlocks = new MaterialPropertyBlock[Slots];
+        private Transform keyLight;
+        private bool failed, forcedSandOnly;
+        private float side = 1f;
+
+        // The cut in tray-local space: centre of the frame's foot (on the bed), its across axis and the normal
+        // towards the open side.
+        private Vector3 cutCentre, cutRight, cutNormal;
+        private float cutWidth;
+        private Vector2 half;
+
+        private const int AntFrames = AntColonyMeshes.AntFrames;
+        private const string CutKeyword = "SANDBOX_CUT";
+        private static readonly int CutMatrixId = Shader.PropertyToID("_SandCutMatrix");
+
+        // Made by AntColonyMode.Build: the cutaway, and its frame on the tool shelf (a copy of the bucket).
+        public static AntNestCutaway Build(AntColonyMode mode)
+        {
+            var cut = mode.gameObject.AddComponent<AntNestCutaway>();
+            cut.Mode = mode;
+            var bucket = FindFirstObjectByType<BucketTool>(FindObjectsInactive.Include);
+            if (bucket == null) { Debug.LogWarning("[AntColony] No bucket to copy; no nest cutaway frame"); return cut; }
+            cut.Tool = Gardening.HeldToolBuilder.CloneBucket<AntCutawayTool>(bucket, "Nest Cutaway", mode.transform);
+            cut.Tool.Cutaway = cut;
+            cut.Tool.BuildShape(FindToolMaterial(bucket));
+            return cut;
+        }
+
+        private static Material FindToolMaterial(BucketTool bucket)
+        {
+            foreach (Renderer r in bucket.GetComponentsInChildren<Renderer>(true))
+                if (r.sharedMaterial != null) return r.sharedMaterial;
+            return null;
+        }
+
+        private void OnEnable()
+        {
+            SandboxVRCamera.DrawOnTray += DrawOnTray;
+        }
+
+        private void OnDisable()
+        {
+            SandboxVRCamera.DrawOnTray -= DrawOnTray;
+            StopCut();
+            tunnels.Clear(Mode != null ? Mode.Sim : null);
+        }
+
+        private void OnDestroy()
+        {
+            SandboxVRCamera.DrawOnTray -= DrawOnTray;
+            StopCut();
+            if (faceMaterial != null) Destroy(faceMaterial);
+            if (antMaterial != null) Destroy(antMaterial);
+            if (faceMesh != null) Destroy(faceMesh);
+        }
+
+        private bool Ensure()
+        {
+            if (faceMaterial != null) return true;
+            if (failed) return false;
+            Shader face = Resources.Load<Shader>("AntColony/AntCutaway");
+            Shader body = Resources.Load<Shader>("AntColony/AntBody");
+            if (face == null || body == null || !face.isSupported || !SystemInfo.supportsInstancing)
+            {
+                Debug.LogWarning("[AntColony] Cutaway shader missing; no nest cutaway");
+                failed = true;
+                return false;
+            }
+            faceMaterial = new Material(face) { name = "Ant Nest Cutaway" };
+            faceMaterial.SetTexture("_DirtTex", Resources.Load<Texture2D>("AntColony/GroundDirt"));
+            antMaterial = new Material(body) { name = "Ant Nest Ants", enableInstancing = true };
+            antMaterial.SetFloat("_IgnoreCut", 1f);
+            faceMesh = new Mesh { name = "Ant Nest Cutaway", indexFormat = IndexFormat.UInt32 };
+            faceMesh.MarkDynamic();
+            faceBlock = new MaterialPropertyBlock();
+            segments = new Vector4[MaxSegments * 2];
+            antMeshes = new Mesh[2, AntFrames];
+            for (int f = 0; f < AntFrames; f++)
+            {
+                antMeshes[0, f] = AntColonyMeshes.Ant(AntColonyMeshes.Forager, f, false);
+                antMeshes[1, f] = AntColonyMeshes.Ant(AntColonyMeshes.Soldier, f, false);
+            }
+            queenMesh = AntColonyMeshes.Ant(AntColonyMeshes.Queen, 0, false);
+            for (int i = 0; i < Slots; i++)
+            {
+                antMatrices[i] = new Matrix4x4[MaxPerSlot];
+                antColours[i] = new Vector4[MaxPerSlot];
+                antBlocks[i] = new MaterialPropertyBlock();
+            }
+            return true;
+        }
+
+        // After AntColonyMode has stepped the sim.
+        private void LateUpdate()
+        {
+            AntColonySim sim = Mode != null ? Mode.Sim : null;
+            if (sim == null || !sim.HeightsReady || Mode.VRCamera == null || Mode.VRCamera.Placement == null) { StopCut(); return; }
+            Vector2 size = Mode.VRCamera.SandpitSizeMetres();
+            half = size * 0.5f;
+            timer.Restart();
+            tunnels.Update(sim, size, Mathf.Min(Time.deltaTime, 0.1f));
+            LastTunnelMs = (float)timer.Elapsed.TotalMilliseconds;
+            LastCutMs = 0f;
+            // Without the frame (no bucket to copy) there's nothing to cut with.
+            if (Tool == null) StopCut();
+        }
+
+        // Called by the frame every frame after it has been moved (HeldTool runs late).
+        public void UpdateCut()
+        {
+            AntColonySim sim = Mode != null ? Mode.Sim : null;
+            if (Tool == null || !Tool.isActiveAndEnabled || !isActiveAndEnabled || sim == null || !sim.HeightsReady || !Ensure() || Mode.VRCamera.Placement == null) { StopCut(); return; }
+            Transform tray = Mode.VRCamera.Placement;
+            half = Mode.VRCamera.SandpitSizeMetres() * 0.5f;
+
+            Vector3 centre = tray.InverseTransformPoint(Tool.transform.position);
+            Vector3 right = tray.InverseTransformDirection(Tool.transform.right);
+            right.y = 0;
+            if (right.sqrMagnitude < 0.04f) { StopCut(); return; }   // lying flat: no cut
+            right.Normalize();
+            cutWidth = Tool.WidthMetres;
+            float bottom = tray.InverseTransformPoint(Tool.FootWorld).y;
+            bool overPit = Mathf.Abs(centre.x) < half.x + 0.01f && Mathf.Abs(centre.z) < half.y + 0.01f;
+            float top = 0;
+            for (int i = 0; i <= 8; i++)
+            {
+                Vector3 p = centre + right * cutWidth * (i / 8f - 0.5f);
+                top = Mathf.Max(top, HeightAtLocal(sim, p));
+            }
+            if (!overPit || bottom > top + 0.004f || Tool.IsDocked && !Tool.Placed) { StopCut(); return; }
+
+            // Open on the side the viewer is on (with some stickiness, so it doesn't flicker when edge on).
+            Vector3 normal = Vector3.Cross(right, Vector3.up);
+            Vector3 eye = ViewFromOverride.HasValue ? ViewFromOverride.Value : (Camera.main != null ? Camera.main.transform.position : tray.position + tray.forward * -1f);
+            float facing = Vector3.Dot(tray.InverseTransformPoint(eye) - centre, normal);
+            if (Mathf.Abs(facing) > 0.03f) side = Mathf.Sign(facing);
+            cutNormal = normal * side;
+            cutRight = right * side;
+            cutCentre = new Vector3(centre.x, 0f, centre.z);
+
+            // The clip box: x across (-1..1), z out from the face (0..1).
+            Matrix4x4 boxToTray = Matrix4x4.identity;
+            boxToTray.SetColumn(0, cutRight * (cutWidth * 0.5f));
+            boxToTray.SetColumn(1, Vector3.up);
+            boxToTray.SetColumn(2, cutNormal * TrenchDepthMetres);
+            boxToTray.SetColumn(3, new Vector4(cutCentre.x, 0f, cutCentre.z, 1f));
+            Shader.SetGlobalMatrix(CutMatrixId, (tray.localToWorldMatrix * boxToTray).inverse);
+            if (!Cutting) Shader.EnableKeyword(CutKeyword);
+            Cutting = true;
+            // The map shaders don't know the clip box; plain sand (or the ant ground) while cutting.
+            if (!SandboxVRCamera.ForceSandOnly) { SandboxVRCamera.ForceSandOnly = true; forcedSandOnly = true; }
+
+            timer.Restart();
+            BuildFaces(sim);
+            GatherSegments();
+            GatherAnts(sim, tray.localToWorldMatrix);
+            LastCutMs = (float)timer.Elapsed.TotalMilliseconds;
+        }
+
+        private void StopCut()
+        {
+            if (Cutting) Shader.DisableKeyword(CutKeyword);
+            Cutting = false;
+            if (forcedSandOnly)
+            {
+                forcedSandOnly = false;
+                // The ant ground sets it again next frame if it's on.
+                SandboxVRCamera.ForceSandOnly = false;
+            }
+        }
+
+        private float HeightAtLocal(AntColonySim sim, Vector3 local)
+        {
+            return sim.HeightAt((local.x + half.x) / AntColonySim.UnitMetres, (local.z + half.y) / AntColonySim.UnitMetres);
+        }
+
+        private bool OnPit(Vector3 local)
+        {
+            return Mathf.Abs(local.x) <= half.x && Mathf.Abs(local.z) <= half.y;
+        }
+
+        private Vector3 ClampToPit(Vector3 local)
+        {
+            return new Vector3(Mathf.Clamp(local.x, -half.x, half.x), local.y, Mathf.Clamp(local.z, -half.y, half.y));
+        }
+
+        // ------ The faces ------
+        private void BuildFaces(AntColonySim sim)
+        {
+            verts.Clear(); normals.Clear(); uvs.Clear(); tris.Clear();
+            Vector3 c = cutCentre, r = cutRight, n = cutNormal;
+            float w = cutWidth * 0.5f, d = TrenchDepthMetres;
+            int sideColumns = Mathf.Max(8, Mathf.RoundToInt(Columns * d / cutWidth));
+            // Back: from -w to +w along r at the frame. Faces the open side (+n).
+            Wall(sim, c - r * w, c + r * w, Columns, n, 0f);
+            // Sides: from the frame out to the trench's open end, facing in.
+            Wall(sim, c + r * w + n * d, c + r * w, sideColumns, -r, 1f);
+            Wall(sim, c - r * w, c - r * w + n * d, sideColumns, r, 1f);
+            // Floor: the bed, a hair up.
+            int b = verts.Count;
+            Vector3[] corners = { c - r * w, c + r * w, c + r * w + n * d, c - r * w + n * d };
+            foreach (Vector3 k in corners)
+            {
+                verts.Add(ClampToPit(k) + Vector3.up * 0.0004f);
+                normals.Add(Vector3.up);
+                uvs.Add(new Vector2(0.0004f, 2f));
+            }
+            tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+            tris.Add(b); tris.Add(b + 3); tris.Add(b + 2);
+
+            faceMesh.Clear();
+            faceMesh.SetVertices(verts);
+            faceMesh.SetNormals(normals);
+            faceMesh.SetUVs(0, uvs);
+            faceMesh.SetTriangles(tris, 0, false);
+            faceMesh.bounds = new Bounds(new Vector3(c.x, 0.1f, c.z), new Vector3(1f, 0.4f, 1f));
+        }
+
+        // A wall from a to b standing on the bed up to the sand, facing `facing`. uv: x the sand's height above,
+        // y the face kind (0 back, 1 side, 2 floor).
+        private void Wall(AntColonySim sim, Vector3 a, Vector3 b, int columns, Vector3 facing, float kind)
+        {
+            int start = verts.Count;
+            for (int i = 0; i <= columns; i++)
+            {
+                Vector3 p = Vector3.Lerp(a, b, (float)i / columns);
+                bool on = OnPit(p);
+                Vector3 q = ClampToPit(p);
+                float top = on ? Mathf.Max(0.0005f, HeightAtLocal(sim, q)) : 0f;
+                verts.Add(new Vector3(q.x, 0f, q.z));
+                verts.Add(new Vector3(q.x, top, q.z));
+                normals.Add(facing); normals.Add(facing);
+                uvs.Add(new Vector2(top, kind)); uvs.Add(new Vector2(top, kind));
+            }
+            for (int i = 0; i < columns; i++)
+            {
+                int k = start + i * 2;
+                // Wound so the front faces `facing` (the shader draws both sides anyway).
+                tris.Add(k); tris.Add(k + 1); tris.Add(k + 3);
+                tris.Add(k); tris.Add(k + 3); tris.Add(k + 2);
+            }
+        }
+
+        // The tunnel capsules near the trench, for the shader.
+        private void GatherSegments()
+        {
+            segmentCount = 0;
+            Vector3 c = cutCentre, r = cutRight, n = cutNormal;
+            float w = cutWidth * 0.5f;
+            foreach (TunnelNetwork net in tunnels.Networks)
+            {
+                for (int i = 0; i < net.Nodes.Count && segmentCount < MaxSegments; i++)
+                {
+                    TunnelNode node = net.Nodes[i];
+                    if (node.Parent < 0 || node.Broken) continue;
+                    TunnelNode parent = net.Nodes[node.Parent];
+                    if (parent.Broken) continue;
+                    float reach = Mathf.Max(node.R, parent.R) + 0.002f;
+                    // Within the box grown by its radius?
+                    if (!NearBox(node.P, parent.P, c, r, n, w, reach)) continue;
+                    segments[segmentCount * 2] = new Vector4(node.P.x, node.P.y, node.P.z, node.R);
+                    segments[segmentCount * 2 + 1] = new Vector4(parent.P.x, parent.P.y, parent.P.z, parent.R);
+                    segmentCount++;
+                }
+            }
+        }
+
+        private bool NearBox(Vector3 a, Vector3 b, Vector3 c, Vector3 r, Vector3 n, float w, float reach)
+        {
+            float ax = Vector3.Dot(a - c, r), bx = Vector3.Dot(b - c, r);
+            float az = Vector3.Dot(a - c, n), bz = Vector3.Dot(b - c, n);
+            if (Mathf.Min(ax, bx) > w + reach || Mathf.Max(ax, bx) < -w - reach) return false;
+            if (Mathf.Min(az, bz) > TrenchDepthMetres + reach || Mathf.Max(az, bz) < -reach) return false;
+            return true;
+        }
+
+        // ------ The ants in the cut ------
+        private void GatherAnts(AntColonySim sim, Matrix4x4 trayToWorld)
+        {
+            for (int i = 0; i < Slots; i++) antCounts[i] = 0;
+            Vector3 c = cutCentre, r = cutRight, n = cutNormal;
+            float w = cutWidth * 0.5f;
+            float length = 0.011f;
+            foreach (TunnelAnt a in tunnels.Ants)
+            {
+                Vector3 pos, fwd;
+                float radius;
+                tunnels.AntPose(a, out pos, out fwd, out radius);
+                Vector3 shown;
+                if (!OnFace(pos, radius, c, r, n, w, out shown)) continue;
+                int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
+                int slot = (a.Soldier ? AntFrames : 0) + frame;
+                float scale = a.Soldier ? 0.013f : length;
+                AddAnt(slot, trayToWorld * Basis(shown, Vector3.up, fwd, scale), a.Soldier ? AntColonyRenderer.SoldierColour : AntColonyRenderer.ForagerColour);
+            }
+            // The queen rests in the founding chamber while she's home (not out founding a new nest).
+            bool queenOut = sim.Queen != null && sim.Queen.Active && !sim.Queen.Digging;
+            if (!queenOut)
+            {
+                foreach (TunnelNetwork net in tunnels.Networks)
+                {
+                    if (net.FoundingChamber < 0 || net.Nodes[net.FoundingChamber].Broken) continue;
+                    TunnelNode ch = net.Nodes[net.FoundingChamber];
+                    TunnelNode next = net.Nodes[Mathf.Min(net.FoundingChamber + 1, net.Nodes.Count - 1)];
+                    Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f) + Vector3.down * ch.R * 0.85f;
+                    Vector3 shown;
+                    if (OnFace(mid, ch.R, c, r, n, w, out shown))
+                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, (next.P - ch.P).normalized, 0.02f), AntColonyRenderer.QueenColour);
+                    break;
+                }
+            }
+        }
+
+        private void AddAnt(int slot, Matrix4x4 m, Color colour)
+        {
+            int k = antCounts[slot];
+            if (k >= MaxPerSlot) return;
+            antMatrices[slot][k] = m;
+            antColours[slot][k] = colour;
+            antCounts[slot] = k + 1;
+        }
+
+        // How many ants the cut shows now (for checks).
+        public int AntsShown
+        {
+            get { int t = 0; for (int i = 0; i < Slots; i++) t += antCounts[i]; return Cutting ? t : 0; }
+        }
+
+        public int SegmentsShown { get { return Cutting ? segmentCount : 0; } }
+
+        // An ant inside a tunnel that crosses a face is shown on that face (just in front of it).
+        private bool OnFace(Vector3 p, float radius, Vector3 c, Vector3 r, Vector3 n, float w, out Vector3 shown)
+        {
+            float x = Vector3.Dot(p - c, r), z = Vector3.Dot(p - c, n);
+            float reach = radius + 0.002f;
+            const float lift = 0.0012f;
+            shown = p;
+            // Behind the back face.
+            if (Mathf.Abs(x) <= w && z <= 0f && z > -reach)
+            {
+                shown = p - n * z + n * lift;
+                return true;
+            }
+            // Beside a side face.
+            if (z >= 0f && z <= TrenchDepthMetres && Mathf.Abs(x) > w && Mathf.Abs(x) < w + reach)
+            {
+                float s = Mathf.Sign(x);
+                shown = p - r * (x - s * w) - r * s * lift;
+                return true;
+            }
+            return false;
+        }
+
+        private static Matrix4x4 Basis(Vector3 pos, Vector3 up, Vector3 forward, float scale)
+        {
+            Vector3 f = forward - up * Vector3.Dot(forward, up);
+            if (f.sqrMagnitude < 1e-6f) f = Vector3.forward;
+            f.Normalize();
+            // Tilt with the tunnel's slope (pitch), keeping it upright otherwise.
+            Vector3 along = forward.sqrMagnitude > 1e-6f ? forward.normalized : f;
+            Vector3 right = Vector3.Cross(up, f).normalized;
+            Vector3 u = Vector3.Cross(along, right).normalized;
+            var m = new Matrix4x4();
+            m.SetColumn(0, right * scale);
+            m.SetColumn(1, u * scale);
+            m.SetColumn(2, along * scale);
+            m.SetColumn(3, new Vector4(pos.x, pos.y, pos.z, 1));
+            return m;
+        }
+
+        // ------ Drawing ------
+        private void DrawOnTray(SandboxVRCamera camera, CommandBuffer buffer)
+        {
+            if (!Cutting || faceMaterial == null || Mode == null || Mode.VRCamera == null || Mode.VRCamera.Placement == null) return;
+            Matrix4x4 trayToWorld = Mode.VRCamera.Placement.localToWorldMatrix;
+            Vector4 light = LightDirection();
+            faceBlock.SetVectorArray("_Seg", segments);
+            faceBlock.SetFloat("_SegCount", segmentCount);
+            faceBlock.SetVector("_LightDir", light);
+            buffer.DrawMesh(faceMesh, trayToWorld, faceMaterial, 0, 0, faceBlock);
+
+            for (int slot = 0; slot < Slots; slot++)
+            {
+                int count = antCounts[slot];
+                if (count == 0) continue;
+                Mesh mesh = slot == QueenSlot ? queenMesh : slot >= AntFrames ? antMeshes[1, slot - AntFrames] : antMeshes[0, slot];
+                MaterialPropertyBlock block = antBlocks[slot];
+                block.SetVectorArray("_Color", antColours[slot]);
+                block.SetVector("_LightDir", light);
+                buffer.DrawMeshInstanced(mesh, 0, antMaterial, 0, antMatrices[slot], count, block);
+            }
+        }
+
+        private Vector4 LightDirection()
+        {
+            if (SandboxVRCamera.LightDirectionOverride.sqrMagnitude > 0.5f) return SandboxVRCamera.LightDirectionOverride.normalized;
+            if (keyLight == null)
+            {
+                GameObject go = GameObject.Find(VRRoomLayout.KeyLightName);
+                if (go != null) keyLight = go.transform;
+                else if (RenderSettings.sun != null) keyLight = RenderSettings.sun.transform;
+            }
+            Vector3 toLight = keyLight != null ? -keyLight.forward : (Quaternion.Euler(VRRoomLayout.DefaultKeyLightEuler) * Vector3.back);
+            return toLight.normalized;
+        }
+    }
+}

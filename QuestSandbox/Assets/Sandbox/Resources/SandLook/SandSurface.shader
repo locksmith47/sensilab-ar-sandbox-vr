@@ -56,6 +56,17 @@ Shader "Hidden/Sandbox/SandSurface"
 	// Contour lines over real imagery: x on, y metres between major lines, z minor divisions (minor lines + 1),
 	// w line width in pixels.
 	float4 _SandContours;
+	// The ant nest cutaway (AntNestCutaway): sand inside its box is cut away. _SandCutMatrix maps world space into
+	// the box (inside: |x| < 1, 0 < z < 1, any y). Only compiled in while a cut is on (global keyword SANDBOX_CUT),
+	// so the sand keeps early depth testing the rest of the time.
+	float4x4 _SandCutMatrix;
+	void SandCut(float3 world)
+	{
+	#ifdef SANDBOX_CUT
+		float3 q = mul(_SandCutMatrix, float4(world, 1)).xyz;
+		if (abs(q.x) < 1 && q.z > 0 && q.z < 1) discard;
+	#endif
+	}
 
 	float3 ContourLines(float3 colour, float metresAboveBed)
 	{
@@ -240,6 +251,7 @@ Shader "Hidden/Sandbox/SandSurface"
 
 	fixed4 fragSand(v2f i) : SV_Target
 	{
+		SandCut(i.worldPos);
 		float3 albedo = SandAlbedo(i.uv);
 		float grain = dot(albedo, float3(0.3, 0.5, 0.2)) / max(1e-3, dot(_SandTint.rgb, float3(0.3, 0.5, 0.2)));
 		float3 image = tex2D(_SandImageTex, i.imageUV).rgb;
@@ -264,6 +276,7 @@ Shader "Hidden/Sandbox/SandSurface"
 
 	fixed4 fragShade(v2f i) : SV_Target
 	{
+		SandCut(i.worldPos);
 		float shade = lerp(1, SandLighting(i.normal), _OverlayShading);
 		// Dug plain sand darkens the contour map over it too (the sand under a 90% map barely shows).
 		if (_SandLayers.x > 0 && _SandLayers.z <= 0)
@@ -291,6 +304,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			#pragma vertex vert
 			#pragma fragment fragSand
 			#pragma target 4.5
+			#pragma multi_compile _ SANDBOX_CUT
 			ENDCG
 		}
 
@@ -306,6 +320,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			#pragma vertex vert
 			#pragma fragment fragShade
 			#pragma target 4.5
+			#pragma multi_compile _ SANDBOX_CUT
 			ENDCG
 		}
 
@@ -322,6 +337,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			#pragma vertex vert
 			#pragma fragment fragSand
 			#pragma target 4.5
+			#pragma multi_compile _ SANDBOX_CUT
 			ENDCG
 		}
 	}

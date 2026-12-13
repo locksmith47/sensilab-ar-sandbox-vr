@@ -11,7 +11,8 @@ namespace ARSandbox
 {
     // A wooden shelf along the outside of the tray's right wall that all the held tools rest on (their resting
     // place, where they go back to when let go near it or when they fall off the tray). From the near end: trowel,
-    // rake, bucket, then the garden's seed packet, watering can and sun (shown only in gardening mode). Long tools
+    // rake, bucket, then the garden's seed packet, watering can and sun (shown only in gardening mode) and the ant
+    // nest cutaway frame (ant colony mode only). Long tools
     // lie across it; the rest stand on it. Built at startup and moves with the tray, so no Set Up VR rerun.
     public class ToolShelf : MonoBehaviour
     {
@@ -24,9 +25,9 @@ namespace ARSandbox
         public Color WoodColour = new Color(0.62f, 0.45f, 0.28f);
 
         // Order along the shelf, nearest the user first (type names, so the garden's tools needn't be known here).
-        private static readonly string[] Order = { "SpadeTool", "RakeTool", "BucketTool", "SeedPacketTool", "WateringCanTool", "SunTool" };
+        private static readonly string[] Order = { "SpadeTool", "RakeTool", "BucketTool", "SeedPacketTool", "WateringCanTool", "SunTool", "AntCutawayTool" };
         // Kept standing up; anything else longer than LieDownLongerThan lies down.
-        private static readonly string[] Upright = { "BucketTool", "SeedPacketTool", "WateringCanTool", "SunTool" };
+        private static readonly string[] Upright = { "BucketTool", "SeedPacketTool", "WateringCanTool", "SunTool", "AntCutawayTool" };
         private const float LieDownLongerThan = 0.2f;
 
         public Vector3 ShelfCentreLocal { get; private set; }

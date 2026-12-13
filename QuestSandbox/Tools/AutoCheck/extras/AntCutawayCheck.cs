@@ -1,0 +1,334 @@
+// AntCutawayCheck.cs - a driver for AutoCheck runs of the ant nest cutaway. NOT part of the project: copy it into
+// the checked copy's Assets (e.g. Assets/_AntCutawayCheck/AntCutawayCheck.cs) and set SANDBOX_CUTCHECK=1, then run
+//   autocheck.ps1 -Mode capture -NoEdits -SetUpVR -WarmupFrames 3600
+// (-SetUpVR: the committed scene has no bucket, and the cutaway frame is a copy of it.) It turns Ant Colony mode
+// on, lets the colony dig for a while, logs the tunnels (nests, nodes, chambers, ants at home and in the tunnels,
+// costs), then stands the cutaway frame in the sand next to the nest and saves screenshots of the cut from the
+// open side, close up, from where you'd stand, and from the other side (the cut should flip), plus the shelf and
+// the panel. Then it digs the sand down onto a tunnel away from the nest and checks a new hole opens there, and
+// that the foragers can use it. Screenshots go to SANDBOX_CUTCHECK_OUT (default: the current folder).
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+using System.IO;
+using UnityEngine;
+
+namespace ARSandbox.AntColony
+{
+    public class AntCutawayCheck : MonoBehaviour
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (System.Environment.GetEnvironmentVariable("SANDBOX_CUTCHECK") != "1") return;
+            new GameObject("AntCutawayCheck").AddComponent<AntCutawayCheck>();
+        }
+
+        int frame;
+        AntColonyMode mode;
+        AntNestCutaway cut;
+        string outDir;
+        float maxTunnel, maxCut, sumTunnel, sumCut;
+        int samples;
+        Vector2 digAt;
+        Vector3 digNode;
+        int holesBefore, digTries;
+        bool digging;
+
+        void Start()
+        {
+            outDir = System.Environment.GetEnvironmentVariable("SANDBOX_CUTCHECK_OUT");
+            if (string.IsNullOrEmpty(outDir)) outDir = Directory.GetCurrentDirectory();
+            Directory.CreateDirectory(outDir);
+        }
+
+        void Update()
+        {
+            frame++;
+            if (frame == 10)
+            {
+                mode = AntColonyMode.Instance != null ? AntColonyMode.Instance : FindFirstObjectByType<AntColonyMode>(FindObjectsInactive.Include);
+                if (mode == null) { Debug.LogError("[CutCheck] no AntColonyMode"); return; }
+                mode.SetShowScent(false);
+                mode.SetWaterLevel(0.15f);
+                mode.Open();
+                cut = mode.GetComponent<AntNestCutaway>();
+                Debug.Log("[CutCheck] ant colony on: " + mode.isActiveAndEnabled + "; cutaway " + (cut != null) + "; frame tool " + (cut != null && cut.Tool != null));
+            }
+            if (mode == null || mode.Sim == null || cut == null) return;
+            var sim = mode.Sim;
+            if (frame > 200)
+            {
+                maxTunnel = Mathf.Max(maxTunnel, cut.LastTunnelMs);
+                maxCut = Mathf.Max(maxCut, cut.LastCutMs);
+                sumTunnel += cut.LastTunnelMs;
+                sumCut += cut.LastCutMs;
+                samples++;
+            }
+            if (frame % 360 == 0) Log();
+            if (frame == 400) { Overview("c0400"); Shelf("c0400"); }
+            if (cut.Tool == null) { if (frame == 400) Debug.LogError("[CutCheck] no cutaway frame (no bucket in the scene? run with -SetUpVR)"); return; }
+
+            // Stand the frame through the founding chamber, side on to the near edge, and look from the near side.
+            if (frame == 1500) PlaceThroughChamber();
+            if (frame == 1510) { CutShots("c1510"); Log(); }
+            if (frame == 1700) { CutShots("c1700"); Overview("c1700"); Panel("c1700"); }
+            // From the far side: the open side should follow.
+            if (frame == 1800) LookFrom(true);
+            if (frame == 1810) { CutShots("c1810_far", true); Log(); LookFrom(false); }
+            // Turned 90 degrees, through the chamber again.
+            if (frame == 1900) PlaceThroughChamber(90f);
+            if (frame == 1910) CutShots("c1910_turned");
+
+            // Held: lifted out of the sand, no cut; pushed back in, cut.
+            if (frame == 2000)
+            {
+                cut.Tool.DebugPickUp(false);
+                cut.Tool.transform.position += cut.Tool.transform.up * 0.3f;
+            }
+            if (frame == 2005) Debug.Log("[CutCheck] lifted 30 cm while held: cutting " + cut.Cutting);
+            if (frame == 2010) { cut.Tool.transform.position -= cut.Tool.transform.up * 0.3f; }
+            if (frame == 2015) Debug.Log("[CutCheck] pushed back in while held: cutting " + cut.Cutting);
+            if (frame == 2020) { cut.Tool.DebugLetGo(); }
+            if (frame == 2030) Debug.Log("[CutCheck] let go over the sand: placed " + cut.Tool.Placed + ", cutting " + cut.Cutting);
+
+            // Dig down onto a tunnel away from the nest: a hole should open there.
+            if (frame == 2100) StartDig();
+            if (digging && frame > 2100 && frame % 15 == 0) DigStep();
+            if (frame == 2900) { Log(); HoleShots("c2900_hole"); }
+            if (frame == 3400) { Log(); HoleShots("c3400_hole"); LogHoleUse(); CutShots("c3400"); }
+            if (frame == 3500)
+            {
+                cut.Tool.ResetPlace();
+                Debug.Log("[CutCheck] frame back to the shelf: cutting " + cut.Cutting);
+            }
+            if (frame == 3510) { Overview("c3510_reset"); Log(); }
+        }
+
+        // ------ Placing the frame ------
+        TunnelNetwork Network()
+        {
+            foreach (var n in cut.Tunnels.Networks) return n;
+            return null;
+        }
+
+        Vector3 ChamberLocal()
+        {
+            var net = Network();
+            if (net == null || net.FoundingChamber < 0) return Vector3.zero;
+            return Vector3.Lerp(net.Nodes[net.FoundingChamber].P, net.Nodes[net.FoundingChamber + 1].P, 0.5f);
+        }
+
+        void PlaceThroughChamber(float yaw = 0f)
+        {
+            Vector3 c = ChamberLocal();
+            // A little behind the chamber's middle, so the cut goes through it.
+            Vector3 normal = Quaternion.Euler(0, yaw, 0) * Vector3.back;
+            Vector3 at = c - normal * 0.002f;
+            cut.Tool.PlaceAt(new Vector3(at.x, at.z, yaw));
+            LookFrom(false);
+            Debug.Log("[CutCheck] frame placed at (" + at.x.ToString("F3") + ", " + at.z.ToString("F3") + ") yaw " + yaw + " through the founding chamber at height " + c.y.ToString("F3"));
+        }
+
+        // Look (for the open side) from in front of the frame (or behind it).
+        void LookFrom(bool far)
+        {
+            Transform t = cut.Tool.transform;
+            Vector3 front = -t.forward;   // the frame's local -Z
+            AntNestCutaway.ViewFromOverride = t.position + (far ? -front : front) * 0.6f + mode.VRCamera.Placement.up * 0.4f;
+        }
+
+        // ------ Digging ------
+        void StartDig()
+        {
+            var net = Network();
+            if (net == null) { Debug.LogWarning("[CutCheck] no tunnels to dig to"); return; }
+            // The node furthest from the nest that is still whole, not too deep.
+            float best = 0;
+            Vector3 nest = cut.Tunnels.ToLocal(net.Nest.Pos, 0);
+            foreach (var node in net.Nodes)
+            {
+                if (node.Broken || node.Chamber) continue;
+                float surface = sim().HeightAt(cut.Tunnels.ToSim(node.P));
+                if (surface - node.P.y > 0.03f) continue;
+                float d = new Vector2(node.P.x - nest.x, node.P.z - nest.z).magnitude;
+                if (d > best) { best = d; digNode = node.P; }
+            }
+            if (best <= 0) { Debug.LogWarning("[CutCheck] no tunnel node to dig to"); return; }
+            digAt = cut.Tunnels.ToSim(digNode);
+            holesBefore = cut.Tunnels.HolesOpened;
+            digging = true;
+            Debug.Log("[CutCheck] digging down to a tunnel " + (best * 100).ToString("F1") + " cm from the nest, at height " + digNode.y.ToString("F3") + " under " + (sim().HeightAt(digAt) - digNode.y).ToString("F3") + " m of sand");
+        }
+
+        AntColonySim sim() { return mode.Sim; }
+
+        void DigStep()
+        {
+            var s = sim();
+            float surface = s.HeightAt(digAt);
+            if (cut.Tunnels.HolesOpened > holesBefore || digTries > 40)
+            {
+                digging = false;
+                Debug.Log("[CutCheck] dug " + digTries + " times: surface " + surface.ToString("F3") + " vs tunnel " + digNode.y.ToString("F3") + "; holes opened " + holesBefore + " -> " + cut.Tunnels.HolesOpened + ", nests now " + s.Nests.Count);
+                return;
+            }
+            if (surface < digNode.y + 0.002f) return;   // waiting for the hole check
+            var ds = FindFirstObjectByType<DepthSource>();
+            ds.ApplyBrush(new Vector2(digAt.x / s.Width, digAt.y / s.Height), 0.02f, -0.03f);
+            digTries++;
+        }
+
+        void LogHoleUse()
+        {
+            var s = sim();
+            int nearHoles = 0;
+            foreach (var net in cut.Tunnels.Networks)
+                foreach (var h in net.Holes)
+                    foreach (var a in s.Foragers)
+                        if ((a.Pos - h.Pos).sqrMagnitude < 15f * 15f) nearHoles++;
+            Debug.Log("[CutCheck] foragers within 6 cm of an opened hole: " + nearHoles);
+        }
+
+        // ------ Logging ------
+        void Log()
+        {
+            var t = cut.Tunnels;
+            int nodes = 0, chambers = 0, broken = 0, holes = 0;
+            float deepest = 0;
+            foreach (var n in t.Networks)
+            {
+                holes += n.Holes.Count;
+                foreach (var node in n.Nodes)
+                {
+                    nodes++;
+                    if (node.Chamber) chambers++;
+                    if (node.Broken) broken++;
+                    deepest = Mathf.Max(deepest, n.SurfaceAtNest - node.P.y);
+                }
+            }
+            var sim = mode.Sim;
+            Debug.Log(string.Format("[CutCheck] frame {0} sim t={1:F1}s: {2} networks, {3} nodes ({4} chamber nodes, {5} dug away), deepest {6:F1} cm, holes {7} (opened {8}); at home {9}, in tunnels {10}; ants out {11}; nests in sim {12}; cutting {13}, segments shown {14}, ants shown {15}; tunnel ms {16:F3} (avg {17:F3}, max {18:F3}), cut ms {19:F3} (avg {20:F3}, max {21:F3}); sim tick {22:F2} ms",
+                frame, sim.Time, t.Networks.Count, nodes, chambers, broken, deepest * 100, holes, t.HolesOpened, t.AntsAtHome, t.Ants.Count, sim.FieldForagers, sim.Nests.Count,
+                cut.Cutting, cut.SegmentsShown, cut.AntsShown, cut.LastTunnelMs, samples > 0 ? sumTunnel / samples : 0, maxTunnel, cut.LastCutMs, samples > 0 ? sumCut / samples : 0, maxCut, mode.LastTickMs));
+        }
+
+        // ------ Pictures ------
+        Camera Cam()
+        {
+            var camGo = GameObject.Find("AutoCheck Camera");
+            return camGo != null ? camGo.GetComponent<Camera>() : null;
+        }
+
+        void CutShots(string prefix, bool far = false)
+        {
+            var cam = Cam();
+            if (cam == null) { Debug.LogWarning("[CutCheck] no capture camera"); return; }
+            Transform t = cut.Tool.transform;
+            Transform p = mode.VRCamera.Placement;
+            Vector3 front = (far ? t.forward : -t.forward);
+            Vector3 foot = cut.Tool.FootWorld + p.up * 0.035f;
+            float fov = cam.fieldOfView;
+            bool ortho = cam.orthographic;
+            cam.orthographic = false;
+            cam.fieldOfView = 40f;
+            Shot(cam, prefix + "_cut", foot + front * 0.32f + p.up * 0.22f, foot, p.up);
+            Shot(cam, prefix + "_cutclose", foot + front * 0.16f + p.up * 0.07f, foot, p.up);
+            Shot(cam, prefix + "_cutangle", foot + (front + t.right * 0.7f).normalized * 0.3f + p.up * 0.25f, foot, p.up);
+            cam.fieldOfView = fov;
+            cam.orthographic = ortho;
+        }
+
+        void HoleShots(string prefix)
+        {
+            var cam = Cam();
+            if (cam == null) return;
+            Transform p = mode.VRCamera.Placement;
+            Vector3 at = p.TransformPoint(cut.Tunnels.ToLocal(digAt, sim().HeightAt(digAt)));
+            float fov = cam.fieldOfView;
+            bool ortho = cam.orthographic;
+            cam.orthographic = false;
+            cam.fieldOfView = 40f;
+            Shot(cam, prefix + "_front", at - p.forward * 0.18f + p.up * 0.16f, at, p.up);
+            Shot(cam, prefix + "_above", at + p.up * 0.25f - p.forward * 0.03f, at, p.forward);
+            cam.fieldOfView = fov;
+            cam.orthographic = ortho;
+        }
+
+        void Overview(string prefix)
+        {
+            var cam = Cam();
+            var vr = mode.VRCamera;
+            if (cam == null || vr == null || vr.Placement == null) return;
+            Transform p = vr.Placement;
+            Vector2 size = vr.SandpitSizeMetres();
+            bool wasOrtho = cam.orthographic;
+            float fov = cam.fieldOfView;
+            cam.orthographic = false;
+            cam.fieldOfView = 60f;
+            Vector3 c = p.TransformPoint(new Vector3(0, 0.03f, 0));
+            Shot(cam, prefix + "_standing", p.TransformPoint(new Vector3(0, 0.75f, -size.y * 0.5f - 0.4f)), c, p.up);
+            cam.orthographic = wasOrtho;
+            cam.fieldOfView = fov;
+        }
+
+        void Shelf(string prefix)
+        {
+            var cam = Cam();
+            var shelf = FindFirstObjectByType<ToolShelf>();
+            if (cam == null || shelf == null) return;
+            Transform p = mode.VRCamera.Placement;
+            Vector3 c = shelf.transform.TransformPoint(shelf.ShelfCentreLocal);
+            float fov = cam.fieldOfView;
+            cam.fieldOfView = 55f;
+            Shot(cam, prefix + "_shelf", c + p.right * 0.7f + p.up * 0.45f, c + p.up * 0.08f, p.up);
+            cam.fieldOfView = fov;
+        }
+
+        void Panel(string prefix)
+        {
+            var cam = Cam();
+            var menus = FindFirstObjectByType<UI_MenuManager>();
+            Canvas canvas = menus != null ? menus.GetComponentInParent<Canvas>() : null;
+            if (cam == null || canvas == null) { Debug.LogWarning("[CutCheck] no panel canvas found"); return; }
+            canvas = canvas.rootCanvas;
+            Transform t = canvas.transform;
+            Vector3[] corners = new Vector3[4];
+            ((RectTransform)t).GetWorldCorners(corners);
+            Vector3 mid = (corners[0] + corners[2]) * 0.5f;
+            float height = Vector3.Distance(corners[0], corners[1]);
+            float dist = height * 0.5f / Mathf.Tan(22.5f * Mathf.Deg2Rad) * 1.15f;
+            bool wasOrtho = cam.orthographic;
+            float fov = cam.fieldOfView;
+            cam.orthographic = false;
+            cam.fieldOfView = 45f;
+            Shot(cam, prefix + "_panel", mid - t.forward * dist, mid, t.up);
+            cam.orthographic = wasOrtho;
+            cam.fieldOfView = fov;
+        }
+
+        void Shot(Camera cam, string name, Vector3 pos, Vector3 target, Vector3 up)
+        {
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(target - pos, up));
+            const int w = 1280, h = 800;
+            var rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
+            rt.antiAliasing = 4;
+            var old = cam.targetTexture;
+            var oldEye = cam.stereoTargetEye;
+            cam.stereoTargetEye = StereoTargetEyeMask.None;
+            cam.targetTexture = rt;
+            cam.Render();
+            cam.targetTexture = old;
+            cam.stereoTargetEye = oldEye;
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            File.WriteAllBytes(Path.Combine(outDir, name + ".png"), tex.EncodeToPNG());
+            Destroy(tex);
+            Debug.Log("[CutCheck] saved " + name + ".png");
+        }
+    }
+}

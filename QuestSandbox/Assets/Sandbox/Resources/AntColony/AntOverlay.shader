@@ -28,6 +28,15 @@ Shader "Hidden/Sandbox/AntOverlay"
 	sampler2D _RippleTex;
 	float4 _RippleTexel;   // xy: one ripple cell in uv
 	float _RippleSlope;
+	// The ant nest cutaway's box (see SandSurface.shader): the water, trails and hills inside it are hidden.
+	float4x4 _SandCutMatrix;
+	void SandCut(float3 world)
+	{
+	#ifdef SANDBOX_CUT
+		float3 q = mul(_SandCutMatrix, float4(world, 1)).xyz;
+		if (abs(q.x) < 1 && q.z > 0 && q.z < 1) discard;
+	#endif
+	}
 
 	struct appdata
 	{
@@ -70,8 +79,10 @@ Shader "Hidden/Sandbox/AntOverlay"
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment fragWater
+			#pragma multi_compile _ SANDBOX_CUT
 			fixed4 fragWater(v2f i) : SV_Target
 			{
+				SandCut(i.world);
 				// A slight glint towards the light, and less see-through at a glancing angle.
 				float3 view = normalize(_WorldSpaceCameraPos - i.world);
 				float3 toLight = length(_LightDir.xyz) > 0.5 ? normalize(_LightDir.xyz) : float3(0, 1, 0);
@@ -103,8 +114,10 @@ Shader "Hidden/Sandbox/AntOverlay"
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment fragScent
+			#pragma multi_compile _ SANDBOX_CUT
 			fixed4 fragScent(v2f i) : SV_Target
 			{
+				SandCut(i.world);
 				float3 s = saturate(tex2D(_MainTex, i.uv).rgb * _Strength);
 				// Food trail yellow-green, alarm red, home trail blue.
 				float3 food = float3(0.95, 0.85, 0.1), alarm = float3(1.0, 0.15, 0.1), home = float3(0.25, 0.55, 1.0);
@@ -129,6 +142,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 			CGPROGRAM
 			#pragma vertex vertHill
 			#pragma fragment fragHill
+			#pragma multi_compile _ SANDBOX_CUT
 
 			sampler2D _DirtTex;
 			float4 _PitSize;
@@ -146,6 +160,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 				float4 vertex : SV_POSITION;
 				float4 color : COLOR;
 				float2 metres : TEXCOORD0;
+				float3 world : TEXCOORD1;
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
 
@@ -157,6 +172,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 				o.vertex = UnityObjectToClipPos(v.vertex);
 				o.metres = v.vertex.xz + _PitSize.xy * 0.5;
+				o.world = mul(unity_ObjectToWorld, v.vertex).xyz;
 				float3 toLight = length(_LightDir.xyz) > 0.5 ? normalize(_LightDir.xyz) : float3(0, 1, 0);
 				float lit = saturate(dot(normalize(UnityObjectToWorldNormal(v.normal)), toLight));
 				o.color = float4(v.color.rgb * (0.45 + 0.65 * lit), v.color.a);
@@ -166,6 +182,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 			fixed4 fragHill(hillOut i) : SV_Target
 			{
 				clip(i.color.a - 0.01);
+				SandCut(i.world);
 				// The ground's dirt (AntGround.shader), and a finer layer of it for grains.
 				float3 dirt = tex2D(_DirtTex, i.metres / 0.22).rgb * 0.5 + tex2D(_DirtTex, i.metres / 0.06).rgb * 0.5;
 				return fixed4(dirt * i.color.rgb, i.color.a);

@@ -122,6 +122,7 @@ namespace ARSandbox.AntColony
             Status = "";
             if (!BuildMainMenuButton()) Debug.LogWarning("[AntColony] Couldn't add the Ant Colony button to the main menu");
             optionsMenu = UI_AntColonyMenu.Build(this, menus);
+            AntNestCutaway.Build(this);     // the nest cutaway frame on the tool shelf (AntNestCutaway.cs)
         }
 
         // A copy of the Wind Simulation button, under it.

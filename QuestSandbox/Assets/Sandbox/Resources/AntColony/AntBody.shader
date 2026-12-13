@@ -11,6 +11,7 @@ Shader "Hidden/Sandbox/AntBody"
 	Properties
 	{
 		_Ambient("Ambient", Range(0, 1)) = 0.5
+		[HideInInspector] _IgnoreCut("Ignore the cutaway", Float) = 0
 	}
 
 	SubShader
@@ -24,10 +25,15 @@ Shader "Hidden/Sandbox/AntBody"
 			#pragma vertex vert
 			#pragma fragment frag
 			#pragma multi_compile_instancing
+			#pragma multi_compile _ SANDBOX_CUT
 			#include "UnityCG.cginc"
 
 			float4 _LightDir;
 			float _Ambient;
+			// The ant nest cutaway's box (see SandSurface.shader): things inside it are hidden, except on a material
+			// with _IgnoreCut (the ants the cutaway shows in the tunnels).
+			float4x4 _SandCutMatrix;
+			float _IgnoreCut;
 
 			UNITY_INSTANCING_BUFFER_START(Props)
 				UNITY_DEFINE_INSTANCED_PROP(float4, _Color)
@@ -45,6 +51,7 @@ Shader "Hidden/Sandbox/AntBody"
 			{
 				float4 vertex : SV_POSITION;
 				float4 color : COLOR;
+				float3 world : TEXCOORD0;
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
 
@@ -61,12 +68,17 @@ Shader "Hidden/Sandbox/AntBody"
 				float d = dot(n, toLight);
 				float lit = d > 0 ? d : -d * 0.6;
 				o.vertex = UnityObjectToClipPos(v.vertex);
+				o.world = mul(unity_ObjectToWorld, v.vertex).xyz;
 				o.color = float4(rgb * (_Ambient + (1 - _Ambient) * lit), 1);
 				return o;
 			}
 
 			fixed4 frag(v2f i) : SV_Target
 			{
+			#ifdef SANDBOX_CUT
+				float3 q = mul(_SandCutMatrix, float4(i.world, 1)).xyz;
+				if (_IgnoreCut < 0.5 && abs(q.x) < 1 && q.z > 0 && q.z < 1) discard;
+			#endif
 				return fixed4(i.color.rgb, 1);
 			}
 			ENDCG
