@@ -149,7 +149,7 @@ namespace ARSandbox.AntColony
             {
                 if (node.Broken || node.Chamber) continue;
                 float surface = sim().HeightAt(cut.Tunnels.ToSim(node.P));
-                if (surface - node.P.y > 0.03f) continue;
+                if (surface - node.P.y > 0.04f) continue;
                 float d = new Vector2(node.P.x - nest.x, node.P.z - nest.z).magnitude;
                 if (d > best) { best = d; digNode = node.P; }
             }

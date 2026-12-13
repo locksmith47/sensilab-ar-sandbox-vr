@@ -29,6 +29,7 @@ namespace ARSandbox.AntColony
         // The trench: as wide as the frame, this deep on the viewer's side.
         public float TrenchDepthMetres = 0.11f;
         public int Columns = 64;
+        public float TopLipMetres = 0.0025f;
         public int MaxSegments = 96;
         // For checks: where to look from (world), instead of the main camera.
         public static Vector3? ViewFromOverride;
@@ -285,7 +286,8 @@ namespace ARSandbox.AntColony
                 Vector3 p = Vector3.Lerp(a, b, (float)i / columns);
                 bool on = OnPit(p);
                 Vector3 q = ClampToPit(p);
-                float top = on ? Mathf.Max(0.0005f, HeightAtLocal(sim, q)) : 0f;
+                // A little above the sand, so no gap shows between the face and the sand's edge behind it.
+                float top = on ? Mathf.Max(0.0005f, HeightAtLocal(sim, q) + TopLipMetres) : 0f;
                 verts.Add(new Vector3(q.x, 0f, q.z));
                 verts.Add(new Vector3(q.x, top, q.z));
                 normals.Add(facing); normals.Add(facing);

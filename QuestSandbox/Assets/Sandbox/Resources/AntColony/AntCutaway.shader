@@ -104,9 +104,9 @@ Shader "Hidden/Sandbox/AntCutaway"
 				float3 loam = float3(0.40, 0.29, 0.19);
 				float3 col = lerp(sandy, loam, (1 - smoothstep(0.003, 0.013, depth)) * 0.75);
 				col *= lerp(0.8, 1.15, grain);
-				float2 cell = floor(uv * 420);
-				float grit = Hash(cell + 17.0);
-				col *= grit > 0.965 ? 0.62 : (grit < 0.03 ? 1.22 : 1);
+				// Grit: a few small soft pebbles, not a grid.
+				float speck = Noise(uv * 700 + 11.3);
+				col *= 1 - smoothstep(0.78, 0.9, speck) * 0.3 + smoothstep(0.85, 0.95, Noise(uv * 520 + 3.7)) * 0.15;
 				col *= lerp(1, 0.78, saturate(depth / 0.09));
 				if (floorFace) col *= 0.62;
 				// A thin dark line where the face meets the surface.

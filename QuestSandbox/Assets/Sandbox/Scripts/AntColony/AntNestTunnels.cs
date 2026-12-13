@@ -55,6 +55,7 @@ namespace ARSandbox.AntColony
         public float WalkPhase;         // metres walked (for the walk frames)
         public int Variant;
         public bool Soldier;
+        public float StopAt = 2f;       // rests partway along a gallery at this T
     }
 
     public class AntNestTunnels
@@ -209,11 +210,10 @@ namespace ARSandbox.AntColony
                 int a = AddNode(n, last, tip.P + d * ChamberRadius * 0.8f + Vector3.down * 0.002f, ChamberRadius * 1.15f, true, depthNow);
                 AddNode(n, a, n.Nodes[a].P + d * ChamberRadius * 1.8f, ChamberRadius * 1.15f, true, depthNow);
                 n.FoundingChamber = a;
-                n.Nodes[a + 1].DeadEnd = true;
                 return;
             }
-            float angle = (last * 1.3f + n.Nest.Pos.x) % (Mathf.PI * 2f);
-            Vector3 step = new Vector3(Mathf.Cos(angle) * 0.35f, -1f, Mathf.Sin(angle) * 0.35f).normalized * StepMetres * 0.8f;
+            float angle = (last * 0.5f + n.Nest.Pos.x * 0.37f) % (Mathf.PI * 2f);
+            Vector3 step = new Vector3(Mathf.Cos(angle), -1.1f, Mathf.Sin(angle)).normalized * StepMetres;
             AddNode(n, last, tip.P + step, TunnelRadius, false, targetDepth);
         }
 
@@ -309,25 +309,39 @@ namespace ARSandbox.AntColony
             if (surface - (p.y + r) < MinCover) return false;
             if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) return false;
             Vector3 a = n.Nodes[from].P;
+            Near(n, from);
             foreach (TunnelNetwork other in Networks)
             {
                 for (int i = 0; i < other.Nodes.Count; i++)
                 {
                     TunnelNode o = other.Nodes[i];
-                    if (other == n && (i == from || o.Parent == from || i == n.Nodes[from].Parent)) continue;
-                    float clear = r + o.R + 0.004f;
-                    if (o.Parent >= 0)
+                    // Its own neighbours (two links away) are meant to be close.
+                    if (other == n && near.Contains(i)) continue;
+                    float clear = r + o.R + 0.0025f;
+                    if (o.Parent >= 0 && !(other == n && near.Contains(o.Parent)))
                     {
-                        Vector3 b = other.Nodes[o.Parent].P;
-                        if (SegmentDistance(p, o.P, b) < clear) return false;
+                        if (SegmentDistance(p, o.P, other.Nodes[o.Parent].P) < clear) return false;
                     }
                     else if ((o.P - p).sqrMagnitude < clear * clear) return false;
-                    // And the new tunnel itself shouldn't cut through another node.
-                    if (other != n || (i != from && o.Parent != from && i != n.Nodes[from].Parent))
-                        if (SegmentDistance(o.P, a, p) < clear) return false;
+                    // And the new tunnel itself shouldn't cut through another one's node.
+                    if (SegmentDistance(o.P, a, p) < clear) return false;
                 }
             }
             return true;
+        }
+
+        private readonly List<int> near = new List<int>(16);
+
+        // `from`, its neighbours and theirs.
+        private void Near(TunnelNetwork n, int from)
+        {
+            near.Clear();
+            near.Add(from);
+            foreach (int l in n.Nodes[from].Links)
+            {
+                if (!near.Contains(l)) near.Add(l);
+                foreach (int m in n.Nodes[l].Links) if (!near.Contains(m)) near.Add(m);
+            }
         }
 
         public static float SegmentDistance(Vector3 p, Vector3 a, Vector3 b)
@@ -390,7 +404,9 @@ namespace ARSandbox.AntColony
         // ------ Ants at home ------
         private void UpdateAnts(float dt, int home)
         {
-            int target = Networks.Count == 0 ? 0 : Mathf.Min(MaxTunnelAnts, home);
+            int nodes = 0;
+            foreach (TunnelNetwork n in Networks) nodes += n.Nodes.Count;
+            int target = Networks.Count == 0 ? 0 : Mathf.Min(Mathf.Min(MaxTunnelAnts, home), nodes * 2);
             for (int i = Ants.Count - 1; i >= 0; i--)
                 if (!Networks.Contains(Ants[i].Net) || i >= target) Ants.RemoveAt(i);
             while (Ants.Count < target)
@@ -431,11 +447,16 @@ namespace ARSandbox.AntColony
                 a.T = 0f;
                 if (node.Chamber && Rand() < 0.5f) a.Pause = Rand(0.5f, 4f);
                 if (pick == at) { a.T = 1f; a.Pause = Rand(0.5f, 2f); return; }
+                // In a gallery, stop somewhere along it, spread across its floor.
+                a.StopAt = node.Chamber && nodes[pick].Chamber && Rand() < 0.7f ? Rand(0.1f, 0.9f) : 2f;
+                if (a.StopAt < 1f) a.Side = Rand(-1f, 1f);
             }
             float len = Mathf.Max(0.001f, Vector3.Distance(nodes[a.From].P, nodes[a.To].P));
             float move = a.Speed * dt;
+            float before = a.T;
             a.T = Mathf.Min(1f, a.T + move / len);
             a.WalkPhase += move;
+            if (before < a.StopAt && a.T >= a.StopAt) { a.T = a.StopAt; a.StopAt = 2f; a.Pause = Rand(1f, 5f); }
         }
 
         // Where an ant stands (tray-local, on the tunnel floor) and which way it faces.
@@ -451,7 +472,7 @@ namespace ARSandbox.AntColony
             Vector3 side = Vector3.Cross(Vector3.up, forward);
             if (side.sqrMagnitude < 1e-6f) side = Vector3.right;
             side.Normalize();
-            float across = a.Side * radius * 0.45f;
+            float across = a.Side * radius * (radius > TunnelRadius * 1.5f ? 0.75f : 0.4f);
             float floor = Mathf.Sqrt(Mathf.Max(0f, radius * radius - across * across));
             pos = centre + side * across + Vector3.down * floor * 0.92f;
         }
