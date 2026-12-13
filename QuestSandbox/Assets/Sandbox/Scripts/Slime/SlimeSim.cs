@@ -31,6 +31,7 @@ namespace ARSandbox.Slime
         // Agents running now, how many a restart begins with, and the most there's room for.
         public int AgentCount { get; private set; }
         public int StartAgents { get; private set; }
+        public bool StartedEmpty { get; private set; }
         public int Capacity { get; private set; }
         public bool HasTerrain { get; private set; }
 
@@ -177,16 +178,20 @@ namespace ARSandbox.Slime
             shader.SetVector("SpeciesSplit", new Vector4(1f / n, 2f / n, 3f / n, 2f));
         }
 
-        // Every agent back in the middle; trails cleared.
-        public void Restart()
+        // Trails cleared, and every agent back in the middle or (empty) none at all until some are added.
+        public void Restart(bool empty = false)
         {
-            AgentCount = StartAgents;
+            StartedEmpty = empty;
+            AgentCount = empty ? 0 : StartAgents;
             nextSlot = AgentCount % Capacity;
             stepTime = 0;
             SetCommon();
             shader.SetFloat("SpawnRadius", SpawnRadius);
-            shader.SetBuffer(kInit, "Agents", agents);
-            shader.Dispatch(kInit, AgentGroups, 1, 1);
+            if (AgentCount > 0)
+            {
+                shader.SetBuffer(kInit, "Agents", agents);
+                shader.Dispatch(kInit, AgentGroups, 1, 1);
+            }
             foreach (RenderTexture t in new[] { trailA, trailB })
             {
                 shader.SetTexture(kClear, "TrailOut", t);
@@ -200,10 +205,13 @@ namespace ARSandbox.Slime
             }
         }
 
-        // Shares the agents out between SpeciesCount species again (where they are).
-        public void ReassignSpecies()
+        // SpeciesCount has changed: shares the agents out between the species again (where they are). Agents of
+        // species under keepBelow stay what they are.
+        public void ReassignSpecies(int keepBelow = 0)
         {
+            if (AgentCount == 0) return;
             SetCommon();
+            shader.SetInt("KeepBelow", keepBelow);
             shader.SetBuffer(kSpecies, "Agents", agents);
             shader.Dispatch(kSpecies, AgentGroups, 1, 1);
         }
@@ -281,7 +289,7 @@ namespace ARSandbox.Slime
             shader.SetBuffer(kUpdate, "Deposits", deposits);
             shader.SetTexture(kUpdate, "TerrainIn", terrain);
             shader.SetTexture(kUpdate, "TrailIn", trailA);
-            shader.Dispatch(kUpdate, AgentGroups, 1, 1);
+            if (AgentCount > 0) shader.Dispatch(kUpdate, AgentGroups, 1, 1);
 
             shader.SetBuffer(kDiffuse, "Deposits", deposits);
             shader.SetTexture(kDiffuse, "TrailIn", trailA);
