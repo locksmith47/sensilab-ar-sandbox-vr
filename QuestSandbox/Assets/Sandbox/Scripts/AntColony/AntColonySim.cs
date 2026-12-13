@@ -144,13 +144,13 @@ namespace ARSandbox.AntColony
         public float EggsPerSecond = 4f;
         // She eats into the store slowly, so it fills up while food is coming in: about this long to finish it.
         public float StoreSeconds = 20f;
-        public int MaxForagers = 1000;          // as big as the colony gets
-        public int MaxSoldiers = 100;
+        public int MaxForagers = 700;           // as big as the colony gets
+        public int MaxSoldiers = 70;
         // With fewer foragers than this she lays from her own reserves, so bad luck doesn't end a young colony.
         public int FewForagers = 20;
         // How much of the colony goes out without being called to food, and how much at most.
         public float OutShare = 0.6f, MostOutShare = 0.9f;
-        public int FieldForagersForSteadySpawn = 250;
+        public int FieldForagersForSteadySpawn = 175;
         public float SteadyAntsPerSecond = 10f;
         public int MaxDeadBodies = 300;
         public float DeadFadeSeconds = 45f;

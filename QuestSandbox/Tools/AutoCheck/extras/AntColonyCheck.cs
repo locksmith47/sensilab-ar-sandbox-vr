@@ -174,7 +174,7 @@ namespace ARSandbox.AntColony
             if (frame == 2640) Panel("a2640");
             if (frame == 2660) PressButtons();
             if (frame == 2940) Panel("a2940_restarted");
-            if (frame == 2400) { Vector2 at = sim.Queen != null ? sim.Queen.Pos : Nest(); sim.SetPopulation(1000, 60); sim.CreateAnts(800, at, 0f); Debug.Log("[AntColonyCheck] stress: 800 more ants by the queen"); }
+            if (frame == 2400) { Vector2 at = sim.Queen != null ? sim.Queen.Pos : Nest(); sim.SetPopulation(sim.MaxForagers, 60); sim.CreateAnts(sim.MaxForagers, at, 0f); Debug.Log("[AntColonyCheck] stress: the whole colony out, by the queen"); }
             if (frame == 2650) { Log(); Overview("a2650"); }
             if (frame == 2700) { sumTick = sumBuild = maxTick = maxBuild = 0; samples = 0; }
             if (frame == 3100) { Log(); Shots("a3100_crowd", sim.Queen != null ? sim.Queen.Pos : Nest(), 0.4f); Overview("a3100"); }
