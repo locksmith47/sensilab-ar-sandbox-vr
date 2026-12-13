@@ -94,6 +94,8 @@ namespace ARSandbox.AntColony
         // fruit have brought home, eaten away as the queen lays (it follows the sim's FoodStore).
         public readonly List<int> Pantry = new List<int>();
         public int MaxPantryItems = 48;
+        public float PantryEatSeconds = 12f;
+        private float nextEaten;
         private readonly HashSet<Agent> carrying = new HashSet<Agent>(), stillCarrying = new HashSet<Agent>();
 
         private const float U = AntColonySim.UnitMetres;
@@ -396,16 +398,26 @@ namespace ARSandbox.AntColony
                 if (node.Broken) continue;
                 Vector2 s = ToSim(node.P);
                 float surface = sim.HeightAt(s);
-                if (surface < node.P.y - node.R * 0.7f) { node.Broken = true; continue; }
+                if (surface < node.P.y - node.R * 0.7f)
+                {
+                    // Dug straight through: the tunnel now opens into the pit, so a hole here leads into whatever
+                    // is left of it.
+                    node.Broken = true;
+                    foreach (int l in node.Links)
+                    {
+                        if (n.Nodes[l].Broken || l == 0) continue;
+                        if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) break;
+                        if (NearHole(n, node.P) || (n.Nest.Pos - s).magnitude * U < HoleSpacingMetres) break;
+                        OpenHole(sim, n, s, l);
+                        break;
+                    }
+                    continue;
+                }
                 if (surface > node.P.y + node.R * 0.8f) continue;
                 // Opened from above: a new hole, unless one is already close by.
                 if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) continue;
                 if (NearHole(n, node.P) || (n.Nest.Pos - s).magnitude * U < HoleSpacingMetres) continue;
-                Nest hole = sim.AddNest(s);
-                hole.StartHeight = -1000f;      // never "dug up" in the sim's eyes; this removes it
-                n.Holes.Add(hole);
-                n.HoleNodes.Add(i);
-                HolesOpened++;
+                OpenHole(sim, n, s, i);
             }
             // Holes close when the tunnel under them is dug away, sand is piled back over them, or water comes up.
             for (int h = n.Holes.Count - 1; h >= 0; h--)
@@ -421,6 +433,15 @@ namespace ARSandbox.AntColony
                     n.HoleNodes.RemoveAt(h);
                 }
             }
+        }
+
+        private void OpenHole(AntColonySim sim, TunnelNetwork n, Vector2 at, int node)
+        {
+            Nest hole = sim.AddNest(at);
+            hole.StartHeight = -1000f;      // never "dug up" in the sim's eyes; this removes it
+            n.Holes.Add(hole);
+            n.HoleNodes.Add(node);
+            HolesOpened++;
         }
 
         private bool NearHole(TunnelNetwork n, Vector3 p)
@@ -452,9 +473,14 @@ namespace ARSandbox.AntColony
             }
             carrying.Clear();
             foreach (Agent a in stillCarrying) carrying.Add(a);
-            // As much as the colony has in store (a forager's load is about one; a fruit piece several).
-            int target = Mathf.Clamp(Mathf.RoundToInt(sim.FoodStore), 0, MaxPantryItems);
-            while (Pantry.Count > target) Pantry.RemoveAt(0);
+            // Eaten slowly (the colony keeps a store; the sim spends its own FoodStore on eggs straight away).
+            while (Pantry.Count > MaxPantryItems) Pantry.RemoveAt(0);
+            if (Pantry.Count > 0 && UnityEngine.Time.time >= nextEaten)
+            {
+                Pantry.RemoveAt(0);
+                nextEaten = UnityEngine.Time.time + PantryEatSeconds * 24f / (24f + Pantry.Count);
+            }
+            else if (Pantry.Count == 0) nextEaten = UnityEngine.Time.time + PantryEatSeconds;
             if (Networks.Count == 0) Pantry.Clear();
         }
 

@@ -11,7 +11,7 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 {
 	Properties
 	{
-		_Strength("Strength", Range(0, 1)) = 0.6
+		_Strength("Strength", Range(0, 1)) = 0.7
 	}
 
 	SubShader
@@ -115,7 +115,9 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 				float rim = pow(1 - saturate(abs(dot(n, view))), 1.5);
 				float3 toLight = length(_LightDir.xyz) > 0.5 ? normalize(_LightDir.xyz) : float3(0, 1, 0);
 				float lit = 0.6 + 0.4 * saturate(dot(n, toLight));
-				float a = i.color.a * _Strength * fade * lerp(0.35, 1, rim);
+				// Strong ones (ants, stores: alpha over 1) are solid shapes; tubes are mostly outline.
+				float body = lerp(lerp(0.35, 1, rim), 1, saturate(i.color.a - 1));
+				float a = saturate(i.color.a * _Strength * fade * body);
 				return fixed4(i.color.rgb * lit, a);
 			}
 			ENDCG

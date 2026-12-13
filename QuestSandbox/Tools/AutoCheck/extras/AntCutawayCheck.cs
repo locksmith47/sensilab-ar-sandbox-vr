@@ -32,7 +32,8 @@ namespace ARSandbox.AntColony
         Vector2 digAt;
         Vector3 digNode;
         int holesBefore, digTries;
-        bool digging;
+        bool digging, queenPlaced;
+        int lookAgainAt = -1;
 
         void Start()
         {
@@ -56,6 +57,10 @@ namespace ARSandbox.AntColony
             }
             if (mode == null || mode.Sim == null || cut == null) return;
             var sim = mode.Sim;
+            // The colony waits for a queen to be set down: put her on the high ground.
+            if (!queenPlaced && sim.HeightsReady && frame > 20) { queenPlaced = true; mode.PlaceQueenForMe(); Debug.Log("[CutCheck] queen placed at frame " + frame); }
+            // The frame turns on the frame after it's placed: look from its front again once it has.
+            if (frame == lookAgainAt) LookFrom(false);
             if (frame > 200)
             {
                 maxTunnel = Mathf.Max(maxTunnel, cut.LastTunnelMs);
@@ -133,7 +138,7 @@ namespace ARSandbox.AntColony
             Vector3 normal = Quaternion.Euler(0, yaw, 0) * Vector3.back;
             Vector3 at = c - normal * 0.002f;
             cut.Tool.PlaceAt(new Vector3(at.x, at.z, yaw));
-            LookFrom(false);
+            lookAgainAt = frame + 3;
             Debug.Log("[CutCheck] frame placed at (" + at.x.ToString("F3") + ", " + at.z.ToString("F3") + ") yaw " + yaw + " through the founding chamber at height " + c.y.ToString("F3"));
         }
 
@@ -157,7 +162,7 @@ namespace ARSandbox.AntColony
                 // The frame along the room, so the cut runs down its length.
                 float yaw = -Mathf.Atan2(axis.z, axis.x) * Mathf.Rad2Deg;
                 cut.Tool.PlaceAt(new Vector3(c.x, c.z, yaw));
-                LookFrom(false);
+                lookAgainAt = frame + 3;
                 Debug.Log("[CutCheck] frame placed through the " + kind + " at (" + c.x.ToString("F3") + ", " + c.z.ToString("F3") + ")");
                 return;
             }

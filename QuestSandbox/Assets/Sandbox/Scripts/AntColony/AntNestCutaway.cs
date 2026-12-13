@@ -33,7 +33,7 @@ namespace ARSandbox.AntColony
         // See-through tunnels: how far behind the face they're shown.
         public bool ShowXray = true;
         public float XrayDepthMetres = 0.09f;
-        public Color XrayTunnelColour = new Color(0.95f, 0.62f, 0.32f, 1f);
+        public Color XrayTunnelColour = new Color(1f, 0.55f, 0.2f, 1.25f);
         public Color XrayAntColour = new Color(0.08f, 0.05f, 0.03f, 2.2f);
         public int MaxSegments = 96;
         // For checks: where to look from (world), instead of the main camera.
@@ -94,7 +94,7 @@ namespace ARSandbox.AntColony
         // their colours see-through.
         private static readonly Color[] FoodTint =
         {
-            Color.white, new Color(0.34f, 0.2f, 0.08f), new Color(0.97f, 0.97f, 0.95f), new Color(0.85f, 0.56f, 0.22f), Color.white, Color.white,
+            Color.white, new Color(0.34f, 0.2f, 0.08f), new Color(0.97f, 0.97f, 0.95f), new Color(0.85f, 0.56f, 0.22f), new Color(0.2f, 0.25f, 0.62f), Color.white,
         };
         private static readonly Color[] FoodXray =
         {
@@ -646,13 +646,15 @@ namespace ARSandbox.AntColony
             along = fwd;
             face = Vector3.zero;
             behind = 0f;
-            if (Mathf.Abs(x) <= w && z <= 0f) { face = n; behind = -z; }
-            else if (z >= 0f && z <= TrenchDepthMetres && Mathf.Abs(x) > w) { face = -r * Mathf.Sign(x); behind = Mathf.Abs(x) - w; }
+            // (Its axis may lie a little on the cut-away side and the face still opens it.)
+            float reachOut = radius * 0.6f;
+            if (Mathf.Abs(x) <= w && z <= reachOut) { face = n; behind = -z; }
+            else if (z >= 0f && z <= TrenchDepthMetres && Mathf.Abs(x) > w - reachOut) { face = -r * Mathf.Sign(x); behind = Mathf.Abs(x) - w; }
             else return false;
             if (behind > radius * 2f) return false;
             float steep = Mathf.Abs(Vector3.Dot(fwd, face));
             // How far the axis is from the face where the ant's projection lands, and the hole's radius there.
-            float off = behind * Mathf.Sqrt(Mathf.Max(0f, 1f - steep * steep));
+            float off = Mathf.Abs(behind) * Mathf.Sqrt(Mathf.Max(0f, 1f - steep * steep));
             if (off > radius * 0.5f) return false;
             rs = Mathf.Sqrt(radius * radius - off * off);
             // Room along the hole for the ant's body.
