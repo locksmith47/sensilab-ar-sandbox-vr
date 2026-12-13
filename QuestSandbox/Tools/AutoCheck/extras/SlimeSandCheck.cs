@@ -63,7 +63,53 @@ namespace ARSandbox.Slime
             for (int s = 0; s < 4; s++) Measure("as it comes, " + SlimeSim.Names[s], s);
             Shot("z_all_four");
             slime.SetSpeed(0.5f);
+            // The page's own controls: New Species, another species' slider, and Reset; all kept for next time.
+            Press("NewSpecies");
+            Debug.Log("[SlimeSandCheck] New Species: " + Tell());
+            slime.Restart(false);
+            for (int i = 0; i < 500; i++) yield return null;
+            Shot("z_new_species");
+            Press("SandOfBlue");
+            var slider = Find("TroughsFrontBackSlider").GetComponentInChildren<UnityEngine.UI.Slider>(true);
+            slider.value = -0.4f;
+            string saved = PlayerPrefs.GetString("Slime.Behaviour");
+            bool ok = slime.Selected == 1 && Mathf.Approximately(slime.SpeciesAt(1).Sand[(int)SlimeSim.Sand.TroughsFrontBack], -0.4f)
+                      && Mathf.Approximately(slime.Sim.SpeciesSettings[1].Sand[(int)SlimeSim.Sand.TroughsFrontBack], -0.4f);
+            string before = Tell();
+            slime.SendMessage("LoadBehaviour");
+            ok &= before == Tell() && saved.Length > 100;
+            if (ok) Debug.Log("[SlimeSandCheck] the slider works on Blue and is saved: " + before);
+            else Debug.LogError("[SlimeSandCheck] slider or saving is wrong: " + before + " / " + Tell());
+            Press("ResetSpecies");
+            Debug.Log("[SlimeSandCheck] Reset: " + Tell());
+            slime.Select(0);
+            slime.SetRoomLight(0.3f);
             Debug.Log("[SlimeSandCheck] finished");
+        }
+
+        Transform Find(string name)
+        {
+            foreach (Transform t in FindFirstObjectByType<UI_SlimeMenu>(FindObjectsInactive.Include).GetComponentsInChildren<Transform>(true))
+                if (t.name == name) return t;
+            return null;
+        }
+
+        void Press(string name)
+        {
+            Find(name).GetComponentInChildren<UnityEngine.UI.Button>(true).onClick.Invoke();
+        }
+
+        string Tell()
+        {
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < 4; i++)
+            {
+                var s = slime.SpeciesAt(i);
+                text.Append(SlimeSim.Names[i] + " speed " + s.Speed.ToString("F2") + " likes " + s.Likes.ToString("F2") + " sand");
+                foreach (float f in s.Sand) text.Append(" " + f.ToString("F2"));
+                text.Append("; ");
+            }
+            return text.ToString();
         }
 
         void Brush(float x, float z, float units)
