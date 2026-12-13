@@ -39,7 +39,7 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			// The face's top (tray metres above the bed) at 32 points across it, x = -1..1.
 			float4 _XrayTop[8];
 			// The tunnel capsules crossing the face (as AntCutaway.shader's _Seg), so open holes stay clear.
-			float4 _CutSeg[192];
+			float4 _CutSeg[256];
 			float _CutSegCount;
 
 			float FaceTop(float x)

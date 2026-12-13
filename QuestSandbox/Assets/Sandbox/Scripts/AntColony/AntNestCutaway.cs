@@ -32,10 +32,11 @@ namespace ARSandbox.AntColony
         public float TopLipMetres = 0.0025f;
         // See-through tunnels: how far behind the face they're shown.
         public bool ShowXray = true;
+        public int MaxXrayAnts = 40;
         public float XrayDepthMetres = 0.09f;
         public Color XrayTunnelColour = new Color(1f, 0.55f, 0.2f, 1.25f);
         public Color XrayAntColour = new Color(0.08f, 0.05f, 0.03f, 2.2f);
-        public int MaxSegments = 96;
+        public int MaxSegments = 128;
         // For checks: where to look from (world), instead of the main camera.
         public static Vector3? ViewFromOverride;
 
@@ -505,12 +506,14 @@ namespace ARSandbox.AntColony
                 }
             }
             const float length = 0.011f;
+            int xrayAntsShown = 0;
             foreach (TunnelAnt a in tunnels.Ants)
             {
                 Vector3 pos, fwd, centre;
                 float radius;
                 tunnels.AntPose(a, out pos, out fwd, out radius, out centre);
-                if (!Behind(centre, 0f, c, r, n, w)) continue;
+                if (!Behind(centre, 0f, c, r, n, w) || xrayAntsShown >= MaxXrayAnts) continue;
+                xrayAntsShown++;
                 int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
                 int k = xrayAntCounts[frame];
                 if (k >= MaxPerSlot) continue;

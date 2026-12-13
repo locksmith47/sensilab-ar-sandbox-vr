@@ -3,7 +3,7 @@
 // opens in the sand. Soil (sandy, layered, with grit, a darker topsoil under the surface and darker with depth),
 // and the nest's tunnels and chambers where they cross the face: dark holes with a rim of packed soil, lighter
 // on the floor than the roof. The tunnels are capsules (_Seg: pairs of xyz + radius, tray-local metres, at most
-// 96, only the ones near the cut) tested per pixel. The mesh is in tray-local space; uv.x is the sand's height
+// 128, only the ones near the cut) tested per pixel. The mesh is in tray-local space; uv.x is the sand's height
 // above that column, uv.y the face (0 back, 1 side, 2 floor). Lives in Resources so it is included in builds.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -32,7 +32,7 @@ Shader "Hidden/Sandbox/AntCutaway"
 			sampler2D _DirtTex;
 			float _Ambient;
 			float4 _LightDir;
-			float4 _Seg[192];
+			float4 _Seg[256];
 			float _SegCount;
 
 			struct appdata

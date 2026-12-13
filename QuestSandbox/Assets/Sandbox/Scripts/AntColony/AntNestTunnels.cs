@@ -76,7 +76,7 @@ namespace ARSandbox.AntColony
         public float TunnelRadius = 0.0032f;
         public float ChamberRadius = 0.0065f;
         public float StepMetres = 0.008f;
-        public int MaxNodesPerNest = 200;
+        public int MaxNodesPerNest = 300;
         public float MinCover = 0.009f;             // metres of sand kept over a tunnel when it's dug
         public float MinAboveBed = 0.005f;
         // Digging: tunnel steps a second, plus this many for each ant at home.
@@ -246,7 +246,7 @@ namespace ARSandbox.AntColony
             if (!n.Has(RoomKind.Nursery)) return RoomKind.Nursery;
             if (!n.Has(RoomKind.Pantry)) return RoomKind.Pantry;
             int pantries = n.Count(RoomKind.Pantry), nurseries = n.Count(RoomKind.Nursery);
-            int wanted = 1 + n.Nodes.Count / 60;
+            int wanted = 1 + n.Nodes.Count / 40;
             if (pantries < wanted && pantries <= nurseries) return RoomKind.Pantry;
             if (nurseries < wanted) return RoomKind.Nursery;
             return RoomKind.Rest;
@@ -292,7 +292,7 @@ namespace ARSandbox.AntColony
                 along.y = 0;
                 Vector3 side = Vector3.Cross(Vector3.up, along.sqrMagnitude > 1e-8f ? along.normalized : Vector3.right);
                 heading = side * (Rand() < 0.5f ? -1f : 1f) + along.normalized * Rand(-0.4f, 0.6f);
-                preferred = Mathf.Clamp(preferred + Rand(-0.008f, 0.014f), 0.012f, 0.06f);
+                preferred = Mathf.Clamp(preferred + Rand(-0.008f, 0.02f), 0.012f, 0.1f);
             }
             heading.Normalize();
 
@@ -306,7 +306,7 @@ namespace ARSandbox.AntColony
                 Vector3 dir = (h + Vector3.down * slope).normalized;
                 // The colony wants a nursery soon after the queen's chamber, then a pantry, then more of either.
                 bool needRoom = (!n.Has(RoomKind.Nursery) && n.Nodes.Count >= 12) || (!n.Has(RoomKind.Pantry) && n.Nodes.Count >= 18);
-                bool chamber = depth > 0.012f && (needRoom || (!branching && Rand() < 0.08f));
+                bool chamber = depth > 0.012f && (needRoom || (!branching && Rand() < 0.12f));
                 float r = chamber ? ChamberRadius * Rand(0.85f, 1.1f) : TunnelRadius * Rand(0.9f, 1.1f);
                 Vector3 p = node.P + dir * (StepMetres + (chamber ? r : 0f));
                 if (!Fits(sim, n, from, p, r)) continue;
