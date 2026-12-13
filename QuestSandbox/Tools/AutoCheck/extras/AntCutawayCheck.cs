@@ -92,10 +92,13 @@ namespace ARSandbox.AntColony
             if (frame == 2030) Debug.Log("[CutCheck] let go over the sand: placed " + cut.Tool.Placed + ", cutting " + cut.Cutting);
 
             // Dig down onto a tunnel away from the nest: a hole should open there.
+            if (frame == 2090) cut.Tool.ResetPlace();   // out of the way of the hole pictures
             if (frame == 2100) StartDig();
             if (digging && frame > 2100 && frame % 15 == 0) DigStep();
             if (frame == 2900) { Log(); HoleShots("c2900_hole"); }
-            if (frame == 3400) { Log(); HoleShots("c3400_hole"); LogHoleUse(); CutShots("c3400"); }
+            if (frame == 3400) { Log(); HoleShots("c3400_hole"); LogHoleUse(); }
+            if (frame == 3420) PlaceThroughChamber();
+            if (frame == 3430) { CutShots("c3430"); Overview("c3430"); }
             if (frame == 3500)
             {
                 cut.Tool.ResetPlace();
