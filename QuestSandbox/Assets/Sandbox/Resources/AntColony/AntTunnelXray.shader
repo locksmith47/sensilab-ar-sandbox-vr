@@ -3,7 +3,8 @@
 // as faint 3D tubes (and the ants walking in them as dark shapes), seen through the soil and the sand, so you can
 // follow how the holes on the face join up. Instanced; _Color per instance (rgb, a: strength). Only drawn inside
 // the box behind the face (_XrayMatrix maps world space into it: |x| < 1 across the frame, z 0 at the face to 1
-// at the furthest shown) and fainter the further back. Lives in Resources so it is included in builds.
+// at the furthest shown) and fainter the further back. With _XrayPortal 1 it's the held portal's view instead:
+// _XrayMatrix maps the window to |x|, |y| < 1 with z the distance beyond it, and only the window's pixels draw. Lives in Resources so it is included in builds.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -42,6 +43,8 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			// The tunnel capsules crossing the face (as AntCutaway.shader's _Seg), so open holes stay clear.
 			float4 _CutSeg[256];
 			float _CutSegCount;
+			// 1 while the frame is a held portal (AntPortal.shader marks its window in the stencil).
+			float _XrayPortal;
 
 			float FaceTop(float x)
 			{
@@ -90,6 +93,19 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 			fixed4 frag(v2f i) : SV_Target
 			{
 				float3 q = mul(_XrayMatrix, float4(i.world, 1)).xyz;
+				float fade;
+				if (_XrayPortal > 0.5)
+				{
+					// The held portal: anything beyond the window (the portal quad marked where it is seen), softer
+					// towards the window's edges and further away.
+					if (q.z < 0 || q.z > 1) discard;
+					float3 eyeP = mul(_XrayMatrix, float4(_WorldSpaceCameraPos, 1)).xyz;
+					float tp = eyeP.z / (eyeP.z - q.z);
+					float2 through = lerp(eyeP.xy, q.xy, tp);
+					fade = (1 - smoothstep(0.85, 1, max(abs(through.x), abs(through.y)))) * lerp(1, 0.45, smoothstep(0.15, 1, q.z));
+				}
+				else
+				{
 				if (abs(q.x) > 1 || q.z < 0 || q.z > 1) discard;
 				// Only seen through the cut face: where the line of sight crosses the face below its top edge, and
 				// not through an open tunnel there.
@@ -109,7 +125,8 @@ Shader "Hidden/Sandbox/AntTunnelXray"
 					if (length(hitTray - (a.xyz + ab * s)) < lerp(a.w, b.w, s)) discard;
 				}
 				// Softly in at the face, fainter the further back, out at the sides.
-				float fade = smoothstep(0, 0.05, q.z) * lerp(1, 0.2, smoothstep(0.1, 1, q.z)) * (1 - smoothstep(0.92, 1, abs(q.x)));
+				fade = smoothstep(0, 0.05, q.z) * lerp(1, 0.2, smoothstep(0.1, 1, q.z)) * (1 - smoothstep(0.92, 1, abs(q.x)));
+				}
 				float3 n = normalize(i.normal);
 				float3 view = normalize(_WorldSpaceCameraPos - i.world);
 				// Rims read as tube outlines; the light gives them some roundness.

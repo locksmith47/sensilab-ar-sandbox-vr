@@ -10,8 +10,10 @@ namespace ARSandbox.AntColony
 {
     // The nest cutaway frame (ant colony mode only): an open metal frame with a handle on top. Pick it up from the
     // tool shelf (pinch, fist or ray, like the other tools) and push it into the sand: the sand on your side of it
-    // is cut away to show the nest tunnels underneath (AntNestCutaway). Let go over the sand and it stands there
-    // upright, on the bed, facing the way you held it; let go off the sand and it goes back to the shelf.
+    // While you hold it, it's a portal: look through the window and you see down into the ground, the tunnels,
+    // chambers (colour-coded), ants and stores glowing through dark soil (AntNestCutaway). Let go over the sand and
+    // it stands there upright, on the bed, facing the way you held it, and cuts the sand away on your side to show
+    // a cross-section; let go off the sand and it goes back to the shelf.
     public class AntCutawayTool : HeldTool
     {
         public AntNestCutaway Cutaway;

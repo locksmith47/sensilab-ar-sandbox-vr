@@ -88,16 +88,14 @@ namespace ARSandbox.AntColony
             if (frame == 1900) PlaceThroughChamber(90f);
             if (frame == 1910) CutShots("c1910_turned");
 
-            // Held: lifted out of the sand, no cut; pushed back in, cut.
-            if (frame == 2000)
-            {
-                cut.Tool.DebugPickUp(false);
-                cut.Tool.transform.position += cut.Tool.transform.up * 0.3f;
-            }
-            if (frame == 2005) Debug.Log("[CutCheck] lifted 30 cm while held: cutting " + cut.Cutting);
-            if (frame == 2010) { cut.Tool.transform.position -= cut.Tool.transform.up * 0.3f; }
-            if (frame == 2015) Debug.Log("[CutCheck] pushed back in while held: cutting " + cut.Cutting);
-            if (frame == 2020) { cut.Tool.DebugLetGo(); }
+            // Held: a portal. Hold it over the nest, tilted, and look through it.
+            if (frame == 2000) { cut.Tool.DebugPickUp(false); HoldPortal(0.12f, 0.3f); }
+            if (frame == 2003) { Debug.Log("[CutCheck] held over the nest: portal " + cut.Portaling + ", cutting " + cut.Cutting); PortalShots("c2003_portal", 0.12f, 0.3f); Log(); }
+            if (frame == 2006) HoldPortal(0.07f, 0.22f);
+            if (frame == 2009) PortalShots("c2009_portalclose", 0.07f, 0.22f);
+            if (frame == 2012) HoldPortal(0.12f, 0.3f, 70f);
+            if (frame == 2015) PortalShots("c2015_portalside", 0.12f, 0.3f, 70f);
+            if (frame == 2020) { cut.Tool.DebugLetGo(); AntNestCutaway.ViewFromOverride = null; }
             if (frame == 2030) Debug.Log("[CutCheck] let go over the sand: placed " + cut.Tool.Placed + ", cutting " + cut.Cutting);
 
             // Dig down onto a tunnel away from the nest: a hole should open there.
@@ -135,6 +133,11 @@ namespace ARSandbox.AntColony
                     break;
                 }
             }
+            if (frame == 13400) { cut.Tool.DebugPickUp(false); HoldPortal(0.13f, 0.32f); }
+            if (frame == 13403) { PortalShots("L13403_portal", 0.13f, 0.32f); Log(); }
+            if (frame == 13406) HoldPortal(0.13f, 0.32f, 120f);
+            if (frame == 13409) PortalShots("L13409_portalturned", 0.13f, 0.32f, 120f);
+            if (frame == 13420) { cut.Tool.DebugLetGo(); AntNestCutaway.ViewFromOverride = null; }
             if (frame == 13500) PlaceThroughChamber();
             if (frame == 13510) { CutShots("L13510_queen"); Overview("L13510"); Log(); }
             if (frame == 13600) PlaceThroughChamber(90f);
@@ -190,6 +193,46 @@ namespace ARSandbox.AntColony
             cut.Tool.PlaceAt(new Vector3(at.x, at.z, yaw));
             lookAgainAt = frame + 3;
             Debug.Log("[CutCheck] frame placed at (" + at.x.ToString("F3") + ", " + at.z.ToString("F3") + ") yaw " + yaw + " through the founding chamber at height " + c.y.ToString("F3"));
+        }
+
+        // The portal: the frame held `up` metres over the queen's chamber, the eye `back` metres further out along
+        // the line of sight from the side `yaw` degrees round, looking down through it at the chamber.
+        Vector3 PortalEye(float up, float back, float yaw, out Vector3 target, out Vector3 window)
+        {
+            Transform p = mode.VRCamera.Placement;
+            target = p.TransformPoint(ChamberLocal());
+            Vector3 outward = p.TransformDirection(Quaternion.Euler(0, yaw, 0) * new Vector3(0f, 0f, -1f));
+            Vector3 dir = (outward * 0.8f + p.up).normalized;
+            window = target + dir * (up / Mathf.Max(0.2f, Vector3.Dot(dir, p.up)));
+            return window + dir * back;
+        }
+
+        void HoldPortal(float up, float back, float yaw = 0f)
+        {
+            Vector3 target, window;
+            Vector3 eye = PortalEye(up, back, yaw, out target, out window);
+            Transform tool = cut.Tool.transform;
+            tool.position = window;
+            tool.rotation = Quaternion.LookRotation((target - eye).normalized, mode.VRCamera.Placement.up);
+            AntNestCutaway.ViewFromOverride = eye;
+        }
+
+        void PortalShots(string prefix, float up, float back, float yaw = 0f)
+        {
+            var cam = Cam();
+            if (cam == null) return;
+            Vector3 target, window;
+            Vector3 eye = PortalEye(up, back, yaw, out target, out window);
+            Transform p = mode.VRCamera.Placement;
+            float fov = cam.fieldOfView;
+            bool ortho = cam.orthographic;
+            cam.orthographic = false;
+            cam.fieldOfView = 50f;
+            Shot(cam, prefix, eye, target, p.up);
+            // From a little to one side and further back, to see the frame in the hand and the sand around it.
+            Shot(cam, prefix + "_wide", eye + (eye - target).normalized * 0.15f + p.TransformDirection(Vector3.right) * 0.05f, target, p.up);
+            cam.fieldOfView = fov;
+            cam.orthographic = ortho;
         }
 
         // Look (for the open side) from in front of the frame (or behind it).

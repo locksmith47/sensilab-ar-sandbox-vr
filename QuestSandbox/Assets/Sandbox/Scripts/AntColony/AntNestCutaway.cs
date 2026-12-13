@@ -13,6 +13,11 @@
 //  are a mesh rebuilt each frame on the sand's heights, drawn with AntCutaway.shader, which works out the tunnels
 //  per pixel from the few capsules near the cut.
 //
+//  While the frame is held it's a portal instead: look through it and you see into the ground below, as if the
+//  sand were dark glass, with the tunnels, chambers, ants, eggs and stores glowing through (AntPortal.shader marks
+//  the window, AntTunnelXray.shader draws what's underground only there). No angle to set: tilt it, move it, or
+//  move your head.
+//
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 //
 
@@ -37,11 +42,19 @@ namespace ARSandbox.AntColony
         public Color XrayTunnelColour = new Color(1f, 0.55f, 0.2f, 1.25f);
         public Color XrayAntColour = new Color(0.08f, 0.05f, 0.03f, 2.2f);
         public int MaxSegments = 128;
+        // The held portal: how far beyond the window things are shown, how many ants, and their colour (light, on
+        // the dark soil).
+        public float PortalDepthMetres = 0.7f;
+        public int MaxPortalAnts = 120;
+        public Color PortalAntColour = new Color(1f, 0.9f, 0.7f, 2.2f);
+        public Color PortalSoilColour = new Color(0.12f, 0.08f, 0.05f, 0.85f);
         // For checks: where to look from (world), instead of the main camera.
         public static Vector3? ViewFromOverride;
 
         public AntNestTunnels Tunnels { get { return tunnels; } }
         public bool Cutting { get; private set; }
+        // The frame is held and working as a portal.
+        public bool Portaling { get; private set; }
         // Main-thread cost of the last frame's tunnel digging and walking, and of building the cut (ms).
         public float LastTunnelMs { get; private set; }
         public float LastCutMs { get; private set; }
@@ -82,6 +95,8 @@ namespace ARSandbox.AntColony
         // and see-through behind it.
         private const int ItemSlots = 2 + FoodSource.Types, PreySlot = ItemSlots - 1, MaxItems = 128;
         public int MaxStoresShown = 96;
+        // The queen underground, drawn bigger than life so she's easy to find.
+        public float QueenScale = 0.024f;
         public int MaxEggsShown = 40;
         private Mesh[] itemMeshes;
         private readonly Matrix4x4[][] itemAt = new Matrix4x4[ItemSlots][];
@@ -110,6 +125,15 @@ namespace ARSandbox.AntColony
         private static readonly int XrayWorldToTrayId = Shader.PropertyToID("_XrayWorldToTray");
         private readonly Vector4[] xrayTop = new Vector4[8];
         private bool failed, forcedSandOnly;
+        private Material portalMaterial;
+        private Mesh quadMesh;
+        private MaterialPropertyBlock portalBlock, queenXrayBlock;
+        private Matrix4x4 portalQuad, trayToPortal;
+        private float portalGround;
+        private readonly Matrix4x4[] queenXrayAt = new Matrix4x4[1];
+        private readonly Vector4[] queenXrayColour = new Vector4[1];
+        private int queenXrayCount;
+        private bool antColoursPortal;
         private float side = 1f;
 
         // The cut in tray-local space: centre of the frame's foot (on the bed), its across axis and the normal
@@ -216,6 +240,14 @@ namespace ARSandbox.AntColony
                 Color joint = XrayTunnelColour; joint.a *= 0.6f;
                 for (int i = 0; i < MaxXray; i++) { tubeColours[i] = XrayTunnelColour; ballColours[i] = joint; }
                 for (int i = 0; i < MaxPerSlot; i++) xrayAntColours[i] = XrayAntColour;
+                Shader portal = Resources.Load<Shader>("AntColony/AntPortal");
+                if (portal != null && portal.isSupported)
+                {
+                    portalMaterial = new Material(portal) { name = "Ant Nest Portal" };
+                    quadMesh = PrimitiveMesh(PrimitiveType.Quad);
+                    portalBlock = new MaterialPropertyBlock();
+                }
+                queenXrayBlock = new MaterialPropertyBlock();
             }
             for (int i = 0; i < Slots; i++)
             {
@@ -256,6 +288,9 @@ namespace ARSandbox.AntColony
             if (Tool == null || !Tool.isActiveAndEnabled || !isActiveAndEnabled || sim == null || !sim.HeightsReady || !Ensure() || Mode.VRCamera.Placement == null) { StopCut(); return; }
             Transform tray = Mode.VRCamera.Placement;
             half = Mode.VRCamera.SandpitSizeMetres() * 0.5f;
+            // Held: a portal to look through, not a cut.
+            if (Tool.IsHeld) { StopCut(); UpdatePortal(sim, tray); return; }
+            Portaling = false;
 
             Vector3 centre = tray.InverseTransformPoint(Tool.transform.position);
             Vector3 right = tray.InverseTransformDirection(Tool.transform.right);
@@ -315,8 +350,54 @@ namespace ARSandbox.AntColony
             LastCutMs = (float)timer.Elapsed.TotalMilliseconds;
         }
 
+        // ------ The held portal ------
+        private void UpdatePortal(AntColonySim sim, Transform tray)
+        {
+            if (portalMaterial == null) { Portaling = false; return; }
+            Transform t = Tool.transform;
+            float iw = Tool.WidthMetres - Tool.RodMetres, ih = Tool.HeightMetres - Tool.RodMetres;
+            Vector3 eye = ViewFromOverride.HasValue ? ViewFromOverride.Value : (Camera.main != null ? Camera.main.transform.position : t.position - t.forward);
+            // Depth runs away from the eye, whichever way the frame faces.
+            float away = Vector3.Dot(t.position - eye, t.forward) >= 0f ? 1f : -1f;
+            Matrix4x4 portalToWorld = Matrix4x4.identity;
+            portalToWorld.SetColumn(0, t.TransformVector(Vector3.right * iw * 0.5f));
+            portalToWorld.SetColumn(1, t.TransformVector(Vector3.up * ih * 0.5f));
+            portalToWorld.SetColumn(2, t.forward * away * PortalDepthMetres);
+            Vector3 o = t.position;
+            portalToWorld.SetColumn(3, new Vector4(o.x, o.y, o.z, 1f));
+            xrayMatrix = portalToWorld.inverse;
+            worldToTray = tray.worldToLocalMatrix;
+            trayToPortal = xrayMatrix * tray.localToWorldMatrix;
+            portalQuad = t.localToWorldMatrix * Matrix4x4.Scale(new Vector3(iw, ih, 1f));
+            // The ground the window looks down onto: the sand's mean height (for where the soil shows).
+            float sum = 0f;
+            for (int i = 0; i < 8; i++)
+                for (int j = 0; j < 8; j++)
+                    sum += HeightAtLocal(sim, new Vector3(half.x * ((i + 0.5f) / 4f - 1f), 0f, half.y * ((j + 0.5f) / 4f - 1f)));
+            portalGround = sum / 64f;
+            Portaling = true;
+
+            timer.Restart();
+            segmentCount = 0;
+            for (int i = 0; i < Slots; i++) antCounts[i] = 0;
+            Matrix4x4 trayToWorld = tray.localToWorldMatrix;
+            GatherXray(trayToWorld);
+            GatherRooms(sim, trayToWorld);
+            LastCutMs = (float)timer.Elapsed.TotalMilliseconds;
+        }
+
+        // Within reach of what's shown: behind the face when cutting, beyond the window when a portal.
+        private bool Shown(Vector3 p, float reach, Vector3 c, Vector3 r, Vector3 n, float w)
+        {
+            if (!Portaling) return Behind(p, reach, c, r, n, w);
+            float z = trayToPortal.MultiplyPoint3x4(p).z;
+            float rz = reach / PortalDepthMetres;
+            return z > -rz && z < 1f + rz;
+        }
+
         private void StopCut()
         {
+            Portaling = false;
             if (Cutting) Shader.DisableKeyword(CutKeyword);
             Cutting = false;
             if (forcedSandOnly)
@@ -471,7 +552,7 @@ namespace ARSandbox.AntColony
                     Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f);
                     Vector3 shown, along;
                     if (OnFace(mid, (next.P - ch.P).normalized, ch.R, c, r, n, w, out shown, out along))
-                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, 0.017f), AntColonyRenderer.QueenColour);
+                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, QueenScale), AntColonyRenderer.QueenColour);
                     break;
                 }
             }
@@ -497,28 +578,60 @@ namespace ARSandbox.AntColony
         private void GatherXray(Matrix4x4 trayToWorld)
         {
             tubeCount = ballCount = 0;
+            queenXrayCount = 0;
             for (int f = 0; f < AntFrames; f++) xrayAntCounts[f] = 0;
             if (!ShowXray || xrayMaterial == null) return;
+            if (antColoursPortal != Portaling)
+            {
+                antColoursPortal = Portaling;
+                for (int i = 0; i < MaxPerSlot; i++) xrayAntColours[i] = Portaling ? PortalAntColour : XrayAntColour;
+            }
             Vector3 c = cutCentre, r = cutRight, n = cutNormal;
             float w = cutWidth * 0.5f;
             foreach (TunnelNetwork net in tunnels.Networks)
             {
+                // Which room each node belongs to (-1: plain tunnel), for the colours.
+                if (roomOf.Length < net.Nodes.Count) roomOf = new int[Mathf.NextPowerOfTwo(net.Nodes.Count)];
+                for (int i = 0; i < net.Nodes.Count; i++) roomOf[i] = -1;
+                foreach (Room room in net.Rooms) { roomOf[room.A] = (int)room.Kind; roomOf[room.B] = (int)room.Kind; }
                 for (int i = 0; i < net.Nodes.Count; i++)
                 {
                     TunnelNode node = net.Nodes[i];
                     if (node.Broken) continue;
-                    if (Behind(node.P, node.R, c, r, n, w) && ballCount < MaxXray)
+                    if (Shown(node.P, node.R, c, r, n, w) && ballCount < MaxXray)
+                    {
+                        ballColours[ballCount] = SectionColour(roomOf[i], true);
                         ballAt[ballCount++] = trayToWorld * Matrix4x4.TRS(node.P, Quaternion.identity, Vector3.one * node.R * 2f);
+                    }
                     if (node.Parent < 0 || tubeCount >= MaxXray) continue;
                     TunnelNode parent = net.Nodes[node.Parent];
                     if (parent.Broken) continue;
-                    if (!Behind(node.P, node.R, c, r, n, w) && !Behind(parent.P, parent.R, c, r, n, w)) continue;
+                    if (!Shown(node.P, node.R, c, r, n, w) && !Shown(parent.P, parent.R, c, r, n, w)) continue;
                     Vector3 d = parent.P - node.P;
                     float len = d.magnitude;
                     if (len < 1e-5f) continue;
                     float radius = Mathf.Min(node.R, parent.R);
+                    tubeColours[tubeCount] = SectionColour(roomOf[i] >= 0 && roomOf[i] == roomOf[node.Parent] ? roomOf[i] : -1, false);
                     tubeAt[tubeCount++] = trayToWorld * Matrix4x4.TRS((node.P + parent.P) * 0.5f, Quaternion.FromToRotation(Vector3.up, d / len),
                                                                        new Vector3(radius * 2f, len * 0.5f, radius * 2f));
+                }
+            }
+            // The queen, at home in her chamber.
+            queenXrayCount = 0;
+            bool queenOut = Mode.Sim.Queen != null && Mode.Sim.Queen.Active && !Mode.Sim.Queen.Digging;
+            if (!queenOut)
+            {
+                foreach (TunnelNetwork net in tunnels.Networks)
+                {
+                    if (net.FoundingChamber < 0 || net.Nodes[net.FoundingChamber].Broken) continue;
+                    TunnelNode ch = net.Nodes[net.FoundingChamber];
+                    TunnelNode next = net.Nodes[Mathf.Min(net.FoundingChamber + 1, net.Nodes.Count - 1)];
+                    Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f) + Vector3.down * ch.R * 0.5f;
+                    if (!Shown(mid, 0f, c, r, n, w)) break;
+                    queenXrayAt[0] = trayToWorld * Basis(mid, Vector3.up, (next.P - ch.P).normalized, QueenScale);
+                    queenXrayColour[0] = new Color(1f, 0.75f, 0.45f, 2.4f);
+                    queenXrayCount = 1;
+                    break;
                 }
             }
             const float length = 0.011f;
@@ -528,7 +641,7 @@ namespace ARSandbox.AntColony
                 Vector3 pos, fwd, centre;
                 float radius;
                 tunnels.AntPose(a, out pos, out fwd, out radius, out centre);
-                if (!Behind(centre, 0f, c, r, n, w) || xrayAntsShown >= MaxXrayAnts) continue;
+                if (!Shown(centre, 0f, c, r, n, w) || xrayAntsShown >= (Portaling ? MaxPortalAnts : MaxXrayAnts)) continue;
                 xrayAntsShown++;
                 int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
                 int k = xrayAntCounts[frame];
@@ -536,6 +649,22 @@ namespace ARSandbox.AntColony
                 xrayAntAt[frame][k] = trayToWorld * Basis(pos, Vector3.up, fwd, length);
                 xrayAntCounts[frame] = k + 1;
             }
+        }
+
+        // Colour-coded sections: plain tunnels orange, the queen's chamber purple, nurseries pale blue, pantries
+        // green, resting rooms yellow. Joints a little fainter than tubes, so they don't bead up.
+        public Color QueenRoomColour = new Color(0.85f, 0.35f, 1f, 1.5f);
+        public Color NurseryColour = new Color(0.45f, 0.8f, 1f, 1.5f);
+        public Color PantryColour = new Color(0.4f, 1f, 0.35f, 1.5f);
+        public Color RestColour = new Color(1f, 0.9f, 0.3f, 1.3f);
+        private int[] roomOf = new int[64];
+
+        private Vector4 SectionColour(int kind, bool joint)
+        {
+            Color col = kind == (int)RoomKind.Queen ? QueenRoomColour : kind == (int)RoomKind.Nursery ? NurseryColour
+                      : kind == (int)RoomKind.Pantry ? PantryColour : kind == (int)RoomKind.Rest ? RestColour : XrayTunnelColour;
+            if (joint) col.a *= kind >= 0 ? 0.8f : 0.6f;
+            return col;
         }
 
         // ------ What's in the rooms ------
@@ -610,7 +739,7 @@ namespace ARSandbox.AntColony
             // On the face, if the cut opens this room.
             Vector3 shown, along, face;
             float behind, rs;
-            if (OnFace(centre, dir, R, c, r, n, w, false, out shown, out along, out face, out behind, out rs))
+            if (!Portaling && OnFace(centre, dir, R, c, r, n, w, false, out shown, out along, out face, out behind, out rs))
             {
                 Vector3 offset = side * across;
                 offset -= face * Vector3.Dot(offset, face);
@@ -624,7 +753,7 @@ namespace ARSandbox.AntColony
                 }
             }
             // See-through behind it.
-            if (xrayMaterial != null && ShowXray && Behind(p, 0f, c, r, n, w) && xrayItemCounts[slot] < MaxItems)
+            if (xrayMaterial != null && ShowXray && Shown(p, 0f, c, r, n, w) && xrayItemCounts[slot] < MaxItems)
             {
                 int k = xrayItemCounts[slot]++;
                 xrayItemAt[slot][k] = trayToWorld * Matrix4x4.TRS(p, turn, Vector3.one * size);
@@ -728,6 +857,11 @@ namespace ARSandbox.AntColony
         // ------ Drawing ------
         private void DrawOnTray(SandboxVRCamera camera, CommandBuffer buffer)
         {
+            if (Portaling && Tool != null && Tool.IsHeld && portalMaterial != null && Mode != null && Mode.VRCamera != null && Mode.VRCamera.Placement != null)
+            {
+                DrawPortal(buffer);
+                return;
+            }
             if (!Cutting || faceMaterial == null || Mode == null || Mode.VRCamera == null || Mode.VRCamera.Placement == null) return;
             Matrix4x4 trayToWorld = Mode.VRCamera.Placement.localToWorldMatrix;
             Vector4 light = LightDirection();
@@ -756,7 +890,36 @@ namespace ARSandbox.AntColony
             }
 
             if (xrayMaterial == null || (tubeCount == 0 && ballCount == 0)) return;
+            buffer.SetGlobalFloat(XrayPortalId, 0f);
+            DrawXray(buffer, light);
+        }
+
+        private static readonly int XrayPortalId = Shader.PropertyToID("_XrayPortal");
+
+        private void DrawPortal(CommandBuffer buffer)
+        {
+            Vector2 pit = Mode.VRCamera.SandpitSizeMetres() * 0.5f;
+            portalBlock.SetMatrix("_PortalWorldToTray", worldToTray);
+            portalBlock.SetFloat("_PortalGround", portalGround);
+            portalBlock.SetVector("_PortalPit", new Vector4(pit.x, pit.y, 0f, 0f));
+            portalBlock.SetColor("_PortalSoil", PortalSoilColour);
+            buffer.DrawMesh(quadMesh, portalQuad, portalMaterial, 0, 0, portalBlock);
+            if (xrayMaterial == null) return;
+            Vector4 light = LightDirection();
+            buffer.SetGlobalFloat(XrayPortalId, 1f);
+            DrawXray(buffer, light);
+        }
+
+        private void DrawXray(CommandBuffer buffer, Vector4 light)
+        {
             buffer.SetGlobalMatrix(XrayMatrixId, xrayMatrix);
+            // The queen first: each pixel is drawn once, so she wins over the tubes around her.
+            if (queenXrayCount > 0)
+            {
+                queenXrayBlock.SetVectorArray("_Color", queenXrayColour);
+                queenXrayBlock.SetVector("_LightDir", light);
+                buffer.DrawMeshInstanced(queenMesh, 0, xrayMaterial, 0, queenXrayAt, queenXrayCount, queenXrayBlock);
+            }
             buffer.SetGlobalMatrix(XrayWorldToTrayId, worldToTray);
             buffer.SetGlobalVectorArray("_XrayTop", xrayTop);
             buffer.SetGlobalVectorArray("_CutSeg", segments);
