@@ -78,6 +78,9 @@ namespace ARSandbox.SphWater
         public bool DebugCup;
         public Vector3 DebugCupPalmWorld;
 
+        // The tray's rim height if its mesh can't be found (tray-local metres above the bed).
+        public float FallbackRimMetres = 0.2f;
+
         [Header("Flood")]
         public float FloodWidthMetres = 0.22f;
         public int FloodLayers = 12;
@@ -267,9 +270,21 @@ namespace ARSandbox.SphWater
             if (!EnsureFluid() || !VRCamera.TryGetSandboxToWorld(out sandboxToWorld)) return;
             Matrix4x4 sandboxToLocal = VRCamera.Placement.worldToLocalMatrix * sandboxToWorld;
             UpdateHands(Mathf.Max(Time.deltaTime, 1e-3f));
+            fluid.RimHeight = RimHeightLocal();
             fluid.Step(VRCamera.Sandbox, sandboxToLocal, Mathf.Min(Time.deltaTime, 1f / 30f));
-            Status = string.Format("{0:F1} L of water ({1} of {2} particles){3}", fluid.Litres, fluid.Count, fluid.MaxParticles,
+            Status = string.Format("{0:F1} L of water ({1} of {2} particles){3}", fluid.Litres, fluid.WaterCount, fluid.MaxParticles,
                                    fluid.Count >= fluid.MaxParticles ? ": full, old water is reused" : "");
+        }
+
+        // The top of the tray's walls, tray-local: water thrown over it leaves the tray.
+        private RoundedTrayMesh trayMesh;
+        private float RimHeightLocal()
+        {
+            Transform placement = VRCamera.Placement;
+            if (trayMesh == null) trayMesh = placement.GetComponentInParent<RoundedTrayMesh>();
+            if (trayMesh == null) trayMesh = placement.GetComponentInChildren<RoundedTrayMesh>();
+            if (trayMesh == null) return FallbackRimMetres;
+            return placement.InverseTransformPoint(trayMesh.transform.TransformPoint(new Vector3(0, trayMesh.Top, 0))).y;
         }
 
         private void DrawWater(SandboxVRCamera camera, CommandBuffer buffer)

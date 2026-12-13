@@ -77,12 +77,26 @@ namespace ARSandbox
         // Set by a mode (gardening) that wants plain sand while it runs, without changing the saved choice. Static,
         // so every view of the sand (the headset's, a check's capture camera) follows it.
         public static bool ForceSandOnly;
+        // Set by a mode (slime) whose own terrain shader draws the whole surface, lit and opaque: only that is drawn,
+        // with no sand under or over it and no separate shading pass.
+        public static bool ModeDrawsGround;
+        // Whether the contour map is showing (the sand button is off and the map isn't faded right down).
+        public bool ContoursShowing
+        {
+            get
+            {
+                if (ContoursOnImagery && ShowSand) return true;   // a real place with its contour lines on
+                return !SandOnly && !HideMapForImagery && (!ShowSand || MapOverlayOpacity > 0.15f);
+            }
+        }
         // When set (non-zero), the sand is lit from this direction (world, towards the light) instead of the
         // room's key light: the garden's sun.
         public static Vector3 LightDirectionOverride;
         // Set while real-world imagery is draped on the sand (RealTerrain) and its contour map is switched off: draw
         // the sand (with the imagery) and no map, like the sand button, without changing the saved choice.
         public static bool HideMapForImagery;
+        // With real imagery: draw just the contour lines over it (in the sand shader), no height colours.
+        public static bool ContoursOnImagery;
         // Dig layers: where the sand is dug below its starting surface (DepthSource.ReferenceTexture), the layers
         // underneath show: damp then wet sand, or for a real place soil, subsoil, clay and rock at their real depths.
         // Sand piled above the start shows as loose sand (or dirt). Saved; "Dig layers" on Sandbox Settings' General page.
@@ -90,6 +104,8 @@ namespace ARSandbox
         // Tray metres per metre of real ground for a loaded real place (RealTerrain sets it, with the exaggeration);
         // 0 = plain sand.
         public static float LayerGroundScale;
+        // 0..1: how much a real place's imagery colours its topsoil (RealTerrain: satellite photos only).
+        public static float LayerImageTint;
         private const string DigLayersKey = "SandLook/DigLayers";
         public static void SetShowDigLayers(bool on)
         {
@@ -226,6 +242,7 @@ namespace ARSandbox
             float chosenOpacity = (SandOnly || ForceSandOnly || HideMapForImagery) && sand ? 0f : MapOverlayOpacity;
             float mapOpacity = Sandbox.UsingCustomShader ? Mathf.Max(chosenOpacity, 0.5f) : chosenOpacity;
             bool drawMap = !sand || mapOpacity > 0f;
+            if (ModeDrawsGround && Sandbox.UsingCustomShader) sand = false;   // after drawMap: the mode's shader is the map
 
             if (drawMap)
             {
@@ -300,21 +317,30 @@ namespace ARSandbox
             sandBlock.SetFloat("_SandAmbient", SandAmbient);
             sandBlock.SetFloat("_SandAlpha", sandAlpha);
             sandBlock.SetFloat("_OverlayShading", MapOverlayShading);
+            Matrix4x4 toRef = Matrix4x4.Translate(new Vector3(0.5f, 0f, 0.5f))
+                              * Matrix4x4.Scale(new Vector3(1f / size.x, 1f, 1f / size.y))
+                              * Placement.worldToLocalMatrix;
+            sandBlock.SetMatrix("_SandRefMatrix", toRef);
             Texture reference = ShowDigLayers ? Sandbox.DepthSource.ReferenceTexture : null;
             if (reference != null)
             {
-                Matrix4x4 toRef = Matrix4x4.Translate(new Vector3(0.5f, 0f, 0.5f))
-                                  * Matrix4x4.Scale(new Vector3(1f / size.x, 1f, 1f / size.y))
-                                  * Placement.worldToLocalMatrix;
                 sandBlock.SetTexture("_SandRefTex", reference);
-                sandBlock.SetMatrix("_SandRefMatrix", toRef);
-                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, 0));
+                sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, LayerImageTint));
             }
             else sandBlock.SetVector("_SandLayers", Vector4.zero);
+            // Contour lines drawn over real imagery (no height colours): metres between major lines, minor lines
+            // per major + 1.
+            if (ContoursOnImagery)
+            {
+                float metresPerUnit = HeightToMetres(1f) / Mathf.Max(1f, Sandbox.DepthSource.FarDepth - Sandbox.DepthSource.NearDepth);
+                sandBlock.SetVector("_SandContours", new Vector4(1f, Sandbox.MajorContourSpacing * metresPerUnit,
+                                                                 Sandbox.MinorContours + 1, 1.6f));
+            }
+            else sandBlock.SetVector("_SandContours", Vector4.zero);
         }
 
         // Towards the room's key light (the one that lights the tray), so the sand matches the tray.
-        private Vector4 LightDirection()
+        public Vector4 LightDirection()
         {
             if (LightDirectionOverride.sqrMagnitude > 1e-6f) return LightDirectionOverride.normalized;
             if (keyLight == null)

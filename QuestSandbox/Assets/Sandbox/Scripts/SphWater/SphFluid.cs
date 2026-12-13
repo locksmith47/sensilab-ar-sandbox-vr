@@ -69,6 +69,11 @@ namespace ARSandbox.SphWater
         public float CupFriction = 0.03f;
         // Particles counted as held up when this high above the bed (for checks).
         public float HeldAboveMetres = 0.18f;
+        // Thrown water: the tray's rim height (tray-local; water crossing the wall above it leaves the fluid and
+        // flies on as a drop), how long such a drop lives, and how much speed it loses a second in the air.
+        public float RimHeight = 0.2f;
+        public float FreeLifeSeconds = 1.6f;
+        public float FreeDrag = 0.3f;
 
         // From the last readback (about once a second).
         public int WetNodes { get; private set; }
@@ -88,7 +93,14 @@ namespace ARSandbox.SphWater
         // + j * NodeSpacing.y). For reading back (the boats and fish); swaps every Step.
         public RenderTexture DisplayTexture { get { return displayA; } }
         public Vector2 NodeSpacing { get { return nodeSpacing; } }
-        public float Litres { get { return Count * Spacing * Spacing * Spacing * 1000f; } }
+        // Particles that are no longer water (thrown out of the tray, or gone), a few frames late; their slots
+        // are reused as new water comes in.
+        public int Gone { get; private set; }
+        // From the stats readback: drops thrown out of the tray still in the air, and their mean position.
+        public int ThrownInAir { get; private set; }
+        public Vector3 ThrownCentre { get; private set; }
+        public int WaterCount { get { return Mathf.Max(0, Count - Gone); } }
+        public float Litres { get { return WaterCount * Spacing * Spacing * Spacing * 1000f; } }
 
         // Slots per grid cell (one smoothing radius across: 8 particles at rest; deep, squeezed water can pass 16).
         private const int MaxPerCell = 24;
@@ -247,6 +259,7 @@ namespace ARSandbox.SphWater
         public void Clear()
         {
             Count = 0;
+            Gone = 0;
             head = 0;
             accumulator = 0;
             pendingPos.Clear();
@@ -438,6 +451,9 @@ namespace ARSandbox.SphWater
             shader.SetFloat("Stiffness", rho0 * SoundSpeed * SoundSpeed / 7f);
             shader.SetFloat("SoundSpeed", SoundSpeed);
             shader.SetFloat("MaxCompression", MaxCompression);
+            shader.SetFloat("RimHeight", RimHeight);
+            shader.SetFloat("FreeLife", FreeLifeSeconds);
+            shader.SetFloat("FreeDrag", FreeDrag);
             shader.SetFloat("Viscosity", Viscosity);
             shader.SetFloat("Xsph", Xsph);
             shader.SetFloat("Poly6", poly6);
@@ -536,6 +552,7 @@ namespace ARSandbox.SphWater
                 };
             }
             DeepestMetres = System.BitConverter.ToSingle(System.BitConverter.GetBytes(data[8]), 0);
+            Gone = (int)data[9];
         }
 
         private void OnPositions(AsyncGPUReadbackRequest request)
@@ -543,9 +560,15 @@ namespace ARSandbox.SphWater
             posReadbackPending = false;
             if (request.hasError) return;
             NativeArray<Vector4> data = request.GetData<Vector4>();
-            int held = 0;
+            int held = 0, thrown = 0;
+            Vector3 thrownSum = Vector3.zero;
             for (int i = 0; i < data.Length; i++)
-                if (data[i].y > HeldAboveMetres) held++;
+            {
+                if (data[i].w == 0 && data[i].y > HeldAboveMetres) held++;
+                if (data[i].w > 0) { thrown++; thrownSum += (Vector3)data[i]; }
+            }
+            ThrownInAir = thrown;
+            ThrownCentre = thrown > 0 ? thrownSum / thrown : Vector3.zero;
             HeldParticles = held;
         }
 
@@ -607,6 +630,7 @@ namespace ARSandbox.SphWater
                 dropBlock.SetFloat("_Spacing", Spacing);
                 dropBlock.SetFloat("_MinShow", MinShowMetres);
                 dropBlock.SetFloat("_ShowAll", ShowParticles ? 1 : 0);
+                dropBlock.SetFloat("_FreeLife", FreeLifeSeconds);
                 dropBlock.SetVector("_LightDir", lightDirection);
                 buffer.DrawProcedural(Matrix4x4.identity, material, 1, MeshTopology.Triangles, 6, Count, dropBlock);
             }

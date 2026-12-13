@@ -319,6 +319,12 @@ namespace ARSandbox
         {
             contourLabelsDirty = true;
         }
+        // The contour picture the labels are placed from was redrawn after the sand changed (VRPerformance draws
+        // it a few times a second, so labels placed straight after a change can come from the picture before it).
+        public void ContoursRedrawn()
+        {
+            contourLabelsDirty = true;
+        }
 
         void Update()
         {
