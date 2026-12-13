@@ -560,6 +560,17 @@ namespace ARSandbox.RealTerrain
         }
         private float lowestMetres, highestMetres;
 
+        // Ground height in metres at a point of the height map (0..1 across, in the frame's own row order), for
+        // checks that compare contour labels with the real heights under them. NaN with no place loaded.
+        public float ElevationAt(Vector2 uv)
+        {
+            Point frame = DepthSource.GetFrameSize();
+            if (elevations == null || frame.x * frame.y != elevations.Length) return float.NaN;
+            int x = Mathf.Clamp(Mathf.FloorToInt(uv.x * frame.x), 0, frame.x - 1);
+            int y = Mathf.Clamp(Mathf.FloorToInt(uv.y * frame.y), 0, frame.y - 1);
+            return elevations[y * frame.x + x];
+        }
+
         // ------ Contours in real metres ------
         public float ContourTarget = 10f;      // about this many contour lines over a place
         public float MinContourUnits = 10f;    // contour spacing at least this (sandbox depth mm), so lines don't crowd
