@@ -26,7 +26,62 @@ namespace ARSandbox.AntColony
             yield return Trial("young colony", s => { s.StartForagers = 60; s.StartSoldiers = 6; });
             yield return Grow("fed", 3);
             yield return Grow("only the first two piles", 0);
+            yield return FirstMinute();
             Debug.Log("[AntColonyTrials] finished");
+        }
+
+        // When new colonies, placed anywhere a queen can go, bring home their first food, and how much in the first minute.
+        IEnumerator FirstMinute()
+        {
+            var vr = FindFirstObjectByType<SandboxVRCamera>();
+            var firsts = new System.Collections.Generic.List<float>();
+            var inMinute = new System.Collections.Generic.List<int>();
+            for (int k = 0; k < 40; k++)
+            {
+                Random.InitState(500 + k);
+                var sim = new AntColonySim(vr.SandpitSizeMetres());
+                sim.RefreshHeights(vr.Sandbox.DepthSource, vr.HeightToMetres(1f), 0);
+                sim.Freeze();
+                sim.SetWaterLevel(0.25f);
+                sim.Reset();
+                Vector2 at = sim.HighGround();
+                for (int i = 0; i < 200 && k > 0; i++)
+                {
+                    at = new Vector2(Random.Range(0f, sim.Width), Random.Range(0f, sim.Height));
+                    if (sim.CanNestAt(at)) break;
+                }
+                sim.PlaceQueen(at);
+                AntColonyMode.FirstFood(sim, FoodSource.Blueberries);
+                float first = -1;
+                for (int t = 1; t <= 3000; t++)
+                {
+                    sim.Tick();
+                    if (first < 0 && sim.FoodCollected > 0) first = t * AntColonySim.TickSeconds;
+                }
+                firsts.Add(first < 0 ? 999 : first);
+                if (sim.FoodCollected < 3)
+                {
+                    Vector2 spot;
+                    string foods = "";
+                    foreach (FoodSource f in sim.Foods) foods += " " + (f.Pos - at).magnitude.ToString("0") + " away (" + f.Left + " left)";
+                    Debug.Log("[AntColonyTrials] slow start " + k + " at " + at + ": " + sim.OutCount + " out, " + sim.Dead.Count + " dead, nests " + sim.Nests.Count + ", room by the nest " + sim.TrySpotByNest(18f, 30f, out spot) + ", food" + foods);
+                }
+                inMinute.Add(sim.FoodCollected);
+                sim.Scent.Release();
+                if (k % 5 == 4) yield return null;
+            }
+            firsts.Sort();
+            inMinute.Sort();
+            Debug.Log("[AntColonyTrials] first minute, 40 colonies: first food home (s, 999 = none) " + string.Join(" ", firsts.ConvertAll(f => f.ToString("0"))) + " | brought home in the minute " + string.Join(" ", inMinute));
+        }
+
+        // The piles still there and how far off, and fruit pieces nobody is carrying.
+        static string Left(AntColonySim sim)
+        {
+            string s = "";
+            foreach (FoodSource f in sim.Foods) s += " " + FoodSource.Names[f.Type] + " " + f.Left + " at " + (sim.Nests.Count > 0 ? (f.Pos - sim.Nests[0].Pos).magnitude : 0).ToString("0");
+            foreach (Agent a in sim.Others) if (a.Kind == AgentKind.Berry && a.WeightSupported < a.Weight) s += " loose(" + a.WeightSupported + "/" + a.Weight.ToString("0.0") + " at " + (sim.Nests.Count > 0 ? (a.Pos - sim.Nests[0].Pos).magnitude : 0).ToString("0") + ")";
+            return s;
         }
 
         // How a new colony grows over ten minutes, with the food kept up to `piles` piles.
@@ -42,16 +97,16 @@ namespace ARSandbox.AntColony
                 sim.SetWaterLevel(0.2f);
                 sim.StartColony();
                 Vector2 at;
-                for (int i = 0; i < 2; i++) if (sim.TryRandomSpot(15f, 18f, out at, 45f)) sim.AddFood(at, i == 0 ? FoodSource.Seeds : FoodSource.Blueberries);
+                AntColonyMode.FirstFood(sim, FoodSource.Blueberries);
                 string line = "";
                 for (int t = 1; t <= 30000; t++)
                 {
                     sim.Tick();
                     if (t % 500 == 0 && sim.Foods.Count < piles && sim.TryRandomSpot(20f, 25f, out at, 90f)) sim.AddFood(at, Random.Range(0, FoodSource.Types));
-                    if (t % 3000 == 0) line += " " + sim.OutCount + "+" + sim.InNestCount + (sim.EggCount > 0 ? "e" + sim.EggCount : "");
+                    if (t % 3000 == 0) line += " " + sim.OutCount + "+" + sim.InNestCount + "e" + sim.EggCount + "s" + sim.Stored.Count;
                     if (t % 6000 == 0) yield return null;
                 }
-                Debug.Log("[AntColonyTrials] growing, " + name + ", out+in nest each minute:" + line + " | food home " + sim.FoodCollected);
+                Debug.Log("[AntColonyTrials] growing, " + name + ", out+in nest each minute:" + line + " | food home " + sim.FoodCollected + " | left:" + Left(sim));
                 sim.Scent.Release();
             }
         }

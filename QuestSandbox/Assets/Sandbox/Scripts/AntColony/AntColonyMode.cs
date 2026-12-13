@@ -461,15 +461,19 @@ namespace ARSandbox.AntColony
         {
             WaitingForQueen = false;
             sim.PlaceQueen(at);
-            // Two piles of food to start with, near enough that the first few ants find them.
+            FirstFood(sim, FoodType);
+            lastNestCount = sim.Nests.Count;
+            Event("The queen is digging her nest");
+        }
+
+        // Two piles of food for a new colony, near enough that its first few ants find them.
+        public static void FirstFood(AntColonySim sim, int type)
+        {
             for (int i = 0; i < 2; i++)
             {
                 Vector2 pos;
-                if (sim.TryRandomSpot(15f, 18f, out pos, 45f) || sim.TryRandomSpot(20f, 20f, out pos))
-                    sim.AddFood(pos, i == 0 ? FoodSource.Seeds : FoodType);
+                if (sim.TrySpotByNest(18f, 30f, out pos) || sim.TryRandomSpot(20f, 18f, out pos, 60f) || sim.TryRandomSpot(20f, 20f, out pos)) sim.AddFood(pos, i == 0 ? FoodSource.Seeds : type);
             }
-            lastNestCount = sim.Nests.Count;
-            Event("The queen is digging her nest");
         }
 
         public void SetFoodType(int type)
@@ -561,7 +565,7 @@ namespace ARSandbox.AntColony
             if (home == null && sim.Queen == null && sim.FieldForagers == 0)
                 colony = "No colony left: press New Colony";
             else
-                colony = string.Format("{0} ants; {1} food stored", sim.OutCount + sim.InNestCount, Mathf.FloorToInt(sim.FoodStore));
+                colony = string.Format("{0} ants; {1} food stored", sim.OutCount + sim.InNestCount, sim.Stored.Count);
             Status = (lastEvent != null && Time.time - lastEventTime < 6f && lastEvent.Length > 0) ? lastEvent : colony;
         }
     }
