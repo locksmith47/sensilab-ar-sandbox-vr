@@ -255,6 +255,9 @@ namespace ARSandbox
         // labels are placed from that.
         public string ContourCameraName = "SandboxContourCamera";
         private bool contourFollowUp;
+        // RenderOrderNote: the contour camera rendered straight after the data camera drew a blank picture (the
+        // height texture it samples was still bound as the render target), so the active target is cleared
+        // before every on-demand render.
 
         // Off-screen cameras render here, after the frame's sandbox update, at most once a frame.
         private void LateUpdate()
@@ -285,6 +288,7 @@ namespace ARSandbox
                     foreach (Camera c in throttled)
                     {
                         if (c == null || !c.gameObject.activeInHierarchy || c.name != ContourCameraName) continue;
+                        RenderTexture.active = null;   // see RenderOrderNote
                         c.Render();
                         offscreenRenders++;
                         if (labelManager == null) labelManager = FindFirstObjectByType<TopographyLabelManager>(FindObjectsInactive.Include);
@@ -304,6 +308,7 @@ namespace ARSandbox
                     {
                         if (c == null || !c.gameObject.activeInHierarchy) continue;
                         if (!due && System.Array.IndexOf(SimulationCameraNames, c.name) < 0) continue;
+                        RenderTexture.active = null;   // see RenderOrderNote
                         c.Render();
                         offscreenRenders++;
                     }
@@ -322,6 +327,7 @@ namespace ARSandbox
                         {
                             if (c == null || !c.gameObject.activeInHierarchy) continue;
                             if (System.Array.IndexOf(DepthFeedCameraNames, c.name) < 0) continue;
+                            RenderTexture.active = null;   // see RenderOrderNote
                             c.Render();
                             offscreenRenders++;
                         }
