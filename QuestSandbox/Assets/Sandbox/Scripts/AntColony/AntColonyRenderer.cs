@@ -4,7 +4,7 @@
 //  Draws the ant colony on the tray (SandboxVRCamera.DrawOnTray): the ants as low-poly 3D models standing on the
 //  slope under them (a frame of their walk each, by how far they've walked), the crumbs they carry,
 //  spiders and grasshoppers (bodies plus leg segments posed each frame), berries and food piles (low-poly meshes,
-//  AntColonyMeshes), the ant hills (AntColonyNests), then the water level and the scent trails over the sand. Everything is instanced:
+//  AntColonyMeshes), the ant hills (AntColonyNests), then the water level (the scent trails are painted on the sand by its own shader). Everything is instanced:
 //  instances are gathered once a frame in Build and the draws added to the tray's command buffer in Draw.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -21,7 +21,6 @@ namespace ARSandbox.AntColony
         public const float AntLengthMetres = 0.0132f;
         public const float SoldierLengthMetres = 0.0168f;
         public const float QueenLengthMetres = 0.024f;
-        public bool ShowScent;
         public AntColonyRipples Ripples;
 
         private const int Chunk = 1023;
@@ -82,10 +81,8 @@ namespace ARSandbox.AntColony
         private System.Action<Vector2, float, float, float> addGrain;
         private readonly Batch[] foods = new Batch[FoodSource.Types];
         private readonly List<Batch> bodyBatches = new List<Batch>();
-        private Mesh waterQuad, scentMesh;
+        private Mesh waterQuad;
         private MaterialPropertyBlock overlayBlock;
-        private Vector3[] scentVerts;
-        private float nextScentMesh;
         private bool failed;
         private Matrix4x4 trayToWorld;
         private Vector2 half;
@@ -149,7 +146,6 @@ namespace ARSandbox.AntColony
             var meshes = new HashSet<Mesh>();
             foreach (Batch b in bodyBatches) meshes.Add(b.Mesh);
             meshes.Add(waterQuad);
-            meshes.Add(scentMesh);
             foreach (Mesh m in meshes) if (m != null) Object.Destroy(m);
             bodyBatches.Clear();
             nests.Clear();
@@ -516,7 +512,7 @@ namespace ARSandbox.AntColony
             if (bodyMaterial == null || sim == null || !sim.HeightsReady) return;
             overlayBlock.SetVector("_LightDir", light);
             overlayBlock.SetVector("_PitSize", new Vector4(half.x * 2f, half.y * 2f, 0, 0));
-            nests.Draw(buffer, trayToWorld, overlayMaterial, 2, overlayBlock);
+            nests.Draw(buffer, trayToWorld, overlayMaterial, 1, overlayBlock);
             foreach (Batch b in bodyBatches) if (b.Count > 0) b.Draw(buffer);
 
             if (sim.WaterHeight >= 0)
@@ -529,64 +525,6 @@ namespace ARSandbox.AntColony
                     overlayBlock.SetVector("_RippleTexel", new Vector4(1f / Ripples.Width, 1f / Ripples.Height, Ripples.CellMetres, 0));
                 }
                 buffer.DrawMesh(waterQuad, m, overlayMaterial, 0, 0, overlayBlock);
-            }
-            if (ShowScent)
-            {
-                UpdateScentMesh();
-                overlayBlock.SetTexture("_MainTex", sim.Scent.Texture);
-                buffer.DrawMesh(scentMesh, trayToWorld, overlayMaterial, 0, 1, overlayBlock);
-            }
-        }
-
-        // A mesh lying on the sand at the scent map's resolution, its heights refreshed a few times a second.
-        private void UpdateScentMesh()
-        {
-            AntPheromones p = sim.Scent;
-            int w = p.Width + 1, h = p.Height + 1;
-            if (scentMesh == null || scentVerts == null || scentVerts.Length != w * h)
-            {
-                if (scentMesh != null) Object.Destroy(scentMesh);
-                scentMesh = new Mesh { name = "Ant Scent", indexFormat = IndexFormat.UInt32 };
-                scentMesh.MarkDynamic();
-                scentVerts = new Vector3[w * h];
-                var uv = new Vector2[w * h];
-                var tris = new int[(w - 1) * (h - 1) * 6];
-                int k = 0;
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                        uv[y * w + x] = new Vector2((float)x / p.Width, (float)y / p.Height);
-                for (int y = 0; y < h - 1; y++)
-                    for (int x = 0; x < w - 1; x++)
-                    {
-                        int i = y * w + x;
-                        tris[k++] = i; tris[k++] = i + w; tris[k++] = i + 1;
-                        tris[k++] = i + 1; tris[k++] = i + w; tris[k++] = i + w + 1;
-                    }
-                FillScentVerts(w, h);
-                scentMesh.vertices = scentVerts;
-                scentMesh.uv = uv;
-                scentMesh.triangles = tris;
-                scentMesh.bounds = new Bounds(new Vector3(0, 0.1f, 0), new Vector3(half.x * 2, 0.4f, half.y * 2));
-                nextScentMesh = Time.unscaledTime + 0.25f;
-                return;
-            }
-            if (Time.unscaledTime < nextScentMesh) return;
-            nextScentMesh = Time.unscaledTime + 0.25f;
-            FillScentVerts(w, h);
-            scentMesh.vertices = scentVerts;
-        }
-
-        private void FillScentVerts(int w, int h)
-        {
-            AntPheromones p = sim.Scent;
-            for (int y = 0; y < h; y++)
-            {
-                float sy = (float)y / p.Height * sim.Height;
-                for (int x = 0; x < w; x++)
-                {
-                    float sx = (float)x / p.Width * sim.Width;
-                    scentVerts[y * w + x] = new Vector3(sx * U - half.x, sim.HeightAt(sx, sy) + 0.0015f, sy * U - half.y);
-                }
             }
         }
     }

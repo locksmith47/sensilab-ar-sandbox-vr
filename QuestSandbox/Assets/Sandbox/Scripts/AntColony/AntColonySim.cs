@@ -45,12 +45,14 @@ namespace ARSandbox.AntColony
         public bool LiftedToDestination;
         public float CarryDir, CarryGoal, CarryIgnoreUntil, CarryScent;
         public bool CarryStarted;
+        public float CarryNearest, CarryNearerAt, CarryMemoryUntil;    // how near home it has got, when, and whether to stop trusting the trail
         public float Shrink = 1f;       // 1 .. 0 as it is pulled down into the nest
 
         // Foragers.
         public bool HasFood, AlertFood, FearMode, ForceReturnHome;
         public int FoodType;
         public float Scent, ScentDecay;
+        public float HomeScent;         // what it lays on the way out: full at the nest, less the further it walks
         public float ReturnAt, StarveClock, StarveSeconds, BaseSpeed;
         public bool AttemptingLift, InLiftPosition, RepositioningDuringLift;
         public Agent Lifted;
@@ -149,6 +151,9 @@ namespace ARSandbox.AntColony
         public int MaxSoldiers = 70;
         // With fewer foragers than this she lays from her own reserves, so bad luck doesn't end a young colony.
         public int FewForagers = 20;
+        // How long a forager looks for food before it turns back, and how long it lasts after that. (The original's 25
+        // and 35 s didn't get an ant across this pit and home again.)
+        public float ForageSeconds = 45f, HomewardSeconds = 60f;
         // How much of the colony goes out without being called to food, and how much at most.
         public float OutShare = 0.6f, MostOutShare = 0.9f;
         public int FieldForagersForSteadySpawn = 175;
@@ -400,6 +405,7 @@ namespace ARSandbox.AntColony
 
         public Nest AddNest(Vector2 pos)
         {
+            Scent.ClearType(AntPheromones.Home);    // trails to an old nest
             var nest = new Nest { Pos = pos, StartHeight = HeightAt(pos), Born = Time };
             Nests.Add(nest);
             return nest;
@@ -591,9 +597,9 @@ namespace ARSandbox.AntColony
                 a.ChangeProb = 0.5f; a.DirVar = 40; a.StopProb = 0.005f; a.StopMean = 15; a.StopVar = 10;
                 a.Health = 10f; a.Radius = 0.1f; a.Weight = 1; a.LiftStrength = 1;
                 a.BaseSpeed = a.Speed;
-                a.Scent = 255f; a.ScentDecay = 0.1f;
-                a.ReturnAt = Time + 25f;
-                a.StarveSeconds = 60f - 25f;
+                a.Scent = a.HomeScent = 255f; a.ScentDecay = 0.06f;
+                a.ReturnAt = Time + ForageSeconds;
+                a.StarveSeconds = HomewardSeconds;
                 a.FearMode = frightened;
                 if (frightened) a.Dir = 360f * Random.value;
                 Foragers.Add(a);
@@ -933,7 +939,18 @@ namespace ARSandbox.AntColony
                 {
                     // Everyone carrying it sniffs for the way home, not only where the middle of it is: a thin trail
                     // is easily missed by a big berry. Without a trail they go by memory, roughly towards the nest.
-                    if (!t.CarryStarted) { t.CarryStarted = true; t.CarryDir = t.CarryGoal = WayHome(t.Pos); }
+                    if (!t.CarryStarted) { t.CarryStarted = true; t.CarryDir = t.CarryGoal = WayHome(t.Pos); t.CarryNearest = float.MaxValue; }
+                    // Trails cross and loop: when they've got no nearer home for a while they trust their memory instead.
+                    Nest home = OperatingNest();
+                    float toGo = home == null ? 0f : (home.Pos - t.Pos).magnitude;
+                    if (toGo < t.CarryNearest - 1f) { t.CarryNearest = toGo; t.CarryNearerAt = Time; }
+                    else if (home != null && Time - t.CarryNearerAt > 3f && Time >= t.CarryMemoryUntil)
+                    {
+                        t.CarryMemoryUntil = Time + 5f;
+                        t.CarryNearerAt = Time + 5f;
+                        t.CarryNearest = toGo;
+                    }
+                    bool byMemory = Time < t.CarryMemoryUntil;
                     ScentResult best = Scent.Strongest(ScentX(t.Pos), ScentY(t.Pos), AntPheromones.Home, t.CarryDir);
                     Vector2 from = t.Pos;
                     foreach (Agent l in t.Lifters)
@@ -941,9 +958,9 @@ namespace ARSandbox.AntColony
                         ScentResult r = Scent.Strongest(ScentX(l.Pos), ScentY(l.Pos), AntPheromones.Home, t.CarryDir);
                         if (r.Highest > best.Highest) { best = r; from = l.Pos; }
                     }
-                    if (best.Highest > 0 && Random.value < best.Life / 255f)
+                    if (!byMemory && best.Highest > 0 && Random.value < best.Life / 255f)
                         t.CarryGoal = DirDeg(from + new Vector2(best.Dx * Width / Scent.Width, best.Dy * Height / Scent.Height) - t.Pos);
-                    else if (Random.value < 0.1f) t.CarryGoal = WayHome(t.Pos);
+                    else if ((byMemory || best.Highest <= 0) && Random.value < 0.1f) t.CarryGoal = WayHome(t.Pos);
                 }
             }
             if (Random.value < 0.3f) t.CarryGoal += -10f + Random.value * 20f;
@@ -963,7 +980,7 @@ namespace ARSandbox.AntColony
             }
             if (t.IsFoodSource)
             {
-                t.CarryScent = Mathf.Clamp(t.CarryScent - 0.1f, 0, 255);
+                t.CarryScent = Mathf.Clamp(t.CarryScent - 0.06f, 0, 255);
                 Scent.Lay(ScentX(t.Pos), ScentY(t.Pos), AntPheromones.Food, t.CarryScent);
             }
         }
@@ -1071,6 +1088,8 @@ namespace ARSandbox.AntColony
             {
                 ScentResult r = Scent.Strongest(ScentX(a.Pos), ScentY(a.Pos), AntPheromones.Home, a.Dir);
                 if (Random.value < r.Highest / 512f) a.Dir = DirDeg(r.Dx, r.Dy);
+                // Off the trail it goes by memory, roughly towards the nest (not a frightened one).
+                else if (r.Highest <= 0f && !a.FearMode && OperatingNest() != null && Random.value < 0.05f) a.Dir = WayHome(a.Pos);
             }
         }
 
@@ -1078,7 +1097,7 @@ namespace ARSandbox.AntColony
         {
             foreach (Nest nest in Nests)
             {
-                if (nest.InCollection(a.Pos)) { a.Scent = 255f; break; }
+                if (nest.InCollection(a.Pos)) { a.Scent = a.HomeScent = 255f; break; }
             }
             bool foundFood = false;
             foreach (FoodSource f in Foods)
@@ -1121,10 +1140,14 @@ namespace ARSandbox.AntColony
         private void LayForagerScent(Agent a)
         {
             a.Scent = Mathf.Clamp(a.Scent - a.ScentDecay, 0, 255);
+            a.HomeScent = Mathf.Clamp(a.HomeScent - a.ScentDecay, 0, 255);
             int x = ScentX(a.Pos), y = ScentY(a.Pos);
             if (a.FearMode) Scent.Lay(x, y, AntPheromones.Alarm, a.Scent);
             else if (a.ForceReturnHome && (a.HasFood || a.AlertFood)) Scent.Lay(x, y, AntPheromones.Food, a.Scent);
-            else Scent.Lay(x, y, a.HasFood ? AntPheromones.Food : AntPheromones.Home, a.Scent);
+            else if (a.HasFood) Scent.Lay(x, y, AntPheromones.Food, a.Scent);
+            // Only on the way out, and never renewed but at the nest: an ant that came back from a big find laying
+            // fresh home scent made the food smell like home, and others carried pieces round and round it.
+            else if (!a.ForceReturnHome) Scent.Lay(x, y, AntPheromones.Home, a.HomeScent);
         }
 
         // Something in front (up to 7 units): alive, the ant takes fright and turns back; dead and not yet

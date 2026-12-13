@@ -1,8 +1,8 @@
 // AntOverlay.shader
 // The ant colony's see-through layers (AntColonyRenderer), drawn over the sand: pass 0 is the water (a flat
-// sheet at the water level, the sand above it hiding it, shaded with the ripples of AntColonyRipples), pass 1
-// the scent trails (a mesh lying on the sand, coloured from the scent texture: R food trail, G alarm, B home
-// trail), and pass 2 the ant hills (AntColonyNests: dirt, fading into the sand at the foot). Lives in Resources so it is included in builds.
+// sheet at the water level, the sand above it hiding it, shaded with the ripples of AntColonyRipples), and
+// pass 1 the ant hills (AntColonyNests: dirt, fading into the sand at the foot). The scent trails are painted on
+// the sand by SandSurface.shader. Lives in Resources so it is included in builds.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
@@ -10,9 +10,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 {
 	Properties
 	{
-		_MainTex("Scent", 2D) = "black" {}
 		_Color("Water", Color) = (0.15, 0.4, 0.7, 0.6)
-		_Strength("Scent strength", Range(0, 4)) = 1.3
 		_RippleTex("Ripples", 2D) = "black" {}
 		_DirtTex("Dirt", 2D) = "white" {}
 		_RippleSlope("Ripple slope", Range(0, 20)) = 6
@@ -21,9 +19,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 	CGINCLUDE
 	#include "UnityCG.cginc"
 
-	sampler2D _MainTex;
 	float4 _Color;
-	float _Strength;
 	float4 _LightDir;
 	sampler2D _RippleTex;
 	float4 _RippleTexel;   // xy: one ripple cell in uv, z: in metres
@@ -102,34 +98,6 @@ Shader "Hidden/Sandbox/AntOverlay"
 				// And the sky caught on the faces turned towards the eye.
 				float sky = saturate(dot(normalize(n.xz + 1e-5), normalize(view.xz + 1e-5)) * length(n.xz) * 2);
 				return fixed4(_Color.rgb * shade + spec + sky * 0.25, saturate(a + sky * 0.2));
-			}
-			ENDCG
-		}
-
-		// Scent trails.
-		Pass
-		{
-			ZWrite Off
-			Cull Off
-			Offset -1, -1
-			Blend SrcAlpha OneMinusSrcAlpha
-			CGPROGRAM
-			#pragma vertex vert
-			#pragma fragment fragScent
-			#pragma multi_compile _ SANDBOX_CUT
-			fixed4 fragScent(v2f i) : SV_Target
-			{
-				SandCut(i.world);
-				float3 s = saturate(tex2D(_MainTex, i.uv).rgb * _Strength);
-				// Food trail yellow-green, alarm violet (the colour of the panicking ants that lay it), home trail blue.
-				float3 food = float3(0.95, 0.85, 0.1), alarm = float3(0.75, 0.2, 1.0), home = float3(0.25, 0.55, 1.0);
-				float total = s.r + s.g + s.b;
-				if (total < 0.02) discard;
-				float3 rgb = (food * s.r + alarm * s.g + home * s.b) / total;
-				// The home trail is everywhere ants have walked: show it faintly, and food and alarm trails strongly.
-				float a = max(max(smoothstep(0.15, 0.8, s.r), smoothstep(0.15, 0.8, s.g)), smoothstep(0.45, 1.0, s.b) * 0.45) * 0.8;
-				if (a < 0.02) discard;
-				return fixed4(rgb, a);
 			}
 			ENDCG
 		}

@@ -80,6 +80,10 @@ namespace ARSandbox
         // Set by a mode (slime) whose own terrain shader draws the whole surface, lit and opaque: only that is drawn,
         // with no sand under or over it and no separate shading pass.
         public static bool ModeDrawsGround;
+        // Set by the ant colony while its scent trails show: painted on the sand by the sand's own shader (R food,
+        // G alarm, B home, over the pit). Null = none.
+        public static Texture ScentOnSand;
+        private const float ScentStrength = 1.3f;
         // Whether the contour map is showing (the sand button is off and the map isn't faded right down).
         public bool ContoursShowing
         {
@@ -117,7 +121,7 @@ namespace ARSandbox
         private const string SandTexturePath = "SandLook/SandAlbedo";
         private const string ShowSandKey = "SandLook/ShowSand";
         private const string OpacityKey = "SandLook/MapOverlayOpacity";
-        private const int SandOnlyPass = 0, OverlayShadePass = 1, SandBlendPass = 2;
+        private const int SandOnlyPass = 0, OverlayShadePass = 1, SandBlendPass = 2, ScentPass = 3;
 
         private Material sandMaterial;
         private bool sandMaterialFailed;
@@ -249,7 +253,15 @@ namespace ARSandbox
                 propertyBlock.SetMatrix("Mat_Object2World", object2World);
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, totalVerts, 1, propertyBlock);
             }
-            if (!sand) return;
+            if (!sand)
+            {
+                if (ScentOnSand != null && !ModeDrawsGround && meshVertices != null && EnsureSandMaterial())
+                {
+                    SetSandProperties(object2World, 1f, meshVertices, meshUVs, meshWidth);
+                    drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, ScentPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
+                }
+                return;
+            }
 
             SetSandProperties(object2World, drawMap ? 1f - mapOpacity : 1f, meshVertices, meshUVs, meshWidth);
             if (!drawMap)
@@ -262,6 +274,8 @@ namespace ARSandbox
             drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, OverlayShadePass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
             if (mapOpacity < 1f)
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandBlendPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
+            if (ScentOnSand != null)
+                drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, ScentPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
         }
 
         private bool EnsureSandMaterial()
@@ -328,6 +342,8 @@ namespace ARSandbox
                 sandBlock.SetVector("_SandLayers", new Vector4(1f, HeightToMetres(1f), LayerGroundScale, LayerImageTint));
             }
             else sandBlock.SetVector("_SandLayers", Vector4.zero);
+            if (ScentOnSand != null) sandBlock.SetTexture("_SandScentTex", ScentOnSand);
+            sandBlock.SetFloat("_SandScentAmount", ScentOnSand != null ? ScentStrength : 0f);
             // Contour lines drawn over real imagery (no height colours): metres between major lines, minor lines
             // per major + 1.
             if (ContoursOnImagery)

@@ -60,6 +60,22 @@ Shader "Hidden/Sandbox/SandSurface"
 	// the box (inside: |x| < 1, 0 < z < 1, any y). Only compiled in while a cut is on (global keyword SANDBOX_CUT),
 	// so the sand keeps early depth testing the rest of the time.
 	float4x4 _SandCutMatrix;
+	// Scent trails (the ant colony), painted on the sand itself so they can't cut into it: R food trail, G alarm,
+	// B home trail, over the pit. _SandScentAmount is their strength, 0 = none.
+	sampler2D _SandScentTex;
+	float _SandScentAmount;
+	// The trails' colour, and how strongly it covers the ground (alpha).
+	float4 SandScent(float2 pit)
+	{
+		float3 s = saturate(tex2Dlod(_SandScentTex, float4(pit, 0, 0)).rgb * _SandScentAmount);
+		// Food trail yellow-green, alarm violet (the colour of the panicking ants that lay it), home trail blue.
+		float3 food = float3(0.95, 0.85, 0.1), alarm = float3(0.75, 0.2, 1.0), home = float3(0.25, 0.55, 1.0);
+		float3 rgb = (food * s.r + alarm * s.g + home * s.b) / max(1e-3, s.r + s.g + s.b);
+		// The home trail is everywhere ants have walked: show it faintly, and food and alarm trails strongly.
+		float a = max(max(smoothstep(0.15, 0.8, s.r), smoothstep(0.15, 0.8, s.g)), smoothstep(0.45, 1.0, s.b) * 0.45) * 0.8;
+		return float4(rgb, a);
+	}
+
 	void SandCut(float3 world)
 	{
 	#ifdef SANDBOX_CUT
@@ -271,7 +287,19 @@ Shader "Hidden/Sandbox/SandSurface"
 			float wet = tex2D(_SandWetTex, i.wetUV).r * _SandWetAmount;
 			colour *= lerp(1, float3(0.42, 0.37, 0.34), saturate(wet));
 		}
+		if (_SandScentAmount > 0)
+		{
+			float4 scent = SandScent(i.refPos.xz);
+			colour = lerp(colour, scent.rgb, scent.a);
+		}
 		return fixed4(colour, _SandAlpha);   // SandOnly is drawn with _SandAlpha = 1
+	}
+
+	// The scent trails alone, for over the contour map.
+	fixed4 fragScent(v2f i) : SV_Target
+	{
+		SandCut(i.worldPos);
+		return SandScent(i.refPos.xz);
 	}
 
 	fixed4 fragShade(v2f i) : SV_Target
@@ -336,6 +364,21 @@ Shader "Hidden/Sandbox/SandSurface"
 			CGPROGRAM
 			#pragma vertex vert
 			#pragma fragment fragSand
+			#pragma target 4.5
+			#pragma multi_compile _ SANDBOX_CUT
+			ENDCG
+		}
+
+		Pass
+		{
+			Name "Scent"
+			ZWrite Off
+			ZTest LEqual
+			Offset -1, -1
+			Blend SrcAlpha OneMinusSrcAlpha, Zero One
+			CGPROGRAM
+			#pragma vertex vert
+			#pragma fragment fragScent
 			#pragma target 4.5
 			#pragma multi_compile _ SANDBOX_CUT
 			ENDCG

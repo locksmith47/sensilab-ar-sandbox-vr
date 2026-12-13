@@ -2,7 +2,7 @@
 //  AntPheromones.cs
 //
 //  The ant colony's scent map, ported from the projector sandbox's PheromoneHandler. Each cell holds three
-//  scents, each with a strength (0..255, what the ant laid) and a life (255 when laid, fading by DecayPerStep
+//  scents, each with a strength (0..255, what the ant laid) and a life (255 when laid, fading by its DecayPerStep
 //  every decay step, a tenth of a second): Alarm (0, laid by frightened ants and the queen; soldiers follow it),
 //  Food (1, laid by ants carrying food home; foragers follow it out) and Home (2, laid by ants heading out; ants
 //  follow it back). An ant looks at the 5 x 5 cells around it, only the half in front (the look maps).
@@ -35,7 +35,9 @@ namespace ARSandbox.AntColony
         private static readonly int[,] down = { { 1, 1, 1, 1, 1 }, { 1, 1, 1, 1, 1 }, { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 } };
         private static readonly int[,] up = { { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 }, { 1, 1, 1, 1, 1 }, { 1, 1, 1, 1, 1 } };
 
-        public float DecayPerStep = 1.2f;
+        // By type. Alarm is gone in 21 s, as in the original. There food and home were too, which an ant (3.6 cm/s)
+        // used up on 75 cm of walking: nothing from beyond half a metre ever made a trail. Now they last a minute.
+        public readonly float[] DecayPerStep = { 1.2f, 0.45f, 0.4f };
 
         public int Width { get; private set; }
         public int Height { get; private set; }
@@ -68,6 +70,12 @@ namespace ARSandbox.AntColony
             textureDirty = true;
         }
 
+        public void ClearType(int type)
+        {
+            for (int i = type; i < strength.Length; i += 3) { strength[i] = 0; laid[i] = Never; }
+            textureDirty = true;
+        }
+
         public void ClearCell(int x, int y)
         {
             int i = (y * Width + x) * 3;
@@ -85,7 +93,7 @@ namespace ARSandbox.AntColony
         // How fresh a cell's scent is, 255 to 0; `s` is its strength, none once it has faded.
         private float Life(int i, out float s)
         {
-            float l = 255f - DecayPerStep * (step - laid[i]);
+            float l = 255f - DecayPerStep[i % 3] * (step - laid[i]);
             if (l <= 0f) { s = 0f; return 0f; }
             s = strength[i];
             return l;
