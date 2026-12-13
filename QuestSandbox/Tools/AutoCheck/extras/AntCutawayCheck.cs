@@ -291,7 +291,7 @@ namespace ARSandbox.AntColony
             var sim = mode.Sim;
             string rooms = "";
             foreach (var n in t.Networks) foreach (var r in n.Rooms) rooms += r.Kind + " ";
-            Debug.Log("[CutCheck] rooms: " + rooms + "; eggs " + sim.EggCount + ", food store " + sim.FoodStore.ToString("F1") + ", stored " + sim.Stored.Count; queen out " + (sim.Queen != null) + "; colony " + sim.InNestCount + " in, " + sim.OutCount + " out");
+            Debug.Log("[CutCheck] rooms: " + rooms + "; eggs " + sim.EggCount + ", food store " + sim.FoodStore.ToString("F1") + ", stored " + sim.Stored.Count + "; queen out " + (sim.Queen != null) + "; colony " + sim.InNestCount + " in, " + sim.OutCount + " out");
             Debug.Log(string.Format("[CutCheck] frame {0} sim t={1:F1}s: {2} networks, {3} nodes ({4} chamber nodes, {5} dug away), deepest {6:F1} cm, holes {7} (opened {8}); at home {9}, in tunnels {10}; ants out {11}; nests in sim {12}; cutting {13}, segments shown {14}, ants shown {15}; tunnel ms {16:F3} (avg {17:F3}, max {18:F3}), cut ms {19:F3} (avg {20:F3}, max {21:F3}); sim tick {22:F2} ms",
                 frame, sim.Time, t.Networks.Count, nodes, chambers, broken, deepest * 100, holes, t.HolesOpened, t.AntsAtHome, t.Ants.Count, sim.FieldForagers, sim.Nests.Count,
                 cut.Cutting, cut.SegmentsShown, cut.AntsShown, cut.LastTunnelMs, samples > 0 ? sumTunnel / samples : 0, maxTunnel, cut.LastCutMs, samples > 0 ? sumCut / samples : 0, maxCut, mode.LastTickMs));

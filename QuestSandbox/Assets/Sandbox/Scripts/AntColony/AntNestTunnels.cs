@@ -395,15 +395,13 @@ namespace ARSandbox.AntColony
                 {
                     // Dug straight through: the tunnel now opens into the pit, so a hole here leads into whatever
                     // is left of it.
+                    // A big scoop can cut through several nodes at once, so look a few links out for the
+                    // nearest tunnel that is still whole.
                     node.Broken = true;
-                    foreach (int l in node.Links)
-                    {
-                        if (n.Nodes[l].Broken || l == 0) continue;
-                        if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) break;
-                        if (NearHole(n, node.P) || (n.Nest.Pos - s).magnitude * U < HoleSpacingMetres) break;
-                        OpenHole(sim, n, s, l);
-                        break;
-                    }
+                    if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) continue;
+                    if (NearHole(n, node.P) || (n.Nest.Pos - s).magnitude * U < HoleSpacingMetres) continue;
+                    int whole = NearestWhole(n, i, 4);
+                    if (whole > 0) OpenHole(sim, n, s, whole);
                     continue;
                 }
                 if (surface > node.P.y + node.R * 0.8f) continue;
@@ -435,6 +433,26 @@ namespace ARSandbox.AntColony
             n.Holes.Add(hole);
             n.HoleNodes.Add(node);
             HolesOpened++;
+        }
+
+        // Breadth-first search along the tunnels from a broken node for the closest node still intact.
+        private int NearestWhole(TunnelNetwork n, int from, int maxLinks)
+        {
+            var seen = new HashSet<int> { from };
+            var ring = new List<int> { from };
+            for (int depth = 0; depth < maxLinks && ring.Count > 0; depth++)
+            {
+                var next = new List<int>();
+                foreach (int a in ring)
+                    foreach (int l in n.Nodes[a].Links)
+                    {
+                        if (!seen.Add(l)) continue;
+                        if (l != 0 && !n.Nodes[l].Broken) return l;
+                        next.Add(l);
+                    }
+                ring = next;
+            }
+            return -1;
         }
 
         private bool NearHole(TunnelNetwork n, Vector3 p)
