@@ -304,6 +304,8 @@ namespace ARSandbox.AntColony
             // Sides: from the frame out to the trench's open end, facing in.
             Wall(sim, c + r * w + n * (d + over), c + r * w - n * over, sideColumns, -r, 1f);
             Wall(sim, c - r * w - n * over, c - r * w + n * (d + over), sideColumns, r, 1f);
+            // The open end: soil under the sand there, facing back towards the frame (seen when looking past the frame).
+            Wall(sim, c + r * (w + over) + n * d, c - r * (w + over) + n * d, Columns, -n, 1f);
             // Floor: the bed, a hair up.
             int b = verts.Count;
             Vector3[] corners = { c - r * w, c + r * w, c + r * w + n * d, c - r * w + n * d };
@@ -391,20 +393,6 @@ namespace ARSandbox.AntColony
             float w = cutWidth * 0.5f;
             float length = 0.011f;
             shownCount = 0;
-            foreach (TunnelAnt a in tunnels.Ants)
-            {
-                Vector3 pos, fwd, centre;
-                float radius;
-                tunnels.AntPose(a, out pos, out fwd, out radius, out centre);
-                Vector3 shown, along;
-                if (!OnFace(centre, fwd, radius, c, r, n, w, out shown, out along)) continue;
-                // Not on top of another ant already shown.
-                if (Crowded(shown)) continue;
-                int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
-                int slot = (a.Soldier ? AntFrames : 0) + frame;
-                float scale = a.Soldier ? 0.012f : length;
-                AddAnt(slot, trayToWorld * Basis(shown, Vector3.up, along, scale), a.Soldier ? AntColonyRenderer.SoldierColour : AntColonyRenderer.ForagerColour);
-            }
             // The queen rests in the founding chamber while she's home (not out founding a new nest).
             bool queenOut = sim.Queen != null && sim.Queen.Active && !sim.Queen.Digging;
             if (!queenOut)
@@ -420,6 +408,20 @@ namespace ARSandbox.AntColony
                         AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, 0.017f), AntColonyRenderer.QueenColour);
                     break;
                 }
+            }
+            foreach (TunnelAnt a in tunnels.Ants)
+            {
+                Vector3 pos, fwd, centre;
+                float radius;
+                tunnels.AntPose(a, out pos, out fwd, out radius, out centre);
+                Vector3 shown, along;
+                if (!OnFace(centre, fwd, radius, c, r, n, w, out shown, out along)) continue;
+                // Not on top of another ant already shown.
+                if (Crowded(shown)) continue;
+                int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
+                int slot = (a.Soldier ? AntFrames : 0) + frame;
+                float scale = a.Soldier ? 0.012f : length;
+                AddAnt(slot, trayToWorld * Basis(shown, Vector3.up, along, scale), a.Soldier ? AntColonyRenderer.SoldierColour : AntColonyRenderer.ForagerColour);
             }
         }
 

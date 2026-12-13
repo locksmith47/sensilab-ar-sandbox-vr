@@ -126,7 +126,7 @@ Shader "Hidden/Sandbox/AntCutaway"
 				float aa = max(fwidth(best), 1e-5);
 				float inside = 1 - saturate(best / aa + 0.5);
 				// A rim of packed soil, then the hole: lit on its floor, in shadow under its roof.
-				float rim = (1 - saturate(abs(best - 0.0008) / 0.0008)) * (1 - inside);
+				float rim = (1 - saturate(abs(best - 0.0004) / 0.0005)) * (1 - inside);
 				col = lerp(col, col * 1.12 + 0.04, rim * 0.7);
 				float v = saturate((p.y - bestY) / max(bestR, 1e-4) * 0.5 + 0.5);
 				float3 hole = lerp(float3(0.19, 0.13, 0.08), float3(0.05, 0.035, 0.025), v);
