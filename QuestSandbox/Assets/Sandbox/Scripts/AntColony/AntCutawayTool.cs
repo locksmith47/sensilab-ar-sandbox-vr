@@ -14,7 +14,8 @@ namespace ARSandbox.AntColony
     // chambers (colour-coded), ants and stores glowing through dark soil (AntNestCutaway). Let go of it in the air
     // and it stays there, as it was held, still a portal (like the garden's sun), so you can walk round and look
     // through it. Let go with its bottom pushed into the sand and it stands there upright, on the bed, facing the
-    // way you held it, and cuts the sand away on your side to show a cross-section.
+    // way you held it, and cuts the sand away on your side to show a cross-section. Let go by the shelf (or start a
+    // New Colony) and it goes back on the shelf.
     public class AntCutawayTool : HeldTool
     {
         public AntNestCutaway Cutaway;
@@ -22,6 +23,8 @@ namespace ARSandbox.AntColony
         public float HeightMetres = 0.17f;
         public float RodMetres = 0.006f;
         public Color FrameColour = new Color(0.55f, 0.58f, 0.62f);
+        // Let go this close to its place on the shelf, it goes back there.
+        public float ShelfSnapMetres = 0.15f;
         public Color HandleColour = new Color(0.85f, 0.45f, 0.15f);
 
         // Standing in the sand where it was let go (rather than on the shelf).
@@ -79,6 +82,8 @@ namespace ARSandbox.AntColony
             Vector2 half = Sand != null && Sand.SandboxVRCamera != null ? Sand.SandboxVRCamera.SandpitSizeMetres() * 0.5f : new Vector2(0.5f, 0.4f);
             bool overPit = Mathf.Abs(local.x) < half.x && Mathf.Abs(local.z) < half.y;
             bool inSand = overPit && Cutaway != null && foot.y < Cutaway.SandHeightAtLocal(foot) + 0.004f;
+            // Let go by its place on the shelf: back there.
+            if (!inSand && (local - home).magnitude < ShelfSnapMetres) { ResetPlace(); return true; }
             if (!inSand)
             {
                 DockPosition = local;
