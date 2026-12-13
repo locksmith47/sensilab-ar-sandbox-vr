@@ -17,6 +17,19 @@ namespace ARSandbox.Slime
     {
         public const int MaxSpecies = 4;
 
+        // What a species can like or avoid about the sand, each -1..1.
+        public enum Sand
+        {
+            Height,            // + climbs to the peaks, - runs down into the valleys
+            Slopes,            // + steep ground, - flat ground
+            RidgesLeftRight,   // ridges running from the tray's left to its right
+            RidgesFrontBack,
+            TroughsLeftRight,
+            TroughsFrontBack,
+        }
+        public const int SandTastes = 6;
+
+        [System.Serializable]
         public struct Species
         {
             public float Speed;           // cells a step (at 72 steps a second)
@@ -24,6 +37,7 @@ namespace ARSandbox.Slime
             public float SensorAngle;     // degrees
             public float TurnAngle;       // degrees a step
             public Vector4 Likes;         // of species 0..3's trail
+            public float[] Sand;          // by the Sand enum
         }
 
         public int Width { get; private set; }
@@ -35,11 +49,12 @@ namespace ARSandbox.Slime
         public int Capacity { get; private set; }
         public bool HasTerrain { get; private set; }
 
-        public readonly Species[] SpeciesSettings = new Species[MaxSpecies];
+        public Species[] SpeciesSettings = DefaultSpecies();
         public int SpeciesCount = 1;
-        // + climb to the peaks, - run down into the valleys.
-        public float TerrainPull = -0.5f;
         public float TerrainWeight = 12f;
+        public float ShapeWeight = 30f;
+        // Ridges and troughs about this wide (metres, side to middle) are the ones that count.
+        public float ShapeMetres = 0.02f;
         public float ClimbDrag = 1.5f;
         public float SpawnRadius = 0.12f;
         public float Deposit = 1f;
@@ -70,13 +85,15 @@ namespace ARSandbox.Slime
         }
 
         private readonly ComputeShader shader;
-        private readonly int kTerrain, kInit, kSpecies, kUpdate, kDiffuse, kClear, kAdd, kGlowDown, kGlowBlur, kGlowClear;
+        private readonly int kTerrain, kShape, kInit, kSpecies, kUpdate, kDiffuse, kClear, kAdd, kGlowDown, kGlowBlur, kGlowClear;
         private readonly int glowWidth, glowHeight;
-        private RenderTexture terrain, trailA, trailB;           // A: the latest step, B: the one before
+        private RenderTexture terrain, shape, trailA, trailB;           // A: the latest step, B: the one before
         private RenderTexture glowA, glowB, glowTemp1, glowTemp2;
         private ComputeBuffer agents, deposits;
         private readonly Vector4[] behaviour = new Vector4[MaxSpecies];
         private readonly Vector4[] likes = new Vector4[MaxSpecies];
+        private readonly Vector4[] sandTaste = new Vector4[MaxSpecies], troughTaste = new Vector4[MaxSpecies];
+        private bool useShape, swapAxes;
         private readonly Vector4[] colours = new Vector4[MaxSpecies];
         private uint frameSeed = 1;
         private float stepTime;    // steps due, less those run: 0..1 of the way to the next
@@ -92,6 +109,7 @@ namespace ARSandbox.Slime
             glowWidth = (Width + 3) / 4;
             glowHeight = (Height + 3) / 4;
             kTerrain = shader.FindKernel("Terrain");
+            kShape = shader.FindKernel("Shape");
             kInit = shader.FindKernel("InitAgents");
             kSpecies = shader.FindKernel("SetSpecies");
             kUpdate = shader.FindKernel("UpdateAgents");
@@ -102,6 +120,7 @@ namespace ARSandbox.Slime
             kGlowBlur = shader.FindKernel("GlowBlur");
             kGlowClear = shader.FindKernel("ClearGlow");
             terrain = MakeRT(Width, Height, RenderTextureFormat.RFloat, FilterMode.Point, "Slime Terrain");
+            shape = MakeRT((Width + 1) / 2, (Height + 1) / 2, RenderTextureFormat.ARGBHalf, FilterMode.Point, "Slime Sand Shape");
             trailA = MakeRT(Width, Height, RenderTextureFormat.ARGBHalf, FilterMode.Bilinear, "Slime Trail A");
             trailB = MakeRT(Width, Height, RenderTextureFormat.ARGBHalf, FilterMode.Bilinear, "Slime Trail B");
             glowA = MakeRT(glowWidth, glowHeight, RenderTextureFormat.ARGBHalf, FilterMode.Bilinear, "Slime Glow A");
@@ -110,7 +129,6 @@ namespace ARSandbox.Slime
             glowTemp2 = MakeRT(glowWidth, glowHeight, RenderTextureFormat.ARGBHalf, FilterMode.Bilinear, "Slime Glow Temp 2");
             agents = new ComputeBuffer(Capacity, sizeof(float) * 3 + sizeof(uint));
             deposits = new ComputeBuffer(Width * Height * MaxSpecies, sizeof(uint));
-            DefaultSpecies();
             Restart();
         }
 
@@ -132,40 +150,64 @@ namespace ARSandbox.Slime
         private int GroupsY { get { return (Height + 7) / 8; } }
         private int AgentGroups { get { return (AgentCount + 63) / 64; } }
 
-        // The slime-simulation project's defaults: every species likes its own trail and avoids the others'.
-        public void DefaultSpecies()
+        // For checks: the agents (grid x, y, angle, species) and the sand as they sense it.
+        public ComputeBuffer AgentBuffer { get { return agents; } }
+        public RenderTexture TerrainTexture { get { return terrain; } }
+
+        // The slime-simulation project's defaults (every species likes its own trail and avoids the others'), each
+        // with its own taste in sand: valleys, steep slopes, peaks and ridges.
+        public static Species[] DefaultSpecies()
         {
+            var made = new Species[MaxSpecies];
+            var sand = new[]
+            {
+                new[] { -0.5f, 0f, 0f, 0f, 0f, 0f },
+                new[] { 0f, 0.7f, 0f, 0f, 0f, 0f },
+                new[] { 0.6f, 0f, 0f, 0f, 0f, 0f },
+                new[] { 0f, 0f, 0.7f, 0.7f, 0f, 0f },
+            };
             for (int i = 0; i < MaxSpecies; i++)
             {
                 Vector4 l = -Vector4.one * 0.6f;
                 l[i] = 1f;
-                SpeciesSettings[i] = new Species
+                made[i] = new Species
                 {
                     Speed = 1.0f,
                     SensorDistance = 6f,
                     SensorAngle = 35f,
                     TurnAngle = 30f,
                     Likes = l,
+                    Sand = sand[i],
                 };
             }
+            return made;
         }
 
-        // New behaviour for every species, like the original's R key: each still likes its own trail.
-        public void RandomiseSpecies()
+        // New behaviour for every species, like the original's R key: each still likes its own trail. Of the sand, each
+        // has one strong taste and perhaps a weaker one.
+        public static Species[] RandomSpecies()
         {
+            var made = new Species[MaxSpecies];
             for (int i = 0; i < MaxSpecies; i++)
             {
                 Vector4 l = new Vector4(Random.Range(-1f, 1f), Random.Range(-1f, 1f), Random.Range(-1f, 1f), Random.Range(-1f, 1f));
                 l[i] = Random.Range(0.5f, 1f);
-                SpeciesSettings[i] = new Species
+                var sand = new float[SandTastes];
+                sand[Random.Range(0, SandTastes)] = Random.Range(0.3f, 0.7f) * (Random.value < 0.5f ? -1 : 1);
+                int strong = Random.Range(0, SandTastes);
+                // Avoiding one kind of ridge or trough hardly shows, so the strong taste in those is a liking.
+                sand[strong] = Random.Range(0.5f, 1f) * (strong < 2 && Random.value < 0.5f ? -1 : 1);
+                made[i] = new Species
                 {
                     Speed = Random.Range(0.6f, 1.5f),
                     SensorDistance = Random.Range(4f, 22f),
                     SensorAngle = Random.Range(20f, 80f),
                     TurnAngle = Random.Range(15f, 50f),
                     Likes = l,
+                    Sand = sand,
                 };
             }
+            return made;
         }
 
         private void SetCommon()
@@ -243,6 +285,7 @@ namespace ARSandbox.Slime
             stepTime -= due;
             int steps = Mathf.Min(due, MaxStepsPerFrame);
             if (steps == 0 || !SampleTerrain(sandbox, sandboxToLocal)) return;
+            SetSandTastes(sandboxToLocal, sizeLocal);
             for (int i = 0; i < steps; i++) Step(sizeLocal);
             UpdateGlow();
         }
@@ -265,6 +308,33 @@ namespace ARSandbox.Slime
             return HasTerrain;
         }
 
+        private void SetSandTastes(Matrix4x4 sandboxToLocal, Vector2 sizeLocal)
+        {
+            // The grid follows the sandbox's mesh, which can lie on the tray turned a quarter turn.
+            Vector4 x = sandboxToLocal.GetColumn(0);
+            swapAxes = Mathf.Abs(x.z) > Mathf.Abs(x.x);
+            useShape = false;
+            for (int i = 0; i < MaxSpecies; i++)
+            {
+                float[] s = SpeciesSettings[i].Sand;
+                // A ridge that runs left to right is crossed going front to back.
+                float ridgeX = s[(int)Sand.RidgesFrontBack], ridgeY = s[(int)Sand.RidgesLeftRight];
+                float troughX = s[(int)Sand.TroughsFrontBack], troughY = s[(int)Sand.TroughsLeftRight];
+                sandTaste[i] = new Vector4(s[(int)Sand.Height], s[(int)Sand.Slopes], swapAxes ? ridgeY : ridgeX, swapAxes ? ridgeX : ridgeY);
+                troughTaste[i] = new Vector4(swapAxes ? troughY : troughX, swapAxes ? troughX : troughY, 0, 0);
+                if (i < SpeciesCount && (sandTaste[i].y != 0 || sandTaste[i].z != 0 || sandTaste[i].w != 0 || troughTaste[i] != Vector4.zero))
+                    useShape = true;
+            }
+            if (!useShape) return;
+            float cell = sizeLocal.x / Width;
+            shader.SetInts("Size", Width, Height);
+            shader.SetFloat("CellMetres", cell);
+            shader.SetInt("ShapeStep", Mathf.Max(2, Mathf.RoundToInt(ShapeMetres / cell)));
+            shader.SetTexture(kShape, "TerrainIn", terrain);
+            shader.SetTexture(kShape, "ShapeOut", shape);
+            shader.Dispatch(kShape, (shape.width + 7) / 8, (shape.height + 7) / 8, 1);
+        }
+
         private void Step(Vector2 sizeLocal)
         {
             SetCommon();
@@ -277,7 +347,10 @@ namespace ARSandbox.Slime
             shader.SetVectorArray("Behaviour", behaviour);
             shader.SetVectorArray("Attraction", likes);
             shader.SetFloat("CellMetres", sizeLocal.x / Width);
-            shader.SetFloat("TerrainPull", TerrainPull);
+            shader.SetVectorArray("SandTaste", sandTaste);
+            shader.SetVectorArray("TroughTaste", troughTaste);
+            shader.SetInt("UseShape", useShape ? 1 : 0);
+            shader.SetFloat("ShapeWeight", ShapeWeight);
             shader.SetFloat("TerrainWeight", TerrainWeight);
             shader.SetFloat("ClimbDrag", ClimbDrag);
             shader.SetFloat("Deposit", Deposit);
@@ -288,6 +361,7 @@ namespace ARSandbox.Slime
             shader.SetBuffer(kUpdate, "Agents", agents);
             shader.SetBuffer(kUpdate, "Deposits", deposits);
             shader.SetTexture(kUpdate, "TerrainIn", terrain);
+            shader.SetTexture(kUpdate, "ShapeIn", shape);
             shader.SetTexture(kUpdate, "TrailIn", trailA);
             if (AgentCount > 0) shader.Dispatch(kUpdate, AgentGroups, 1, 1);
 
@@ -337,9 +411,9 @@ namespace ARSandbox.Slime
 
         public void Release()
         {
-            foreach (RenderTexture rt in new[] { terrain, trailA, trailB, glowA, glowB, glowTemp1, glowTemp2 })
+            foreach (RenderTexture rt in new[] { terrain, shape, trailA, trailB, glowA, glowB, glowTemp1, glowTemp2 })
                 if (rt != null) { rt.Release(); Object.Destroy(rt); }
-            terrain = trailA = trailB = glowA = glowB = glowTemp1 = glowTemp2 = null;
+            terrain = shape = trailA = trailB = glowA = glowB = glowTemp1 = glowTemp2 = null;
             if (agents != null) agents.Release();
             if (deposits != null) deposits.Release();
             agents = deposits = null;

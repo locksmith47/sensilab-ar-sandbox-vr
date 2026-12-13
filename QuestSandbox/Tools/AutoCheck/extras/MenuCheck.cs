@@ -104,6 +104,23 @@ namespace ARSandbox
                 Log(name + " opened \"" + menus.UI_MenuTitle.text + "\"");
                 Shoot(n.ToString("00") + "_" + name);
                 Audit(name + " page");
+                // A page that scrolls: the rest of it, a screenful at a time.
+                foreach (ScrollRect s in canvas.GetComponentsInChildren<ScrollRect>())
+                {
+                    if (!s.isActiveAndEnabled || s.viewport == null || s.content == null) continue;
+                    float hidden = s.content.rect.height - s.viewport.rect.height;
+                    if (hidden < 1) continue;
+                    int steps = Mathf.CeilToInt(hidden / (s.viewport.rect.height * 0.8f));
+                    for (int i = 1; i <= steps; i++)
+                    {
+                        s.verticalNormalizedPosition = 1f - i / (float)steps;
+                        for (int k = 0; k < 5; k++) yield return null;
+                        Shoot(n.ToString("00") + "_" + name + "_scrolled" + i);
+                        Audit(name + " page, scrolled " + i + " of " + steps);
+                    }
+                    s.verticalNormalizedPosition = 1f;
+                    yield return null;
+                }
                 Button exit = menus.UI_CalibrationExitButton.GetComponentInChildren<Button>();
                 if (exit == null || ButtonUnder((RectTransform)exit.transform) != exit) Problem("UNREACHABLE exit button on the " + name + " page");
                 else ExecuteEvents.Execute(exit.gameObject, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);

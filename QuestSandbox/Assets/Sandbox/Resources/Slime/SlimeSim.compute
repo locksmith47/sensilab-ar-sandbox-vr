@@ -4,7 +4,7 @@
 // towards what its species likes and lays its own species' trail. Up to 4 species, each with its own speed,
 // sensor distance and angles, and how much it likes (or avoids) each species' trail.
 //
-// On the sandbox, the grid covers the sandpit and the agents also feel the sand: TerrainPull adds the slope
+// On the sandbox, the grid covers the sandpit and the agents also feel the sand: each species' SandTaste adds the slope
 // towards each sensor (positive: they climb to the peaks, negative: they run down into the valleys), and they
 // slow down going uphill. The pit's walls are walls.
 //
@@ -18,6 +18,7 @@
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 
 #pragma kernel Terrain
+#pragma kernel Shape
 #pragma kernel InitAgents
 #pragma kernel SetSpecies
 #pragma kernel UpdateAgents
@@ -58,7 +59,14 @@ float4 Behaviour[4];
 float4 Attraction[4];
 float4 SpeciesSplit;      // cumulative shares of species 0..3
 float CellMetres;
-float TerrainPull;        // + peaks, - valleys
+// Per species: what it likes (+) or avoids (-) of the sand, grid x and y being the pit's two directions.
+float4 SandTaste[4];      // peaks (- valleys), steep ground (- flat), ridges crossed going along x, and along y
+float4 TroughTaste[4];    // troughs crossed going along x, and along y
+int ShapeStep;            // how far apart the shape's samples are, cells
+uint UseShape;            // 0 = every species only minds the height
+RWTexture2D<float4> ShapeOut;   // half the grid: ridge (+) or trough (-) across x, across y, steepness
+Texture2D<float4> ShapeIn;
+float ShapeWeight;        // trail units for a full ridge, trough or steep slope at full taste
 float TerrainWeight;      // trail units per unit of slope at full pull
 float ClimbDrag;          // speed / (1 + ClimbDrag x uphill slope)
 float SpawnRadius;        // share of the smaller side
@@ -142,13 +150,44 @@ float HeightAt(float2 p)
 	return TerrainIn.Load(int3(c, 0));
 }
 
-float Sense(float2 pos, float angle, float distance, float4 likes, float hereHeight)
+// The shape of the sand around every other cell: how far it stands above (or below) the sand to either side of it
+// going along x, and along y, over two widths; and how steep it is. 1 = a ridge with 45 degree sides.
+[numthreads(8, 8, 1)]
+void Shape(uint3 id : SV_DispatchThreadID)
+{
+	if ((int)id.x * 2 >= Size.x || (int)id.y * 2 >= Size.y) return;
+	float2 p = float2(id.xy) * 2 + 0.5;
+	float r = ShapeStep;
+	float2 bend = 0;
+	[unroll] for (int k = -1; k <= 1; k++)
+	{
+		float side = k * r * 0.5;
+		float2 a = p + float2(0, side), b = p + float2(side, 0);
+		float ha = HeightAt(a), hb = HeightAt(b);
+		bend.x += ha - 0.5 * (HeightAt(a - float2(r, 0)) + HeightAt(a + float2(r, 0)));
+		bend.x += 0.5 * (ha - 0.5 * (HeightAt(a - float2(2 * r, 0)) + HeightAt(a + float2(2 * r, 0))));
+		bend.y += hb - 0.5 * (HeightAt(b - float2(0, r)) + HeightAt(b + float2(0, r)));
+		bend.y += 0.5 * (hb - 0.5 * (HeightAt(b - float2(0, 2 * r)) + HeightAt(b + float2(0, 2 * r))));
+	}
+	float metres = r * CellMetres;
+	float2 grad = float2(HeightAt(p + float2(r, 0)) - HeightAt(p - float2(r, 0)),
+	                     HeightAt(p + float2(0, r)) - HeightAt(p - float2(0, r))) / (2 * metres);
+	ShapeOut[id.xy] = float4(clamp(bend / (6 * metres), -1, 1), min(length(grad), 1), 0);
+}
+
+float Sense(float2 pos, float angle, float distance, float4 likes, float4 sand, float4 troughs, float hereHeight)
 {
 	float2 p = pos + distance * float2(cos(angle), sin(angle));
 	if (!Inside(p)) return -1e4;
 	float4 trail = TrailIn.Load(int3(int2(p), 0));
 	float slope = (HeightAt(p) - hereHeight) / max(distance * CellMetres, 1e-5);
-	return dot(trail, likes) + TerrainPull * TerrainWeight * slope;
+	float value = dot(trail, likes) + sand.x * TerrainWeight * slope;
+	if (UseShape != 0)
+	{
+		float4 shape = ShapeIn.Load(int3(uint2(p) >> 1, 0));
+		value += ShapeWeight * (sand.y * shape.z + dot(sand.zw, max(shape.xy, 0)) + dot(troughs.xy, max(-shape.xy, 0)));
+	}
+	return value;
 }
 
 [numthreads(64, 1, 1)]
@@ -159,13 +198,13 @@ void UpdateAgents(uint3 id : SV_DispatchThreadID)
 	uint s = Hash(id.x * 2654435761u ^ Seed);
 	uint sp = min(agent.Species, 3u);
 	float4 b = Behaviour[sp];
-	float4 likes = Attraction[sp];
+	float4 likes = Attraction[sp], sand = SandTaste[sp], troughs = TroughTaste[sp];
 	float speed = b.x, dist = b.y, sensorAngle = b.z, turn = b.w;
 
 	float here = HeightAt(agent.Position);
-	float f = Sense(agent.Position, agent.Angle, dist, likes, here);
-	float fl = Sense(agent.Position, agent.Angle + sensorAngle, dist, likes, here);
-	float fr = Sense(agent.Position, agent.Angle - sensorAngle, dist, likes, here);
+	float f = Sense(agent.Position, agent.Angle, dist, likes, sand, troughs, here);
+	float fl = Sense(agent.Position, agent.Angle + sensorAngle, dist, likes, sand, troughs, here);
+	float fr = Sense(agent.Position, agent.Angle - sensorAngle, dist, likes, sand, troughs, here);
 
 	float r = Rand(s);
 	if (f >= fl && f >= fr) { }
