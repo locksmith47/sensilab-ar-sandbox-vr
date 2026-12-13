@@ -42,9 +42,10 @@ namespace ARSandbox.AntColony
             mode.SetShowScent(false);
             mode.SetWaterLevel(0.25f);
             mode.Open();
+            mode.StartCoroutine(Queen());
             for (int i = 0; i < 120; i++) yield return null;
             Render("mode on, " + mode.Sim.FieldForagers + " ants");
-            mode.Sim.MaxForagers = 1000;
+            mode.Sim.SetPopulation(1000, 20);
             for (int i = 0; i < 10; i++) { mode.Sim.CreateAnts(100); for (int k = 0; k < 40; k++) yield return null; }
 
             var recorders = new List<ProfilerRecorder>();
@@ -113,6 +114,14 @@ namespace ARSandbox.AntColony
             Time1("ripples, 1/72 s (" + mode.Ripples.Width + " x " + mode.Ripples.Height + ")", (RenderTexture)mode.Ripples.Texture, 40, () => mode.Ripples.Update(1f / 72f));
             foreach (ProfilerRecorder r in recorders) r.Dispose();
             Log("finished");
+        }
+
+        // The colony waits for someone to set down a queen.
+        IEnumerator Queen()
+        {
+            while (mode.Sim == null || !mode.WaitingForQueen) yield return null;
+            mode.PlaceQueenForMe();
+            mode.Sim.SetPopulation(60, 5);
         }
 
         void Render(string what)

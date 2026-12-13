@@ -1,8 +1,8 @@
 //
 //  AntColonyMode.cs
 //
-//  Ant Colony mode: the projector sandbox's ant simulation (AntColonySim), living on the VR sand. A nest starts
-//  on the highest ground; foragers stream out, find food, and lay scent trails that others follow home and back.
+//  Ant Colony mode: the projector sandbox's ant simulation (AntColonySim), living on the VR sand. Hold a palm over
+//  the sand to set down a queen; she digs a nest there, and the colony grows as it eats. Foragers stream out, find food, and lay scent trails that others follow home and back.
 //  Spiders and grasshoppers frighten them; frightened ants run home laying alarm scent and soldiers come out to
 //  fight; the dead are carried home, and so are the blueberries broken off a raspberry, by teams of ants. Dig up
 //  or flood the nest and the queen escapes to found a new one on high ground. Low ground below the water level
@@ -57,6 +57,11 @@ namespace ARSandbox.AntColony
         public AntColonySim Sim { get { return sim; } }
         public AntColonyRipples Ripples { get { return ripples; } }
         public string Status { get; private set; }
+        // Waiting for a hand (or PlaceQueenForMe) to set down the queen a colony starts with.
+        public bool WaitingForQueen { get; private set; }
+        // What hands and Drop Food drop: a FoodSource type.
+        public int FoodType { get; private set; }
+        public AntColonyHistory History { get { return history; } }
         // Main-thread cost of the last frame's simulation steps, and of gathering what to draw (ms).
         public float LastTickMs { get; private set; }
         public float LastBuildMs { get; private set; }
@@ -84,7 +89,7 @@ namespace ARSandbox.AntColony
         private readonly List<Vector3> joints = new List<Vector3>();
         private readonly List<Vector2> nearPoints = new List<Vector2>();
         private readonly float[] nextHandFood = new float[2];
-        private int nextFoodType;
+        private readonly AntColonyHistory history = new AntColonyHistory();
         private string lastEvent;
         private float lastEventTime = -100f;
         private int lastNestCount;
@@ -92,6 +97,7 @@ namespace ARSandbox.AntColony
         private const string WaterKey = "AntColony.WaterLevel";
         private const string ScentKey = "AntColony.ShowScent";
         private const string GroundKey = "AntColony.NaturalGround";
+        private const string FoodKey = "AntColony.FoodType";
 
         // ------ Building it ------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -125,6 +131,7 @@ namespace ARSandbox.AntColony
             WaterLevel = Mathf.Clamp(PlayerPrefs.GetFloat(WaterKey, WaterLevel), 0f, 0.6f);
             ShowScent = PlayerPrefs.GetInt(ScentKey, ShowScent ? 1 : 0) == 1;
             NaturalGround = PlayerPrefs.GetInt(GroundKey, NaturalGround ? 1 : 0) == 1;
+            FoodType = Mathf.Clamp(PlayerPrefs.GetInt(FoodKey, FoodSource.Blueberries), 0, FoodSource.Types - 1);
             Status = "";
             if (!BuildMainMenuButton()) Debug.LogWarning("[AntColony] Couldn't add the Ant Colony button to the main menu");
             optionsMenu = UI_AntColonyMenu.Build(this, menus);
@@ -261,6 +268,7 @@ namespace ARSandbox.AntColony
             {
                 using (TickMarker.Auto()) sim.Tick();
                 tickAccumulator -= AntColonySim.TickSeconds;
+                if (!WaitingForQueen) history.Sample(sim);
                 ticks++;
             }
             if (ticks == MaxTicksPerFrame) tickAccumulator = Mathf.Min(tickAccumulator, AntColonySim.TickSeconds);
@@ -388,13 +396,22 @@ namespace ARSandbox.AntColony
             ripples.Disturb(trayLocal.x, trayLocal.z, strength, 0.008f);
         }
 
-        // Food from a hand held over the sand (HandSimTrigger calls this every frame it is): a pile at the world
+        // From a hand held over the sand (HandSimTrigger calls this every frame it is): the queen if the colony is still
+        // waiting for her, or else food, a pile at the world
         // point under it, then another beside it every HandFoodSeconds. `from`: how far above the sand it falls from.
         public void DropFoodWorld(Vector3 onSand, float from, int hand)
         {
             if (sim == null || !Ready || !sim.HeightsReady || Time.time < nextHandFood[hand]) return;
             Vector2 under = ToSim(VRCamera.Placement.InverseTransformPoint(onSand), simSize);
             nextHandFood[hand] = Time.time + HandFoodSeconds;
+            if (WaitingForQueen)
+            {
+                // The hand sets down the queen first, and then has time to move away before it drops food.
+                if (!sim.CanNestAt(under)) { Event("Too wet for a nest: try higher ground"); return; }
+                PlaceQueen(under);
+                nextHandFood[0] = nextHandFood[1] = Time.time + 4f;
+                return;
+            }
             if (sim.Foods.Count >= MaxFoods) { Event("That's plenty of food for now"); return; }
             for (int i = 0; i < 24; i++)
             {
@@ -404,47 +421,71 @@ namespace ARSandbox.AntColony
                 bool taken = false;
                 foreach (FoodSource other in sim.Foods) if ((other.Pos - p).sqrMagnitude < 8f * 8f) { taken = true; break; }
                 if (taken) continue;
-                FoodSource f = sim.AddFood(p, nextFoodType);
+                FoodSource f = sim.AddFood(p, FoodType);
                 f.DropFrom = Mathf.Max(0.02f, from);
-                nextFoodType = RandomFoodType();
-                Event("Food dropped: the ants will find it");
+                Event(FoodSource.Names[FoodType] + " dropped: the ants will find it");
                 return;
             }
             if (sim.Blocked(under)) Event("Food needs dry sand");
         }
 
-        private static int RandomFoodType()
-        {
-            return Random.value < 0.3f ? FoodSource.Raspberry : Random.Range(1, FoodSource.Types);
-        }
-
         // ------ The page's controls ------
+        // Clears the sand and waits for a queen.
         public void NewColony()
         {
             if (sim == null || !sim.HeightsReady) { needsStart = true; return; }
             sim.Freeze();
             sim.SetWaterLevel(WaterLevel);
-            sim.StartColony();
-            Nest nest = sim.OperatingNest();
-            // Two piles of food to start with, a fair way from the nest.
+            sim.Reset();
+            history.Clear();
+            WaitingForQueen = true;
+            lastNestCount = 0;
+            lastEvent = null;
+            nextHandFood[0] = nextHandFood[1] = Time.time + 1f;
+        }
+
+        // New Colony's button: starts over, or while that's waiting for a queen puts her on the highest ground.
+        public void NewColonyButton()
+        {
+            if (WaitingForQueen) PlaceQueenForMe(); else NewColony();
+        }
+
+        public void PlaceQueenForMe()
+        {
+            if (sim == null || !sim.HeightsReady) return;
+            if (!WaitingForQueen) NewColony();
+            PlaceQueen(sim.HighGround());
+        }
+
+        private void PlaceQueen(Vector2 at)
+        {
+            WaitingForQueen = false;
+            sim.PlaceQueen(at);
+            // Two piles of food to start with, near enough that the first few ants find them.
             for (int i = 0; i < 2; i++)
             {
                 Vector2 pos;
-                float near = Mathf.Min(sim.Width, sim.Height);
-                if (sim.TryRandomSpot(20f, near * 0.15f, out pos, near * 0.35f) || sim.TryRandomSpot(20f, 20f, out pos)) sim.AddFood(pos, i == 0 ? FoodSource.Seeds : RandomFoodType());
+                if (sim.TryRandomSpot(15f, 18f, out pos, 45f) || sim.TryRandomSpot(20f, 20f, out pos))
+                    sim.AddFood(pos, i == 0 ? FoodSource.Seeds : FoodType);
             }
-            nextFoodType = RandomFoodType();
             lastNestCount = sim.Nests.Count;
-            Event(nest != null ? "A new colony on the highest ground" : "");
+            Event("The queen is digging her nest");
+        }
+
+        public void SetFoodType(int type)
+        {
+            FoodType = Mathf.Clamp(type, 0, FoodSource.Types - 1);
+            PlayerPrefs.SetInt(FoodKey, FoodType);
+            PlayerPrefs.Save();
         }
 
         public void DropFood()
         {
             Vector2 pos;
             if (sim == null || !sim.TryRandomSpot(15f, 20f, out pos)) return;
-            FoodSource f = sim.AddFood(pos, nextFoodType);
+            if (sim.Foods.Count >= MaxFoods) { Event("That's plenty of food for now"); return; }
+            FoodSource f = sim.AddFood(pos, FoodType);
             f.DropFrom = 0.06f;
-            nextFoodType = RandomFoodType();
         }
 
         public void AddSpider()
@@ -503,11 +544,16 @@ namespace ARSandbox.AntColony
         private void UpdateStatus()
         {
             if (sim == null) { Status = ""; return; }
+            if (WaitingForQueen)
+            {
+                Status = lastEvent != null && Time.time - lastEventTime < 3f ? lastEvent : "Hold a flat palm over the sand to set down the queen";
+                return;
+            }
             int destroyed = 0;
             foreach (Nest n in sim.Nests) if (n.Destroyed) destroyed++;
             Nest home = sim.OperatingNest();
             int alive = sim.Nests.Count - destroyed;
-            if (alive < lastNestCount) Event("The nest is wrecked! The queen is looking for a new home");
+            if (alive < lastNestCount) Event("The nest is wrecked! The queen is looking for a new one");
             else if (alive > lastNestCount) Event("The queen has dug a new nest");
             lastNestCount = alive;
 
@@ -515,8 +561,8 @@ namespace ARSandbox.AntColony
             if (home == null && sim.Queen == null && sim.FieldForagers == 0)
                 colony = "No colony left: press New Colony";
             else
-                colony = string.Format("{0} ants out, {1} soldiers; {2} food brought home", sim.FieldForagers, sim.FieldSoldiers, sim.FoodCollected);
-            Status = (lastEvent != null && Time.time - lastEventTime < 6f && lastEvent.Length > 0) ? lastEvent + "\n" + colony : colony;
+                colony = string.Format("{0} ants; {1} food stored", sim.OutCount + sim.InNestCount, Mathf.FloorToInt(sim.FoodStore));
+            Status = (lastEvent != null && Time.time - lastEventTime < 6f && lastEvent.Length > 0) ? lastEvent : colony;
         }
     }
 }

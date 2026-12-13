@@ -22,8 +22,38 @@ namespace ARSandbox.AntColony
         {
             for (int i = 0; i < 30; i++) yield return null;
             // health, flees from, flee speed, shaken, soldier bite, notice, lose
-            yield return Trial("as built", s => { });
+            yield return Trial("grown colony", s => { s.StartForagers = 400; s.StartSoldiers = 40; });
+            yield return Trial("young colony", s => { s.StartForagers = 60; s.StartSoldiers = 6; });
+            yield return Grow("fed", 3);
+            yield return Grow("only the first two piles", 0);
             Debug.Log("[AntColonyTrials] finished");
+        }
+
+        // How a new colony grows over ten minutes, with the food kept up to `piles` piles.
+        IEnumerator Grow(string name, int piles)
+        {
+            var vr = FindFirstObjectByType<SandboxVRCamera>();
+            for (int k = 0; k < 8; k++)
+            {
+                Random.InitState(200 + k);
+                var sim = new AntColonySim(vr.SandpitSizeMetres());
+                sim.RefreshHeights(vr.Sandbox.DepthSource, vr.HeightToMetres(1f), 0);
+                sim.Freeze();
+                sim.SetWaterLevel(0.2f);
+                sim.StartColony();
+                Vector2 at;
+                for (int i = 0; i < 2; i++) if (sim.TryRandomSpot(15f, 18f, out at, 45f)) sim.AddFood(at, i == 0 ? FoodSource.Seeds : FoodSource.Blueberries);
+                string line = "";
+                for (int t = 1; t <= 30000; t++)
+                {
+                    sim.Tick();
+                    if (t % 500 == 0 && sim.Foods.Count < piles && sim.TryRandomSpot(20f, 25f, out at, 90f)) sim.AddFood(at, Random.Range(0, FoodSource.Types));
+                    if (t % 3000 == 0) line += " " + sim.OutCount + "+" + sim.InNestCount + (sim.EggCount > 0 ? "e" + sim.EggCount : "");
+                    if (t % 6000 == 0) yield return null;
+                }
+                Debug.Log("[AntColonyTrials] growing, " + name + ", out+in nest each minute:" + line + " | food home " + sim.FoodCollected);
+                sim.Scent.Release();
+            }
         }
 
         IEnumerator Trial(string name, System.Action<AntColonySim> settings, int runs = 12)
@@ -58,7 +88,7 @@ namespace ARSandbox.AntColony
                 }
                 alive += ticks;
                 caught += spider.Kills;
-                soldiersKilled += sim.MaxSoldiers - sim.SoldiersLeft;
+                soldiersKilled += Mathf.Max(0, sim.StartSoldiers - sim.SoldiersLeft);
                 if (!spider.Alive) { deaths++; deathTime += sim.Time - born; } else hp += spider.Health;
                 if (!ate) starved++;
                 each += " " + spider.Kills + (spider.Alive ? "" : "x" + (sim.Time - born).ToString("F0"));

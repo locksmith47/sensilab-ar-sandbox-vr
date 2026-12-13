@@ -44,6 +44,7 @@ namespace ARSandbox.AntColony
                 mode.SetShowScent(false);
                 mode.SetWaterLevel(0.25f);
                 mode.Open();
+                mode.StartCoroutine(Queen());
                 Debug.Log("[AntColonyCheck] ant colony on: " + mode.isActiveAndEnabled + "; main-menu button " + FindInactive("AntColonyBtn") + "; page " + FindInactive("AntColonyMenu"));
             }
             if (mode == null || mode.Sim == null) return;
@@ -62,6 +63,7 @@ namespace ARSandbox.AntColony
             if (frame == 900 && sim.Foragers.Count > 0) Shots("a0900_close", sim.Foragers[sim.Foragers.Count / 2].Pos, 0.07f);
             if (frame == 1000 && sim.Foragers.Count > 0) Shots("a1000_close", sim.Foragers[sim.Foragers.Count - 1].Pos, 0.12f);
             if (frame == 1100) Shots("a1100_food", Food(), 0.3f);
+            if (frame == 1140) { Debug.Log("[AntColonyCheck] grew to " + (sim.OutCount + sim.InNestCount) + " ants, " + sim.EggCount + " eggs"); sim.SetPopulation(250, 25); }
             if (frame == 1150)
             {
                 // A spider and a grasshopper where the ants walk (between the nest and the food).
@@ -148,7 +150,31 @@ namespace ARSandbox.AntColony
                 Debug.Log("[AntColonyCheck] dug up the nest at uv " + uv);
             }
             if (frame == 2300) Shots("a2300_dug", sim.Queen != null ? sim.Queen.Pos : Nest(), 0.35f);
-            if (frame == 2400) { Vector2 at = sim.Queen != null ? sim.Queen.Pos : Nest(); sim.CreateAnts(800, at, 0f); Debug.Log("[AntColonyCheck] stress: 800 more ants by the queen"); }
+            // Every food, and an ant carrying each of the small ones.
+            if (frame == 1500)
+            {
+                Vector2 n = Nest();
+                for (int i = 0; i < FoodSource.Types; i++)
+                {
+                    sim.AddFood(n + new Vector2(-25f + i * 10f, -22f), i);
+                    if (FoodSource.IsLarge(i)) sim.AddBerry(n + new Vector2(-25f + i * 10f, -30f), i);
+                }
+                for (int i = 1, k = 0; i < 4 && k < sim.Foragers.Count; k++)
+                {
+                    Agent a = sim.Foragers[k];
+                    if (!a.Active || a.AttemptingLift || a.HasFood) continue;
+                    a.Pos = n + new Vector2(-25f + i * 10f, -32f);
+                    a.HasFood = true;
+                    a.FoodType = i;
+                    i++;
+                }
+            }
+            if (frame == 1503) Shots("a1503_foods", Nest() + new Vector2(0, -26f), 0.28f);
+            if (frame == 1900) Shots("a1900_foods", Nest() + new Vector2(0, -22f), 0.28f);
+            if (frame == 2640) Panel("a2640");
+            if (frame == 2660) PressButtons();
+            if (frame == 2940) Panel("a2940_restarted");
+            if (frame == 2400) { Vector2 at = sim.Queen != null ? sim.Queen.Pos : Nest(); sim.SetPopulation(1000, 60); sim.CreateAnts(800, at, 0f); Debug.Log("[AntColonyCheck] stress: 800 more ants by the queen"); }
             if (frame == 2650) { Log(); Overview("a2650"); }
             if (frame == 2700) { sumTick = sumBuild = maxTick = maxBuild = 0; samples = 0; }
             if (frame == 3100) { Log(); Shots("a3100_crowd", sim.Queen != null ? sim.Queen.Pos : Nest(), 0.4f); Overview("a3100"); }
@@ -156,6 +182,47 @@ namespace ARSandbox.AntColony
 
         bool shotMeal, shotFlee;
         Vector2 scared;
+        // Presses every button of the page that this mode added, and says what each did.
+        void PressButtons()
+        {
+            AntColonySim sim = mode.Sim;
+            var page = FindFirstObjectByType<UI_AntColonyMenu>();
+            foreach (var b in page.GetComponentsInChildren<UnityEngine.UI.Button>())
+            {
+                var label = b.GetComponentInChildren<UnityEngine.UI.Text>();
+                string name = label != null ? label.text : b.name;
+                if (name == "New Colony") continue;
+                int foods = sim.Foods.Count, visitors = sim.Others.Count;
+                b.onClick.Invoke();
+                Debug.Log("[AntColonyCheck] pressed \"" + name + "\": food to drop " + FoodSource.Names[mode.FoodType] + ", piles " + foods + "->" + sim.Foods.Count
+                          + (sim.Foods.Count > foods ? " (" + FoodSource.Names[sim.Foods[sim.Foods.Count - 1].Type] + ")" : "") + ", spiders, grasshoppers and fruit pieces " + visitors + "->" + sim.Others.Count);
+            }
+            mode.SetFoodType(FoodSource.Blueberries);     // (it's saved)
+            mode.NewColonyButton();
+            Debug.Log("[AntColonyCheck] New Colony: waiting " + mode.WaitingForQueen + ", " + (sim.OutCount + sim.InNestCount) + " ants, " + sim.Foods.Count + " foods");
+            mode.NewColonyButton();
+            Debug.Log("[AntColonyCheck] Place Queen for Me: waiting " + mode.WaitingForQueen + ", " + (sim.OutCount + sim.InNestCount) + " ants, " + sim.Foods.Count + " foods");
+        }
+
+        // The colony waits for a queen: a hand held over high ground sets her down.
+        System.Collections.IEnumerator Queen()
+        {
+            while (mode.Sim == null || !mode.WaitingForQueen) yield return null;
+            for (int i = 0; i < 20; i++) yield return null;
+            Panel("waiting");
+            var trigger = FindFirstObjectByType<HandSimTrigger>();
+            Vector2 at = mode.Sim.HighGround();
+            Vector2 size = mode.VRCamera.SandpitSizeMetres();
+            trigger.DebugPalmWorld = mode.VRCamera.Placement.TransformPoint(new Vector3(at.x * AntColonySim.UnitMetres - size.x / 2, mode.Sim.HeightAt(at) + 0.2f, at.y * AntColonySim.UnitMetres - size.y / 2));
+            trigger.DebugHover = true;
+            int waited = 0;
+            while (mode.WaitingForQueen && waited < 200) { waited++; yield return null; }
+            Debug.Log("[AntColonyCheck] queen set down by hand: " + !mode.WaitingForQueen + " after " + waited + " frames, " + mode.Sim.Foods.Count + " foods");
+            trigger.DebugHover = false;
+            for (int i = 0; i < 30; i++) yield return null;
+            Shots("queen", Nest(), 0.08f);
+        }
+
         Vector2 deepWater, handAt;
         int foodsBefore;
 

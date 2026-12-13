@@ -327,12 +327,55 @@ namespace ARSandbox.AntColony
             return b.ToMesh("Ant Colony Berry");
         }
 
-        // The crumb an ant carries: a small lumpy ellipsoid, tinted.
+        // A chunk of strawberry: red outside with pips, paler where it was bitten off. About 1 across, on y = 0.
+        public static Mesh StrawberryPiece()
+        {
+            var b = new Builder();
+            Color red = new Color(0.86f, 0.1f, 0.1f, 0), flesh = new Color(1f, 0.62f, 0.55f, 0);
+            b.Ellipsoid(new Vector3(0, 0.4f, 0), new Vector3(0.45f, 0.4f, 0.5f), 5, 8, p => p.x < -0.45f ? flesh : red);
+            Pips(b, new Vector3(0, 0.4f, 0), new Vector3(0.45f, 0.4f, 0.5f), 12, 0.07f, p => p.x > -0.35f);
+            return b.ToMesh("Ant Colony Strawberry Piece");
+        }
+
+        // A few drupelets of a raspberry, about 1 across, on y = 0.
+        public static Mesh RaspberryPiece()
+        {
+            var b = new Builder();
+            Vector3[] at = { new Vector3(-0.2f, 0.25f, -0.15f), new Vector3(0.22f, 0.25f, -0.12f), new Vector3(0.02f, 0.25f, 0.24f), new Vector3(0.02f, 0.55f, 0f) };
+            for (int i = 0; i < at.Length; i++)
+                b.Ellipsoid(at[i], Vector3.one * 0.27f, 4, 7, Color.Lerp(new Color(0.75f, 0.06f, 0.2f, 0), new Color(0.9f, 0.2f, 0.35f, 0), i * 0.3f));
+            return b.ToMesh("Ant Colony Raspberry Piece");
+        }
+
+        // Pips over an ellipsoid, evenly spread.
+        private static void Pips(Builder b, Vector3 centre, Vector3 radii, int count, float size, System.Func<Vector3, bool> where)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                float y = 1f - 2f * (i + 0.5f) / count, r = Mathf.Sqrt(1f - y * y), a = i * 2.39996f;
+                var d = new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r);
+                if (!where(d)) continue;
+                Vector3 n = new Vector3(d.x / radii.x, d.y / radii.y, d.z / radii.z).normalized;
+                b.Box(centre + Vector3.Scale(d, radii), new Vector3(size * 0.6f, size, size * 0.4f), Quaternion.LookRotation(n), new Color(1f, 0.85f, 0.4f, 0));
+            }
+        }
+
+        // A lump of dirt by a nest, tinted.
         public static Mesh Bit()
         {
             var b = new Builder();
             b.Ellipsoid(Vector3.zero, new Vector3(0.5f, 0.4f, 0.6f), 3, 5, Tinted);
             return b.ToMesh("Ant Colony Crumb");
+        }
+
+        // What one ant carries from a pile, like what the pile is made of (tinted): a seed, a sugar crystal, a crumb.
+        public static Mesh Carried(int type)
+        {
+            var b = new Builder();
+            if (type == FoodSource.Seeds) b.Ellipsoid(Vector3.zero, new Vector3(0.3f, 0.25f, 0.65f), 3, 5, Tinted);
+            else if (type == FoodSource.Sugar) b.Box(Vector3.zero, Vector3.one * 0.75f, Quaternion.Euler(20, 35, 10), Tinted);
+            else b.Box(Vector3.zero, new Vector3(0.95f, 0.6f, 0.75f), Quaternion.Euler(8, 25, 12), Tinted);
+            return b.ToMesh("Ant Colony Carried " + type);
         }
 
         // Food piles, about 1 across, on y = 0. (Fixed colours; the same seeds each time.)
@@ -370,6 +413,52 @@ namespace ARSandbox.AntColony
                     b.Ellipsoid(new Vector3(0, 0.62f, 0), Vector3.one * 0.1f, 3, 5, new Color(0.85f, 0.15f, 0.25f, 0));
                     break;
                 }
+                case FoodSource.Blueberries:
+                {
+                    // A heap of them.
+                    Color crown = new Color(0.12f, 0.1f, 0.2f, 0);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        float r = i < 7 ? 0.33f : i < 11 ? 0.18f : 0f, a = i * 51.4f + (i >= 7 ? 40f : 0f) * i;
+                        Vector3 c = Quaternion.Euler(0, a, 0) * new Vector3(r, 0, 0);
+                        c.y = i < 7 ? 0.14f : i < 11 ? 0.34f : 0.52f;
+                        Color blue = Color.Lerp(new Color(0.2f, 0.22f, 0.52f, 0), new Color(0.3f, 0.32f, 0.65f, 0), R());
+                        b.Ellipsoid(c, Vector3.one * 0.16f, 4, 7, p => p.y > 0.85f ? crown : blue);
+                    }
+                    break;
+                }
+                case FoodSource.Strawberry:
+                {
+                    // One big strawberry on its side, pointing along +z, with its leaves at the other end.
+                    Color red = new Color(0.86f, 0.1f, 0.1f, 0), pip = new Color(1f, 0.85f, 0.4f, 0), leaf = new Color(0.25f, 0.55f, 0.18f, 0);
+                    const int along = 8, around = 12;
+                    float Radius(float t) { return 0.34f * Mathf.Sqrt(Mathf.Clamp01(t / 0.18f)) * Mathf.Pow(Mathf.Clamp01((1f - t) / 0.82f), 0.6f); }
+                    Vector3 At(float t, float turn)
+                    {
+                        float r = t < 0.18f ? 0.34f * Mathf.Sin(t / 0.18f * Mathf.PI / 2f) : Radius(t);
+                        return new Vector3(Mathf.Cos(turn) * r, 0.32f + Mathf.Sin(turn) * r, -0.42f + t * 0.95f);
+                    }
+                    for (int i = 0; i < along; i++)
+                        for (int k = 0; k < around; k++)
+                        {
+                            float t0 = (float)i / along, t1 = (float)(i + 1) / along, a0 = 2 * Mathf.PI * k / around, a1 = 2 * Mathf.PI * (k + 1) / around;
+                            b.Quad(At(t0, a0), At(t0, a1), At(t1, a1), At(t1, a0), red);
+                        }
+                    for (int i = 1; i < 7; i++)
+                        for (int k = 0; k < 8; k++)
+                        {
+                            float t = i / 7.5f + 0.02f, turn = 2 * Mathf.PI * (k + (i % 2) * 0.5f) / 8;
+                            b.Box(At(t, turn), new Vector3(0.028f, 0.028f, 0.045f), Quaternion.Euler(0, 0, turn * Mathf.Rad2Deg), pip);
+                        }
+                    for (int i = 0; i < 7; i++)
+                    {
+                        Quaternion q = Quaternion.Euler(0, 0, i * 360f / 7f);
+                        Vector3 root = new Vector3(0, 0.32f, -0.43f);
+                        b.Tri(root + q * new Vector3(-0.05f, 0.04f, 0), root + q * new Vector3(0.05f, 0.04f, 0), root + q * new Vector3(0, 0.36f, 0.1f), leaf);
+                    }
+                    b.Limb(new Vector3(0, 0.32f, -0.42f), new Vector3(0, 0.36f, -0.6f), 0.05f, 0.04f, leaf);
+                    break;
+                }
                 case FoodSource.Seeds:
                 {
                     for (int i = 0; i < 36; i++)
@@ -377,7 +466,7 @@ namespace ARSandbox.AntColony
                         float r = Mathf.Sqrt(R()) * 0.42f, a = R() * 360f;
                         Vector3 c = Quaternion.Euler(0, a, 0) * new Vector3(r, 0, 0);
                         c.y = 0.04f + (0.45f - r) * 0.45f * R();
-                        Color seed = Color.Lerp(new Color(0.72f, 0.5f, 0.22f, 0), new Color(0.45f, 0.3f, 0.14f, 0), R());
+                        Color seed = Color.Lerp(new Color(0.42f, 0.25f, 0.09f, 0), new Color(0.22f, 0.13f, 0.06f, 0), R());
                         Quaternion q = Quaternion.Euler(R() * 40 - 20, R() * 360, 0);
                         b.Box(c, new Vector3(0.07f, 0.05f, 0.14f), q, seed);
                     }

@@ -76,7 +76,8 @@ namespace ARSandbox.AntColony
         private Material bodyMaterial, overlayMaterial;
         private readonly Batch[,,] ants = new Batch[2, 3, AntColonyMeshes.AntFrames];      // [0 simple, 1 detailed]
         private readonly Batch[] deadAnts = new Batch[3];
-        private Batch bits, berries, spiders, hoppers, legs;
+        private Batch grains, spiders, hoppers, legs;
+        private readonly Batch[] carriedFood = new Batch[FoodSource.Types];   // what an ant, or several, take from each
         private readonly AntColonyNests nests = new AntColonyNests();
         private System.Action<Vector2, float, float, float> addGrain;
         private readonly Batch[] foods = new Batch[FoodSource.Types];
@@ -121,8 +122,11 @@ namespace ARSandbox.AntColony
                 deadAnts[c] = BodyBatch(AntColonyMeshes.Ant(c, 0, true));
             }
 
-            bits = BodyBatch(AntColonyMeshes.Bit());
-            berries = BodyBatch(AntColonyMeshes.Berry());
+            grains = BodyBatch(AntColonyMeshes.Bit());
+            for (int i = 0; i < carriedFood.Length; i++)
+                carriedFood[i] = BodyBatch(i == FoodSource.Blueberries ? AntColonyMeshes.Berry()
+                                       : i == FoodSource.Strawberry ? AntColonyMeshes.StrawberryPiece()
+                                       : i == FoodSource.Raspberry ? AntColonyMeshes.RaspberryPiece() : AntColonyMeshes.Carried(i));
             spiders = BodyBatch(AntColonyMeshes.Spider());
             hoppers = BodyBatch(AntColonyMeshes.Grasshopper());
             legs = BodyBatch(AntColonyMeshes.LegSegment());
@@ -312,9 +316,10 @@ namespace ARSandbox.AntColony
             if (a.HasFood && a.Kind == AgentKind.Forager) AddBit(new Vector3(px, py, pz), new Vector3(nx, ny, nz), a.Dir, length, a.FoodType);
         }
 
+        // Seeds, sugar and crumbs, by food type (the rest are fruit, which takes several ants).
         private static readonly Color[] BitColours =
         {
-            new Color(0.35f, 0.3f, 0.7f), new Color(0.82f, 0.66f, 0.4f), new Color(0.97f, 0.97f, 0.95f), new Color(0.9f, 0.72f, 0.4f),
+            Color.white, new Color(0.34f, 0.2f, 0.08f), new Color(0.97f, 0.97f, 0.95f), new Color(0.85f, 0.56f, 0.22f), Color.white, Color.white,
         };
 
         private void AddBit(Vector3 pos, Vector3 up, float dirDeg, float length, int type)
@@ -323,7 +328,8 @@ namespace ARSandbox.AntColony
             Vector3 f = new Vector3(Mathf.Cos(r), 0, Mathf.Sin(r));
             Vector3 at = pos + f * (length * 0.52f) + up * (length * 0.14f);
             Matrix4x4 m = trayToWorld * Basis(at, up, dirDeg, Vector3.one * length * 0.38f);
-            bits.Add(m, BitColours[Mathf.Clamp(type, 0, BitColours.Length - 1)]);
+            if (FoodSource.IsLarge(type)) return;
+            carriedFood[type].Add(m, BitColours[type]);
         }
 
         private void AddDead(Agent a, float now)
@@ -346,7 +352,7 @@ namespace ARSandbox.AntColony
         {
             if (size <= 0) return;
             Matrix4x4 m = trayToWorld * Matrix4x4.TRS(Local(p, size * 0.2f), Quaternion.Euler(turn * 1.7f, turn, turn * 0.6f), Vector3.one * size);
-            bits.Add(m, Color.Lerp(new Color(0.25f, 0.17f, 0.1f), new Color(0.5f, 0.37f, 0.24f), shade));
+            grains.Add(m, Color.Lerp(new Color(0.25f, 0.17f, 0.1f), new Color(0.5f, 0.37f, 0.24f), shade));
         }
 
         private void AddFood(FoodSource f, float now)
@@ -370,7 +376,7 @@ namespace ARSandbox.AntColony
             float grow = Mathf.Clamp01((now - b.SpawnTime) / 0.3f);
             Matrix4x4 m = trayToWorld * Basis(pos, Vector3.up, b.Dir, Vector3.one * d * grow);
             Color c = b.Variant == 1 ? new Color(0.28f, 0.22f, 0.5f) : b.Variant == 2 ? new Color(0.2f, 0.28f, 0.6f) : BerryBlue;
-            berries.Add(m, c);
+            carriedFood[b.FoodType].Add(m, c);     // (only blueberries take the tint)
         }
 
         // ------ Spiders ------
