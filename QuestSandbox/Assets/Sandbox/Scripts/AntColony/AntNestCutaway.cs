@@ -30,6 +30,11 @@ namespace ARSandbox.AntColony
         public float TrenchDepthMetres = 0.11f;
         public int Columns = 64;
         public float TopLipMetres = 0.0025f;
+        // See-through tunnels: how far behind the face they're shown.
+        public bool ShowXray = true;
+        public float XrayDepthMetres = 0.09f;
+        public Color XrayTunnelColour = new Color(0.95f, 0.62f, 0.32f, 1f);
+        public Color XrayAntColour = new Color(0.12f, 0.07f, 0.04f, 1.6f);
         public int MaxSegments = 96;
         // For checks: where to look from (world), instead of the main camera.
         public static Vector3? ViewFromOverride;
@@ -60,6 +65,19 @@ namespace ARSandbox.AntColony
         private readonly int[] antCounts = new int[Slots];
         private readonly MaterialPropertyBlock[] antBlocks = new MaterialPropertyBlock[Slots];
         private Transform keyLight;
+        // The see-through view: tube pieces, joints and ants behind the face.
+        private const int MaxXray = 512;
+        private Material xrayMaterial;
+        private Mesh tubeMesh, ballMesh;
+        private readonly Matrix4x4[] tubeAt = new Matrix4x4[MaxXray], ballAt = new Matrix4x4[MaxXray];
+        private readonly Vector4[] tubeColours = new Vector4[MaxXray], ballColours = new Vector4[MaxXray];
+        private int tubeCount, ballCount;
+        private readonly Matrix4x4[][] xrayAntAt = new Matrix4x4[AntColonyMeshes.AntFrames][];
+        private readonly Vector4[] xrayAntColours = new Vector4[MaxPerSlot];
+        private readonly int[] xrayAntCounts = new int[AntColonyMeshes.AntFrames];
+        private MaterialPropertyBlock tubeBlock, ballBlock;
+        private readonly MaterialPropertyBlock[] xrayAntBlocks = new MaterialPropertyBlock[AntColonyMeshes.AntFrames];
+        private static readonly int XrayMatrixId = Shader.PropertyToID("_XrayMatrix");
         private bool failed, forcedSandOnly;
         private float side = 1f;
 
@@ -141,6 +159,19 @@ namespace ARSandbox.AntColony
                 antMeshes[1, f] = AntColonyMeshes.Ant(AntColonyMeshes.Soldier, f, false);
             }
             queenMesh = AntColonyMeshes.Ant(AntColonyMeshes.Queen, 0, false);
+            Shader xray = Resources.Load<Shader>("AntColony/AntTunnelXray");
+            if (xray != null && xray.isSupported)
+            {
+                xrayMaterial = new Material(xray) { name = "Ant Tunnel X-ray", enableInstancing = true };
+                tubeMesh = PrimitiveMesh(PrimitiveType.Cylinder);
+                ballMesh = PrimitiveMesh(PrimitiveType.Sphere);
+                tubeBlock = new MaterialPropertyBlock();
+                ballBlock = new MaterialPropertyBlock();
+                for (int f = 0; f < AntFrames; f++) { xrayAntAt[f] = new Matrix4x4[MaxPerSlot]; xrayAntBlocks[f] = new MaterialPropertyBlock(); }
+                Color joint = XrayTunnelColour; joint.a *= 0.6f;
+                for (int i = 0; i < MaxXray; i++) { tubeColours[i] = XrayTunnelColour; ballColours[i] = joint; }
+                for (int i = 0; i < MaxPerSlot; i++) xrayAntColours[i] = XrayAntColour;
+            }
             for (int i = 0; i < Slots; i++)
             {
                 antMatrices[i] = new Matrix4x4[MaxPerSlot];
@@ -148,6 +179,14 @@ namespace ARSandbox.AntColony
                 antBlocks[i] = new MaterialPropertyBlock();
             }
             return true;
+        }
+
+        private static Mesh PrimitiveMesh(PrimitiveType type)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            Mesh mesh = go.GetComponent<MeshFilter>().sharedMesh;
+            Destroy(go);
+            return mesh;
         }
 
         // After AntColonyMode has stepped the sim.
@@ -205,6 +244,12 @@ namespace ARSandbox.AntColony
             boxToTray.SetColumn(2, cutNormal * TrenchDepthMetres);
             boxToTray.SetColumn(3, new Vector4(cutCentre.x, 0f, cutCentre.z, 1f));
             Shader.SetGlobalMatrix(CutMatrixId, (tray.localToWorldMatrix * boxToTray).inverse);
+            Matrix4x4 xrayToTray = Matrix4x4.identity;
+            xrayToTray.SetColumn(0, cutRight * (cutWidth * 0.5f));
+            xrayToTray.SetColumn(1, Vector3.up);
+            xrayToTray.SetColumn(2, -cutNormal * XrayDepthMetres);
+            xrayToTray.SetColumn(3, new Vector4(cutCentre.x, 0f, cutCentre.z, 1f));
+            xrayMatrix = (tray.localToWorldMatrix * xrayToTray).inverse;
             if (!Cutting) Shader.EnableKeyword(CutKeyword);
             Cutting = true;
             // The map shaders don't know the clip box; plain sand (or the ant ground) while cutting.
@@ -214,6 +259,7 @@ namespace ARSandbox.AntColony
             BuildFaces(sim);
             GatherSegments();
             GatherAnts(sim, tray.localToWorldMatrix);
+            GatherXray(tray.localToWorldMatrix);
             LastCutMs = (float)timer.Elapsed.TotalMilliseconds;
         }
 
@@ -377,6 +423,58 @@ namespace ARSandbox.AntColony
             }
         }
 
+        private Matrix4x4 xrayMatrix;
+
+        // ------ The see-through tunnels behind the face ------
+        private void GatherXray(Matrix4x4 trayToWorld)
+        {
+            tubeCount = ballCount = 0;
+            for (int f = 0; f < AntFrames; f++) xrayAntCounts[f] = 0;
+            if (!ShowXray || xrayMaterial == null) return;
+            Vector3 c = cutCentre, r = cutRight, n = cutNormal;
+            float w = cutWidth * 0.5f;
+            foreach (TunnelNetwork net in tunnels.Networks)
+            {
+                for (int i = 0; i < net.Nodes.Count; i++)
+                {
+                    TunnelNode node = net.Nodes[i];
+                    if (node.Broken) continue;
+                    if (Behind(node.P, node.R, c, r, n, w) && ballCount < MaxXray)
+                        ballAt[ballCount++] = trayToWorld * Matrix4x4.TRS(node.P, Quaternion.identity, Vector3.one * node.R * 2f);
+                    if (node.Parent < 0 || tubeCount >= MaxXray) continue;
+                    TunnelNode parent = net.Nodes[node.Parent];
+                    if (parent.Broken) continue;
+                    if (!Behind(node.P, node.R, c, r, n, w) && !Behind(parent.P, parent.R, c, r, n, w)) continue;
+                    Vector3 d = parent.P - node.P;
+                    float len = d.magnitude;
+                    if (len < 1e-5f) continue;
+                    float radius = Mathf.Min(node.R, parent.R);
+                    tubeAt[tubeCount++] = trayToWorld * Matrix4x4.TRS((node.P + parent.P) * 0.5f, Quaternion.FromToRotation(Vector3.up, d / len),
+                                                                       new Vector3(radius * 2f, len * 0.5f, radius * 2f));
+                }
+            }
+            const float length = 0.011f;
+            foreach (TunnelAnt a in tunnels.Ants)
+            {
+                Vector3 pos, fwd, centre;
+                float radius;
+                tunnels.AntPose(a, out pos, out fwd, out radius, out centre);
+                if (!Behind(centre, 0f, c, r, n, w)) continue;
+                int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
+                int k = xrayAntCounts[frame];
+                if (k >= MaxPerSlot) continue;
+                xrayAntAt[frame][k] = trayToWorld * Basis(pos, Vector3.up, fwd, length);
+                xrayAntCounts[frame] = k + 1;
+            }
+        }
+
+        // Within reach of the see-through box behind the face.
+        private bool Behind(Vector3 p, float reach, Vector3 c, Vector3 r, Vector3 n, float w)
+        {
+            float x = Vector3.Dot(p - c, r), z = -Vector3.Dot(p - c, n);
+            return Mathf.Abs(x) < w + reach && z > -reach && z < XrayDepthMetres + reach;
+        }
+
         private void AddAnt(int slot, Matrix4x4 m, Color colour)
         {
             int k = antCounts[slot];
@@ -473,6 +571,23 @@ namespace ARSandbox.AntColony
                 block.SetVector("_LightDir", light);
                 buffer.DrawMeshInstanced(mesh, 0, antMaterial, 0, antMatrices[slot], count, block);
             }
+
+            if (xrayMaterial == null || (tubeCount == 0 && ballCount == 0)) return;
+            buffer.SetGlobalMatrix(XrayMatrixId, xrayMatrix);
+            for (int f = 0; f < AntFrames; f++)
+            {
+                if (xrayAntCounts[f] == 0) continue;
+                MaterialPropertyBlock b = xrayAntBlocks[f];
+                b.SetVectorArray("_Color", xrayAntColours);
+                b.SetVector("_LightDir", light);
+                buffer.DrawMeshInstanced(antMeshes[0, f], 0, xrayMaterial, 0, xrayAntAt[f], xrayAntCounts[f], b);
+            }
+            tubeBlock.SetVectorArray("_Color", tubeColours);
+            tubeBlock.SetVector("_LightDir", light);
+            if (tubeCount > 0) buffer.DrawMeshInstanced(tubeMesh, 0, xrayMaterial, 0, tubeAt, tubeCount, tubeBlock);
+            ballBlock.SetVectorArray("_Color", ballColours);
+            ballBlock.SetVector("_LightDir", light);
+            if (ballCount > 0) buffer.DrawMeshInstanced(ballMesh, 0, xrayMaterial, 0, ballAt, ballCount, ballBlock);
         }
 
         private Vector4 LightDirection()
