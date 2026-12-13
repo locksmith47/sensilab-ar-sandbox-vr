@@ -44,6 +44,7 @@ namespace ARSandbox.AntColony
         public readonly List<Agent> Lifters = new List<Agent>(4);
         public bool LiftedToDestination;
         public float CarryDir, CarryGoal, CarryIgnoreUntil, CarryScent;
+        public bool CarryStarted;
         public float Shrink = 1f;       // 1 .. 0 as it is pulled down into the nest
 
         // Foragers.
@@ -930,8 +931,19 @@ namespace ARSandbox.AntColony
                 }
                 if (!found)
                 {
-                    ScentResult r = Scent.Strongest(ScentX(t.Pos), ScentY(t.Pos), AntPheromones.Home, t.CarryDir);
-                    if (Random.value < r.Life / 255f) t.CarryGoal = DirDeg(r.Dx, r.Dy);
+                    // Everyone carrying it sniffs for the way home, not only where the middle of it is: a thin trail
+                    // is easily missed by a big berry. Without a trail they go by memory, roughly towards the nest.
+                    if (!t.CarryStarted) { t.CarryStarted = true; t.CarryDir = t.CarryGoal = WayHome(t.Pos); }
+                    ScentResult best = Scent.Strongest(ScentX(t.Pos), ScentY(t.Pos), AntPheromones.Home, t.CarryDir);
+                    Vector2 from = t.Pos;
+                    foreach (Agent l in t.Lifters)
+                    {
+                        ScentResult r = Scent.Strongest(ScentX(l.Pos), ScentY(l.Pos), AntPheromones.Home, t.CarryDir);
+                        if (r.Highest > best.Highest) { best = r; from = l.Pos; }
+                    }
+                    if (best.Highest > 0 && Random.value < best.Life / 255f)
+                        t.CarryGoal = DirDeg(from + new Vector2(best.Dx * Width / Scent.Width, best.Dy * Height / Scent.Height) - t.Pos);
+                    else if (Random.value < 0.1f) t.CarryGoal = WayHome(t.Pos);
                 }
             }
             if (Random.value < 0.3f) t.CarryGoal += -10f + Random.value * 20f;
@@ -954,6 +966,13 @@ namespace ARSandbox.AntColony
                 t.CarryScent = Mathf.Clamp(t.CarryScent - 0.1f, 0, 255);
                 Scent.Lay(ScentX(t.Pos), ScentY(t.Pos), AntPheromones.Food, t.CarryScent);
             }
+        }
+
+        // Roughly towards the nest, as well as an ant remembers it.
+        private float WayHome(Vector2 from)
+        {
+            Nest nest = OperatingNest();
+            return nest == null ? Random.value * 360f : DirDeg(nest.Pos - from) + Random.Range(-20f, 20f);
         }
 
         // A direction bounced off the water or edge around `pos`: the heading reflected about the shore's normal
@@ -1076,9 +1095,9 @@ namespace ARSandbox.AntColony
                         if (f.LeftRatio > 0.2f) a.Scent = 255f;
                         a.Dir += 180;
                     }
-                    else if (f.LeftRatio > 0.8f)
+                    else if (f.LeftRatio > 0.8f || (f.LeftRatio > 0.1f && Random.value < 0.3f))
                     {
-                        // A big find: go back and recruit.
+                        // A big find: go back and recruit. Later on only some do, so a half-eaten one isn't forgotten.
                         if (Random.value < 0.5f) a.AlertFood = true;
                         a.Scent = 255f;
                         a.Dir += 180;

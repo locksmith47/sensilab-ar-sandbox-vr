@@ -27,6 +27,7 @@ namespace ARSandbox.AntColony
             yield return Grow("fed", 3);
             yield return Grow("only the first two piles", 0);
             yield return FirstMinute();
+            yield return CarryHome();
             Debug.Log("[AntColonyTrials] finished");
         }
 
@@ -75,6 +76,70 @@ namespace ARSandbox.AntColony
             Debug.Log("[AntColonyTrials] first minute, 40 colonies: first food home (s, 999 = none) " + string.Join(" ", firsts.ConvertAll(f => f.ToString("0"))) + " | brought home in the minute " + string.Join(" ", inMinute));
         }
 
+        // Young colonies with nothing but blueberries: how straight the pieces go home, once enough ants have one.
+        class Trip { public Vector2 From, Last; public float Start, Moved, End = -1; }
+
+        IEnumerator CarryHome()
+        {
+            var vr = FindFirstObjectByType<SandboxVRCamera>();
+            var ratios = new System.Collections.Generic.List<float>();
+            var seconds = new System.Collections.Generic.List<float>();
+            int trips = 0, home = 0, lost = 0;
+            for (int k = 0; k < 40; k++)
+            {
+                Random.InitState(900 + k);
+                var sim = new AntColonySim(vr.SandpitSizeMetres());
+                sim.RefreshHeights(vr.Sandbox.DepthSource, vr.HeightToMetres(1f), 0);
+                sim.Freeze();
+                sim.SetWaterLevel(0.25f);
+                sim.Reset();
+                Vector2 at = sim.HighGround();
+                for (int i = 0; i < 200 && k > 0; i++)
+                {
+                    at = new Vector2(Random.Range(0f, sim.Width), Random.Range(0f, sim.Height));
+                    if (sim.CanNestAt(at)) break;
+                }
+                sim.PlaceQueen(at);
+                Vector2 spot;
+                for (int i = 0; i < 2; i++) if (sim.TrySpotByNest(25f, 45f, out spot)) sim.AddFood(spot, FoodSource.Blueberries);
+                var all = new System.Collections.Generic.Dictionary<Agent, Trip>();
+                for (int t = 1; t <= 6000; t++)
+                {
+                    sim.Tick();
+                    foreach (Agent b in sim.Others)
+                    {
+                        if (b.Kind != AgentKind.Berry) continue;
+                        Trip trip;
+                        if (!all.TryGetValue(b, out trip))
+                        {
+                            if (b.WeightSupported < b.Weight) continue;
+                            all[b] = trip = new Trip { From = b.Pos, Last = b.Pos, Start = sim.Time };
+                        }
+                        if (trip.End >= 0) continue;
+                        trip.Moved += (b.Pos - trip.Last).magnitude;
+                        trip.Last = b.Pos;
+                        if (b.LiftedToDestination) trip.End = sim.Time;
+                    }
+                }
+                foreach (Trip trip in all.Values)
+                {
+                    if (trip.End < 0 && sim.Time - trip.Start < 40f) continue;     // only just set off
+                    trips++;
+                    if (trip.End < 0) { lost++; continue; }
+                    home++;
+                    ratios.Add(trip.Moved / Mathf.Max(5f, (trip.From - at).magnitude));
+                    seconds.Add(trip.End - trip.Start);
+                }
+                sim.Scent.Release();
+                if (k % 5 == 4) yield return null;
+            }
+            ratios.Sort();
+            seconds.Sort();
+            System.Func<System.Collections.Generic.List<float>, float, string> at2 = (l, f) => l.Count == 0 ? "-" : l[Mathf.Min(l.Count - 1, (int)(l.Count * f))].ToString("0.0");
+            Debug.Log("[AntColonyTrials] carrying home, first 2 minutes of 40 colonies: " + trips + " pieces, " + home + " got home, " + lost + " still out after 40 s; way walked / straight line: half under "
+                      + at2(ratios, 0.5f) + ", 90% under " + at2(ratios, 0.9f) + ", worst " + at2(ratios, 1f) + "; seconds: half under " + at2(seconds, 0.5f) + ", 90% under " + at2(seconds, 0.9f) + ", worst " + at2(seconds, 1f));
+        }
+
         // The piles still there and how far off, and fruit pieces nobody is carrying.
         static string Left(AntColonySim sim)
         {
@@ -88,7 +153,7 @@ namespace ARSandbox.AntColony
         IEnumerator Grow(string name, int piles)
         {
             var vr = FindFirstObjectByType<SandboxVRCamera>();
-            for (int k = 0; k < 8; k++)
+            for (int k = 0; k < 16; k++)
             {
                 Random.InitState(200 + k);
                 var sim = new AntColonySim(vr.SandpitSizeMetres());
