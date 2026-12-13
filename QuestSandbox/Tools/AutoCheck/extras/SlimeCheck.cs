@@ -46,7 +46,7 @@ namespace ARSandbox.Slime
                 slime = SlimeMode.Instance != null ? SlimeMode.Instance : FindFirstObjectByType<SlimeMode>(FindObjectsInactive.Include);
                 if (slime == null) { Debug.LogError("[SlimeCheck] no SlimeMode"); return; }
                 slime.SetSpeciesCount(1);
-                slime.SetSandPull(-0.5f);
+                slime.ResetSpecies();
                 slime.SetSpeed(1f);
                 slime.Select(0); slime.SetSelectedGlow(true);
                 slime.Open();
@@ -245,7 +245,20 @@ namespace ARSandbox.Slime
             Shot(cam, prefix + "_front", c + (-fwd * Mathf.Cos(40 * Mathf.Deg2Rad) + up * Mathf.Sin(40 * Mathf.Deg2Rad)) * dist * 0.9f, c, up);
             Vector3 m = p.TransformPoint(new Vector3(-0.2f * size.x, 0.05f, 0));
             Shot(cam, prefix + "_mound", m + (-fwd * 0.8f + right * 0.3f + up * 0.6f).normalized * 0.45f, m, up);
-            if (panel) PanelShot(prefix + "_panel");
+            if (panel)
+            {
+                // The page scrolls: its top, middle and end.
+                UnityEngine.UI.ScrollRect scroll = null;
+                foreach (var s in FindObjectsByType<UnityEngine.UI.ScrollRect>(FindObjectsSortMode.None))
+                    if (s.GetComponentInParent<UI_SlimeMenu>() != null) scroll = s;
+                if (scroll == null) Debug.LogError("[SlimeCheck] the slime page doesn't scroll");
+                for (int i = 0; i < 4 && scroll != null; i++)
+                {
+                    scroll.verticalNormalizedPosition = 1f - i / 3f;
+                    PanelShot(prefix + "_panel" + i);
+                }
+                if (scroll != null) scroll.verticalNormalizedPosition = 1f;
+            }
             cam.orthographic = wasOrtho;
             cam.fieldOfView = fov;
         }
