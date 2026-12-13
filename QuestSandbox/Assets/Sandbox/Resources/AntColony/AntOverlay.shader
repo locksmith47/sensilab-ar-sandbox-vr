@@ -26,7 +26,7 @@ Shader "Hidden/Sandbox/AntOverlay"
 	float _Strength;
 	float4 _LightDir;
 	sampler2D _RippleTex;
-	float4 _RippleTexel;   // xy: one ripple cell in uv
+	float4 _RippleTexel;   // xy: one ripple cell in uv, z: in metres
 	float _RippleSlope;
 
 	struct appdata
@@ -80,7 +80,9 @@ Shader "Hidden/Sandbox/AntOverlay"
 				float2 t = _RippleTexel.xy;
 				float dx = tex2D(_RippleTex, i.uv + float2(t.x, 0)).r - tex2D(_RippleTex, i.uv - float2(t.x, 0)).r;
 				float dz = tex2D(_RippleTex, i.uv + float2(0, t.y)).r - tex2D(_RippleTex, i.uv - float2(0, t.y)).r;
-				float3 n = normalize(float3(-dx * _RippleSlope, 1, -dz * _RippleSlope));
+				// (_RippleSlope was chosen for 3 mm cells.)
+				float slope = _RippleSlope * 0.003 / max(_RippleTexel.z, 1e-4);
+				float3 n = normalize(float3(-dx * slope, 1, -dz * slope));
 				float spec = pow(saturate(dot(reflect(-toLight, n), view)), 40) * 0.6;
 				float fres = pow(1 - saturate(dot(n, view)), 3);
 				float a = saturate(_Color.a + fres * 0.35);
@@ -106,8 +108,8 @@ Shader "Hidden/Sandbox/AntOverlay"
 			fixed4 fragScent(v2f i) : SV_Target
 			{
 				float3 s = saturate(tex2D(_MainTex, i.uv).rgb * _Strength);
-				// Food trail yellow-green, alarm red, home trail blue.
-				float3 food = float3(0.95, 0.85, 0.1), alarm = float3(1.0, 0.15, 0.1), home = float3(0.25, 0.55, 1.0);
+				// Food trail yellow-green, alarm violet (the colour of the panicking ants that lay it), home trail blue.
+				float3 food = float3(0.95, 0.85, 0.1), alarm = float3(0.75, 0.2, 1.0), home = float3(0.25, 0.55, 1.0);
 				float total = s.r + s.g + s.b;
 				if (total < 0.02) discard;
 				float3 rgb = (food * s.r + alarm * s.g + home * s.b) / total;

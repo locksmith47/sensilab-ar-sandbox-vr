@@ -42,7 +42,11 @@ namespace ARSandbox.AntColony
 
         // [(y * Width + x) * 3 + type]
         private float[] strength;
-        private float[] life;
+        // The decay step each was laid at; its life is 255 less DecayPerStep for every step since. (Counting every
+        // cell down each step took longer than moving a few hundred ants.)
+        private float[] laid;
+        private float step;
+        private const float Never = -1e6f;
         private byte[] pixels;
         private Texture2D texture;
         private bool textureDirty;
@@ -52,13 +56,15 @@ namespace ARSandbox.AntColony
             Width = Mathf.Max(4, width);
             Height = Mathf.Max(4, height);
             strength = new float[Width * Height * 3];
-            life = new float[Width * Height * 3];
+            laid = new float[Width * Height * 3];
+            Clear();
         }
 
         public void Clear()
         {
             System.Array.Clear(strength, 0, strength.Length);
-            System.Array.Clear(life, 0, life.Length);
+            step = 0;
+            for (int i = 0; i < laid.Length; i++) laid[i] = Never;
             textureDirty = true;
         }
 
@@ -66,25 +72,23 @@ namespace ARSandbox.AntColony
         {
             int i = (y * Width + x) * 3;
             strength[i] = strength[i + 1] = strength[i + 2] = 0;
-            life[i] = life[i + 1] = life[i + 2] = 0;
+            laid[i] = laid[i + 1] = laid[i + 2] = Never;
         }
 
-        // Every scent ages; dead ones are cleared.
+        // Every scent ages.
         public void Decay()
         {
-            int n = strength.Length;
-            float d = DecayPerStep;
-            for (int i = 0; i < n; i++)
-            {
-                float l = life[i];
-                if (l <= 0)
-                {
-                    if (strength[i] != 0) strength[i] = 0;
-                    life[i] = 0;
-                }
-                else life[i] = l - d;
-            }
+            step++;
             textureDirty = true;
+        }
+
+        // How fresh a cell's scent is, 255 to 0; `s` is its strength, none once it has faded.
+        private float Life(int i, out float s)
+        {
+            float l = 255f - DecayPerStep * (step - laid[i]);
+            if (l <= 0f) { s = 0f; return 0f; }
+            s = strength[i];
+            return l;
         }
 
         // Lay scent: replaces what's there if it is weaker, or now and then when it is old.
@@ -92,10 +96,11 @@ namespace ARSandbox.AntColony
         {
             if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) return;
             int i = (y * Width + x) * 3 + type;
-            if (strength[i] <= amount || Random.value * 0.25f > life[i] / 255f)
+            float there, life = Life(i, out there);
+            if (there <= amount || Random.value * 0.25f > life / 255f)
             {
                 strength[i] = amount;
-                life[i] = 255f;
+                laid[i] = step;
             }
         }
 
@@ -127,10 +132,11 @@ namespace ARSandbox.AntColony
                     int yd = y + yi - 2;
                     if (yd < 0 || yd >= Height - 1) continue;
                     int i = (yd * Width + xd) * 3 + type;
-                    if (strength[i] > r.Highest)
+                    float there, life = Life(i, out there);
+                    if (there > r.Highest)
                     {
-                        r.Highest = strength[i];
-                        r.Life = life[i];
+                        r.Highest = there;
+                        r.Life = life;
                         r.Dx = xi - 2;
                         r.Dy = yi - 2;
                     }
@@ -155,9 +161,10 @@ namespace ARSandbox.AntColony
                     int yd = y + yi - 2;
                     if (yd < 0 || yd >= Height - 1) continue;
                     int i = (yd * Width + xd) * 3 + type;
-                    float score = strength[i] * 0.8f + life[i] * 0.2f;
+                    float there, life = Life(i, out there);
+                    float score = there * 0.8f + life * 0.2f;
                     if (score <= 0) continue;
-                    var c = new ScentResult { Highest = score, Life = life[i], Dx = xi - 2, Dy = yi - 2 };
+                    var c = new ScentResult { Highest = score, Life = life, Dx = xi - 2, Dy = yi - 2 };
                     // Insert into the sorted top four.
                     int k = Mathf.Min(found, top.Length - 1);
                     if (found >= top.Length && score <= top[k].Highest) continue;
@@ -192,9 +199,9 @@ namespace ARSandbox.AntColony
                     for (int c = 0; c < cells; c++)
                     {
                         int i = c * 3, p = c * 4;
-                        pixels[p] = (byte)Mathf.Clamp(strength[i + Food] * life[i + Food] / 255f, 0, 255);
-                        pixels[p + 1] = (byte)Mathf.Clamp(strength[i + Alarm] * life[i + Alarm] / 255f, 0, 255);
-                        pixels[p + 2] = (byte)Mathf.Clamp(strength[i + Home] * life[i + Home] / 255f, 0, 255);
+                        pixels[p] = Shown(i + Food);
+                        pixels[p + 1] = Shown(i + Alarm);
+                        pixels[p + 2] = Shown(i + Home);
                         pixels[p + 3] = 255;
                     }
                     texture.LoadRawTextureData(pixels);
@@ -202,6 +209,12 @@ namespace ARSandbox.AntColony
                 }
                 return texture;
             }
+        }
+
+        private byte Shown(int i)
+        {
+            float there, life = Life(i, out there);
+            return (byte)Mathf.Clamp(there * life / 255f, 0, 255);
         }
 
         public void Release()

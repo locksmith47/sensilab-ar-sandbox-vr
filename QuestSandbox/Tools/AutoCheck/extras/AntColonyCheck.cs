@@ -70,11 +70,22 @@ namespace ARSandbox.AntColony
                 sim.AddGrasshopper(Vector2.Lerp(a, b, 0.3f) + new Vector2(-10, 6));
                 Debug.Log("[AntColonyCheck] added a spider and a grasshopper");
             }
-            if (frame > 1150 && frame < 2056 && frame % 90 == 0)
+            if (frame > 1150 && frame % 90 == 0)
                 foreach (var o in sim.Others)
                     if (o.Kind == AgentKind.Spider)
                         Debug.Log("[AntColonyCheck] spider " + (sim.Time - o.SpawnTime).ToString("F1") + " s: caught " + o.Kills + ", hp " + o.Health.ToString("F0")
-                                  + (o.Alive ? "" : " (dead)") + ", walked " + (o.WalkPhase * 0.4f).ToString("F0") + " cm; soldiers out " + sim.FieldSoldiers);
+                                  + (o.Alive ? "" : " (dead)") + (o.Meal != null ? ", eating" : sim.Time < o.FleeUntil ? ", running away" : sim.Time < o.HungryAt ? ", not hungry" : ", hungry") + ", walked " + (o.WalkPhase * 0.4f).ToString("F0") + " cm; soldiers out " + sim.FieldSoldiers);
+            // Its first meal, and the first time it's driven off.
+            if (frame > 1150 && frame < 2056)
+                foreach (var o in sim.Others)
+                {
+                    if (o.Kind != AgentKind.Spider) continue;
+                    if (o.Meal != null && !shotMeal) { shotMeal = true; Shots("meal_spider", o.Pos, 0.12f); Debug.Log("[AntColonyCheck] first catch at " + (sim.Time - o.SpawnTime).ToString("F1") + " s"); }
+                    if (sim.Time < o.FleeUntil && !shotFlee) { shotFlee = true; Shots("flee_spider", o.Pos, 0.18f); Debug.Log("[AntColonyCheck] first driven off at " + (sim.Time - o.SpawnTime).ToString("F1") + " s"); }
+                }
+            // A hand on the sand by the ants: workers panic.
+            if (frame == 1020) { scared = sim.Foragers.Count > 0 ? sim.Foragers[sim.Foragers.Count / 3].Pos : Nest(); sim.Scare(scared, 14f); }
+            if (frame == 1045) Shots("a1045_panic", scared, 0.2f);
             if (frame == 1400) Shots("a1400_spider", SpiderPos(), 0.25f);
             if (frame == 1900) Shots("a1900_spider", SpiderPos(), 0.25f);
             if (frame == 1950) mode.SetShowScent(true);
@@ -143,6 +154,8 @@ namespace ARSandbox.AntColony
             if (frame == 3100) { Log(); Shots("a3100_crowd", sim.Queen != null ? sim.Queen.Pos : Nest(), 0.4f); Overview("a3100"); }
         }
 
+        bool shotMeal, shotFlee;
+        Vector2 scared;
         Vector2 deepWater, handAt;
         int foodsBefore;
 

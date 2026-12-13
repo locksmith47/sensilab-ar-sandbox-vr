@@ -38,9 +38,9 @@ Shader "Hidden/Sandbox/AntGround"
 
 			float Hash(float2 p)
 			{
-				p = frac(p * float2(0.1031, 0.1030));
-				p += dot(p, p.yx + 33.33);
-				return frac((p.x + p.y) * p.x);
+				float3 q = frac(p.xyx * 0.1031);
+				q += dot(q, q.yzx + 33.33);
+				return frac((q.x + q.y) * q.z);
 			}
 
 			float Noise(float2 p)
@@ -71,19 +71,21 @@ Shader "Hidden/Sandbox/AntGround"
 				float2 m = uv * _PitSize.xy;
 				float2 huv = uv * _HeightMap.xy + _HeightMap.zw;
 				float h = tex2D(_HeightTex, huv).r;
-				float2 t = _HeightTex_TexelSize.xy;
-				float2 metresPerTexel = _PitSize.xy * t / _HeightMap.xy;
-				float dx = (tex2D(_HeightTex, huv + float2(t.x, 0)).r - tex2D(_HeightTex, huv - float2(t.x, 0)).r) / (2 * metresPerTexel.x);
-				float dz = (tex2D(_HeightTex, huv + float2(0, t.y)).r - tex2D(_HeightTex, huv - float2(0, t.y)).r) / (2 * metresPerTexel.y);
-				float steep = saturate((length(float2(dx, dz)) - 0.35) / 0.4);
+				// The lie of the land over several centimetres: taken from one texel to the next, every ridge and finger
+				// mark in the sand cut the grass into streaks.
+				float2 r = _HeightMap.xy / _PitSize.xy * 0.035;
+				float hx0 = tex2D(_HeightTex, huv - float2(r.x, 0)).r, hx1 = tex2D(_HeightTex, huv + float2(r.x, 0)).r;
+				float hz0 = tex2D(_HeightTex, huv - float2(0, r.y)).r, hz1 = tex2D(_HeightTex, huv + float2(0, r.y)).r;
+				float steep = length(float2(hx1 - hx0, hz1 - hz0)) / 0.07;
 
 				float3 dirt = Tiled(_DirtTex, m, _Tiles.x);
 				float3 grass = Tiled(_GrassTex, m, _Tiles.y);
 				float3 sand = Tiled(_SandTex, m, _Tiles.z);
 
-				// Grass in patches (the original faded between them with Perlin noise), none on steep slopes.
-				float n = Fbm(m * 9.0);
-				float grassy = saturate((n - 0.42) / 0.16) * (1 - steep);
+				// Grass in broad patches (10 to 30 cm) with ragged edges; only really steep banks stay bare.
+				float n = Noise(m * 6.0 + 3.1) * 0.75 + Noise(m * 13.0 + 11.7) * 0.25;
+				n += (Fbm(m * 45.0) - 0.5) * 0.16 - smoothstep(0.7, 1.3, steep) * 0.6;
+				float grassy = smoothstep(0.43, 0.51, n);
 				// Dirt is a bit darker and redder in the hollows of the noise, so it isn't one flat colour.
 				dirt *= lerp(0.85, 1.05, Fbm(m * 23.0 + 5.0));
 				float3 ground = lerp(dirt, grass, grassy);

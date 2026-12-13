@@ -2,8 +2,8 @@
 //  AntColonyGround.cs
 //
 //  The ant colony's ground, in place of the contour map: dirt and grass, with beach sand at the water's edge,
-//  as the original ant sandbox drew it. A texture over the whole pit is baked from the colony's height grid a
-//  few times a second (AntGround.shader) and draped on the sand through SandSurface.shader's imagery input
+//  as the original ant sandbox drew it. A texture over the whole pit is baked from the colony's height grid,
+//  strip by strip whenever the sand changes (AntGround.shader) and draped on the sand through SandSurface.shader's imagery input
 //  (_SandImageTex, the one real places use), with the map hidden (SandboxVRCamera.ForceSandOnly) while it's on.
 //  A loaded real place keeps its own imagery: the ground isn't applied then.
 //
@@ -16,16 +16,28 @@ namespace ARSandbox.AntColony
 {
     public class AntColonyGround
     {
-        public int Resolution = 2048;           // texels along the pit's longer side
-        public float BakeSeconds = 0.3f;
+        // Texels along the pit's longer side.
+#if UNITY_ANDROID && !UNITY_EDITOR
+        public int Resolution = 1024;
+#else
+        public int Resolution = 2048;
+#endif
+        // It's only baked when the sand or the water changes, and then over a few frames: this many grid rows read
+        // each frame, then this many strips drawn, one a frame.
+        public int RowsPerFrame = 64;
+        public int Strips = 8;
         public Vector3 TileMetres = new Vector3(0.22f, 0.12f, 0.2f);   // dirt, grass, sand
 
         private Material material;
         private RenderTexture ground;
         private Texture2D heightTex;
         private ushort[] halfs;
-        private float nextBake;
         private bool applied, failed;
+        private int heightsSeen = -1, rowsRead, strip = -1;     // strip -1: reading rows or nothing to do
+        private Vector4 levelsSeen;
+        private bool baking, baked;
+
+        public bool Baking { get { return baking; } }
 
         public bool Applied { get { return applied; } }
 
@@ -44,10 +56,19 @@ namespace ARSandbox.AntColony
                 Remove();
                 return;
             }
-            if (!applied || Time.unscaledTime >= nextBake)
+            var levels = new Vector4(sim.WaterHeight, sim.LowHeight, sim.HighHeight, 0);
+            if (!baking && (heightsSeen != sim.HeightVersion || levels != levelsSeen || !baked))
             {
-                nextBake = Time.unscaledTime + BakeSeconds;
-                Bake(sim, sizeMetres);
+                baking = true;
+                heightsSeen = sim.HeightVersion;
+                levelsSeen = levels;
+                rowsRead = 0;
+                strip = -1;
+            }
+            if (baking)
+            {
+                // The first one all at once, so there's never an empty ground on the sand.
+                do BakeStep(sim, sizeMetres); while (baking && !baked);
             }
             Matrix4x4 toPit = Matrix4x4.Translate(new Vector3(0.5f, 0f, 0.5f))
                               * Matrix4x4.Scale(new Vector3(1f / sizeMetres.x, 1f, 1f / sizeMetres.y))
@@ -96,10 +117,11 @@ namespace ARSandbox.AntColony
                 if (ground != null) { ground.Release(); Object.Destroy(ground); }
                 ground = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
                 {
-                    name = "Ant Colony Ground", useMipMap = true, autoGenerateMips = true,
+                    name = "Ant Colony Ground", useMipMap = true, autoGenerateMips = false,
                     wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4,
                 };
                 ground.Create();
+                baked = baking = false;
             }
 
             int gw = sim.HeightGridWidth, gh = sim.HeightGridHeight;
@@ -116,25 +138,47 @@ namespace ARSandbox.AntColony
             return true;
         }
 
-        private void Bake(AntColonySim sim, Vector2 size)
+        // A frame's worth of baking.
+        private void BakeStep(AntColonySim sim, Vector2 size)
         {
-            float[] heights = sim.HeightGrid;
-            if (halfs != null)
-            {
-                for (int i = 0; i < heights.Length; i++) halfs[i] = Mathf.FloatToHalf(heights[i]);
-                heightTex.SetPixelData(halfs, 0);
-            }
-            else heightTex.SetPixelData(heights, 0);
-            heightTex.Apply(false);
-
             int gw = sim.HeightGridWidth, gh = sim.HeightGridHeight;
+            if (strip < 0)
+            {
+                float[] heights = sim.HeightGrid;
+                int to = Mathf.Min(gh, rowsRead + RowsPerFrame);
+                if (halfs != null) for (int i = rowsRead * gw; i < to * gw; i++) halfs[i] = Mathf.FloatToHalf(heights[i]);
+                rowsRead = to;
+                if (rowsRead < gh) return;
+                if (halfs != null) heightTex.SetPixelData(halfs, 0); else heightTex.SetPixelData(heights, 0);
+                heightTex.Apply(false);
+                strip = 0;
+                return;
+            }
+
             material.SetTexture("_HeightTex", heightTex);
             // Texel i of the grid is sim unit i: pit uv u is unit u * Width, at texture uv (u * Width + 0.5) / gw.
             material.SetVector("_HeightMap", new Vector4(sim.Width / gw, sim.Height / gh, 0.5f / gw, 0.5f / gh));
             material.SetVector("_PitSize", new Vector4(size.x, size.y, 0, 0));
             material.SetVector("_Tiles", TileMetres);
-            material.SetVector("_Levels", new Vector4(sim.WaterHeight, sim.LowHeight, sim.HighHeight, 0));
-            Graphics.Blit(null, ground, material, 0);
+            material.SetVector("_Levels", levelsSeen);
+            float y0 = (float)strip / Strips, y1 = (float)(strip + 1) / Strips;
+            RenderTexture before = RenderTexture.active;
+            Graphics.SetRenderTarget(ground);
+            GL.PushMatrix();
+            GL.LoadOrtho();
+            material.SetPass(0);
+            GL.Begin(GL.QUADS);
+            GL.TexCoord2(0, y0); GL.Vertex3(0, y0, 0);
+            GL.TexCoord2(0, y1); GL.Vertex3(0, y1, 0);
+            GL.TexCoord2(1, y1); GL.Vertex3(1, y1, 0);
+            GL.TexCoord2(1, y0); GL.Vertex3(1, y0, 0);
+            GL.End();
+            GL.PopMatrix();
+            RenderTexture.active = before;
+            if (++strip < Strips) return;
+            ground.GenerateMips();
+            baking = false;
+            baked = true;
         }
 
         public void Release()
@@ -143,6 +187,7 @@ namespace ARSandbox.AntColony
             if (material != null) Object.Destroy(material);
             if (ground != null) { ground.Release(); Object.Destroy(ground); }
             if (heightTex != null) Object.Destroy(heightTex);
+            baked = baking = false;
             material = null;
             ground = null;
             heightTex = null;

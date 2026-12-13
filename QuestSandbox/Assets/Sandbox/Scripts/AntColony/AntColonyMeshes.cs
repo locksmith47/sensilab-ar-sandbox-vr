@@ -106,6 +106,13 @@ namespace ARSandbox.AntColony
                 }
             }
 
+            // A flat strip from a (width wa) to b (width wb), as level as it can be, so it's widest from above.
+            public void Strip(Vector3 a, Vector3 b, float wa, float wb, Color col)
+            {
+                Vector3 side = Vector3.Cross(Vector3.up, b - a).normalized * 0.5f;
+                Quad(a - side * wa, a + side * wa, b + side * wb, b - side * wb, col);
+            }
+
             public Mesh ToMesh(string name)
             {
                 var m = new Mesh { name = name };
@@ -199,6 +206,44 @@ namespace ARSandbox.AntColony
             }
             string name = (caste == Soldier ? "Soldier" : caste == Queen ? "Queen" : "Ant") + (dead ? " (dead)" : " " + frame);
             return b.ToMesh("Ant Colony " + name);
+        }
+
+        // The same ant for further off: no eyes, jaws or waist, coarser body parts, and legs and antennae that are
+        // flat strips (both faces are drawn) instead of prisms. About a third of the triangles.
+        public static Mesh SimpleAnt(int caste, int frame)
+        {
+            if (caste == Queen) return Ant(caste, frame, false);    // there's only one
+            var b = new Builder();
+            Color legCol = new Color(0.85f, 0.85f, 0.85f, 1);
+            bool soldier = caste == Soldier;
+            float headR = soldier ? 0.14f : 0.1f;
+            Vector3 head = new Vector3(0, 0.19f, soldier ? 0.3f : 0.28f);
+            b.Ellipsoid(new Vector3(0, 0.18f, -0.28f), new Vector3(0.125f, 0.12f, 0.2f), 3, 5, new Color(0.62f, 0.62f, 0.62f, 1));
+            b.Ellipsoid(new Vector3(0, 0.18f, 0.03f), new Vector3(0.07f, 0.075f, 0.16f), 2, 4, Tinted);
+            b.Ellipsoid(head, new Vector3(headR, headR * 0.85f, headR * (soldier ? 1.5f : 1.2f)), 3, 4, Tinted);
+            float[] hipZ = { 0.1f, 0.04f, -0.03f };
+            Vector3[] footRest = { new Vector3(0.27f, 0, 0.33f), new Vector3(0.33f, 0, 0.03f), new Vector3(0.3f, 0, -0.33f) };
+            float cycle = 2f * Mathf.PI * frame / AntFrames;
+            for (int i = -1; i <= 1; i += 2)
+            {
+                Vector3 ant0 = head + new Vector3(i * headR * 0.4f, headR * 0.4f, headR * 0.6f), ant1 = ant0 + new Vector3(i * 0.13f, 0.07f, 0.2f);
+                b.Strip(ant0, ant1, 0.022f, 0.016f, legCol);
+                for (int l = 0; l < 3; l++)
+                {
+                    float ph = cycle + ((l == 1) == (i > 0) ? 0f : Mathf.PI);
+                    Vector3 hip = new Vector3(i * 0.05f, 0.14f, hipZ[l]);
+                    Vector3 foot = footRest[l];
+                    foot.x *= i;
+                    foot.z += Mathf.Sin(ph) * 0.09f;
+                    foot.y = Mathf.Max(0f, Mathf.Cos(ph)) * 0.05f;
+                    Vector3 knee = Vector3.Lerp(hip, foot, 0.45f);
+                    knee.x = i * Mathf.Max(Mathf.Abs(knee.x), Mathf.Abs(foot.x) * 0.7f);
+                    knee.y = 0.27f + foot.y * 0.5f;
+                    b.Strip(hip, knee, 0.034f, 0.026f, legCol);
+                    b.Strip(knee, foot, 0.026f, 0.015f, legCol);
+                }
+            }
+            return b.ToMesh("Ant Colony " + (soldier ? "Soldier" : "Ant") + " simple " + frame);
         }
 
         // A quad on the x/z plane, 1 x 1, centred; uv v runs along +z.

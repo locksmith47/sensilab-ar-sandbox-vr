@@ -32,6 +32,7 @@ namespace ARSandbox.AntColony
             public Mesh Mesh;
             public float Grown, Slumped;                // 0..1
             public float NextRefresh;
+            public int Heights = -1;                    // the sand it was last shaped to (AntColonySim.HeightVersion)
             public float Turn;                          // so no two have the same outline
             public bool Seen;
         }
@@ -60,8 +61,9 @@ namespace ARSandbox.AntColony
                 bool changing = grown != m.Grown || slumped != m.Slumped;
                 m.Grown = grown;
                 m.Slumped = slumped;
-                if (!changing && Time.time < m.NextRefresh) continue;
+                if (!changing && (m.Heights == sim.HeightVersion || Time.time < m.NextRefresh)) continue;
                 m.NextRefresh = Time.time + RefreshSeconds;
+                m.Heights = sim.HeightVersion;
                 Shape(m, sim, half);
             }
             for (int i = mounds.Count - 1; i >= 0; i--)
@@ -70,6 +72,14 @@ namespace ARSandbox.AntColony
                 Object.Destroy(mounds[i].Mesh);
                 mounds.RemoveAt(i);
             }
+        }
+
+        // Whether an ant hill may reach within `margin` units of a sim position.
+        public bool Near(Vector2 p, float margin)
+        {
+            float reach = RadiusMetres * 1.2f / U + margin;
+            for (int i = 0; i < mounds.Count; i++) if ((p - mounds[i].Nest.Pos).sqrMagnitude < reach * reach) return true;
+            return false;
         }
 
         // How much higher than the sand the ant hills are at a sim position (metres).

@@ -20,6 +20,7 @@
 //
 
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
@@ -39,8 +40,10 @@ namespace ARSandbox.AntColony
         public bool NaturalGround = true;
         // Steps a frame at most (at 72 Hz there's about one 50 Hz step a frame).
         public int MaxTicksPerFrame = 3;
-        // Rows of the height grid read from the sand each frame (the whole grid about five times a second).
+        // Rows of the height grid read from the sand each frame while it's being changed (the whole grid about five
+        // times a second), and the rest of the time.
         public int HeightRowsPerFrame = 16;
+        public int IdleHeightRowsPerFrame = 1;
 
         [Header("Hands")]
         public bool HandsScareAnts = true;
@@ -68,6 +71,9 @@ namespace ARSandbox.AntColony
         private Vector2 simSize;
         private bool needsStart;
         private float tickAccumulator;
+        private int heightRowsLeft;
+        private Matrix4x4 builtTray;
+        private float nextStatus;
         private UI_MenuManager menuManager;
         private ModeSelector modeSelector;
         private GameObject optionsMenu;
@@ -160,11 +166,23 @@ namespace ARSandbox.AntColony
         }
 
         // ------ Running ------
+        // Named in the profiler (and read by the AutoCheck driver).
+        private static readonly ProfilerMarker HeightsMarker = new ProfilerMarker("AntColony.Heights");
+        private static readonly ProfilerMarker RipplesMarker = new ProfilerMarker("AntColony.Ripples");
+        private static readonly ProfilerMarker HandsMarker = new ProfilerMarker("AntColony.Hands");
+        private static readonly ProfilerMarker TickMarker = new ProfilerMarker("AntColony.Tick");
+        private static readonly ProfilerMarker BuildMarker = new ProfilerMarker("AntColony.Build");
+        private static readonly ProfilerMarker GroundMarker = new ProfilerMarker("AntColony.Ground");
+        private static readonly ProfilerMarker DrawMarker = new ProfilerMarker("AntColony.Draw");
+
         private void OnEnable()
         {
             Instance = this;
             SandboxVRCamera.DrawOnTray += DrawOnTray;
+            Sandbox.OnNewProcessedData += OnSandChanged;
             needsStart = true;
+            builtTray = Matrix4x4.zero;
+            heightRowsLeft = 600;
             tickAccumulator = 0;
             lastEvent = null;
         }
@@ -172,6 +190,7 @@ namespace ARSandbox.AntColony
         private void OnDisable()
         {
             SandboxVRCamera.DrawOnTray -= DrawOnTray;
+            Sandbox.OnNewProcessedData -= OnSandChanged;
             if (sim != null) sim.Reset();
             drawer.Clear();
             ground.Remove();
@@ -186,6 +205,11 @@ namespace ARSandbox.AntColony
             ripples.Release();
             if (sim != null) sim.Scent.Release();
             if (Instance == this) Instance = null;
+        }
+
+        private void OnSandChanged()
+        {
+            if (sim != null) heightRowsLeft = sim.HeightGridHeight * 2;
         }
 
         private bool Ready
@@ -209,16 +233,25 @@ namespace ARSandbox.AntColony
                 needsStart = true;
             }
             float metresPerUnit = VRCamera.HeightToMetres(1f);
-            sim.RefreshHeights(DepthSource, metresPerUnit, HeightRowsPerFrame);
+            using (HeightsMarker.Auto())
+            {
+                // All of it twice over after the last change: once for rows already passed, once for what settles late.
+                int rows = heightRowsLeft > 0 ? HeightRowsPerFrame : IdleHeightRowsPerFrame;
+                heightRowsLeft = Mathf.Max(0, heightRowsLeft - rows);
+                sim.RefreshHeights(DepthSource, metresPerUnit, rows);
+            }
             if (needsStart)
             {
                 needsStart = false;
                 NewColony();
             }
 
-            if (ripples.Ensure(size)) ripples.UpdateWet(sim, 12);
-            HandleHands(size);
-            ripples.Update(Time.deltaTime);
+            using (HandsMarker.Auto()) HandleHands(size);
+            using (RipplesMarker.Auto())
+            {
+                if (ripples.Ensure(size)) ripples.UpdateWet(sim, 12);
+                ripples.Update(Time.deltaTime);
+            }
             drawer.Ripples = ripples;
 
             timer.Restart();
@@ -226,7 +259,7 @@ namespace ARSandbox.AntColony
             int ticks = 0;
             while (tickAccumulator >= AntColonySim.TickSeconds && ticks < MaxTicksPerFrame)
             {
-                sim.Tick();
+                using (TickMarker.Auto()) sim.Tick();
                 tickAccumulator -= AntColonySim.TickSeconds;
                 ticks++;
             }
@@ -234,19 +267,30 @@ namespace ARSandbox.AntColony
             TicksLastFrame = ticks;
             LastTickMs = (float)timer.Elapsed.TotalMilliseconds;
 
-            timer.Restart();
             drawer.ShowScent = ShowScent;
-            drawer.Build(sim, VRCamera.Placement.localToWorldMatrix, size);
-            LastBuildMs = (float)timer.Elapsed.TotalMilliseconds;
-            ground.Update(sim, VRCamera, size, NaturalGround);
+            // Nothing moves between steps, so at 72 or 90 Hz a good part of the frames draw the last one's.
+            Matrix4x4 tray = VRCamera.Placement.localToWorldMatrix;
+            if (ticks > 0 || tray != builtTray)
+            {
+                builtTray = tray;
+                timer.Restart();
+                Vector3 eye = VRCamera.Camera != null ? VRCamera.Camera.transform.position : VRCamera.Placement.position + Vector3.up;
+                using (BuildMarker.Auto()) drawer.Build(sim, tray, size, eye, LightDirection());
+                LastBuildMs = (float)timer.Elapsed.TotalMilliseconds;
+            }
+            using (GroundMarker.Auto()) ground.Update(sim, VRCamera, size, NaturalGround);
 
-            UpdateStatus();
+            if (Time.unscaledTime >= nextStatus)
+            {
+                nextStatus = Time.unscaledTime + 0.25f;     // text is slow to lay out
+                UpdateStatus();
+            }
         }
 
         private void DrawOnTray(SandboxVRCamera camera, CommandBuffer buffer)
         {
             if (!isActiveAndEnabled || sim == null) return;
-            drawer.Draw(buffer, LightDirection());
+            using (DrawMarker.Auto()) drawer.Draw(buffer, LightDirection());
         }
 
         private Vector4 LightDirection()
@@ -410,7 +454,7 @@ namespace ARSandbox.AntColony
             int spiders = 0;
             foreach (Agent o in sim.Others) if (o.Kind == AgentKind.Spider && o.Alive) spiders++;
             if (spiders >= 3) { Event("Three spiders is plenty!"); return; }
-            if (sim.TryRandomSpot(20f, 30f, out pos)) { sim.AddSpider(pos); Event("A spider! Watch the soldiers"); }
+            if (sim.TryRandomSpot(20f, 30f, out pos)) { sim.AddSpider(pos); Event("A hungry spider! Soldiers can drive it off"); }
         }
 
         public void AddGrasshopper()

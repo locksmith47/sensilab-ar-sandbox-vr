@@ -1,0 +1,73 @@
+// AntColonyTrials.cs - a driver for AutoCheck runs that balances Ant Colony mode's spider. NOT part of the project:
+// copy it into the checked copy's Assets (e.g. Assets/_XCheck/AntColonyTrials.cs), set SANDBOX_ANTTRIALS=1, and run
+//   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 600
+// For each group of settings it runs colonies on the sand in the pit at full speed (no drawing), drops a spider near
+// the ants' trail in each once 150 or so are out, and logs how two minutes of it goes.
+//
+// This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
+using System.Collections;
+using UnityEngine;
+
+namespace ARSandbox.AntColony
+{
+    public class AntColonyTrials : MonoBehaviour
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (System.Environment.GetEnvironmentVariable("SANDBOX_ANTTRIALS") == "1") new GameObject("AntColonyTrials").AddComponent<AntColonyTrials>();
+        }
+
+        IEnumerator Start()
+        {
+            for (int i = 0; i < 30; i++) yield return null;
+            // health, flees from, flee speed, shaken, soldier bite, notice, lose
+            yield return Trial("as built", s => { });
+            Debug.Log("[AntColonyTrials] finished");
+        }
+
+        IEnumerator Trial(string name, System.Action<AntColonySim> settings, int runs = 12)
+        {
+            var vr = FindFirstObjectByType<SandboxVRCamera>();
+            float caught = 0, soldiersKilled = 0, fleeing = 0, eating = 0, alive = 0, deathTime = 0, hp = 0, firstMeal = 0;
+            int deaths = 0, starved = 0;
+            string each = "";
+            for (int k = 0; k < runs; k++)
+            {
+                Random.InitState(100 + k);
+                var sim = new AntColonySim(vr.SandpitSizeMetres());
+                settings(sim);
+                sim.RefreshHeights(vr.Sandbox.DepthSource, vr.HeightToMetres(1f), 0);
+                sim.Freeze();
+                sim.SetWaterLevel(0.25f);
+                sim.StartColony();
+                Vector2 nest = sim.OperatingNest().Pos, food;
+                if (sim.TryRandomSpot(20f, 35f, out food, 90f)) sim.AddFood(food, FoodSource.Seeds);
+                for (int t = 0; t < 900; t++) sim.Tick();
+                Vector2 at = Vector2.Lerp(nest, food, 0.5f) + Random.insideUnitCircle * 25f;
+                for (int i = 0; i < 50 && sim.Blocked(at); i++) at = nest + Random.insideUnitCircle * 60f;
+                Agent spider = sim.AddSpider(at);
+                float born = sim.Time;
+                bool ate = false;
+                int ticks = 0;
+                for (; ticks < 6000 && spider.Alive; ticks++)
+                {
+                    sim.Tick();
+                    if (sim.Time < spider.FleeUntil) fleeing++;
+                    if (spider.Meal != null) { eating++; if (!ate) { ate = true; firstMeal += sim.Time - born; } }
+                }
+                alive += ticks;
+                caught += spider.Kills;
+                soldiersKilled += sim.MaxSoldiers - sim.SoldiersLeft;
+                if (!spider.Alive) { deaths++; deathTime += sim.Time - born; } else hp += spider.Health;
+                if (!ate) starved++;
+                each += " " + spider.Kills + (spider.Alive ? "" : "x" + (sim.Time - born).ToString("F0"));
+                sim.Scent.Release();
+                yield return null;
+            }
+            Debug.Log("[AntColonyTrials] " + name + ": caught " + (caught / runs).ToString("F1") + " (" + (soldiersKilled / runs).ToString("F1") + " soldiers lost), never ate " + starved + "/" + runs
+                      + ", first meal " + (firstMeal / Mathf.Max(1, runs - starved)).ToString("F0") + " s, died " + deaths + "/" + runs + " after " + (deathTime / Mathf.Max(1, deaths)).ToString("F0")
+                      + " s, hp of the rest " + (hp / Mathf.Max(1, runs - deaths)).ToString("F0") + ", fleeing " + (100 * fleeing / alive).ToString("F0") + "%, eating " + (100 * eating / alive).ToString("F0") + "% |" + each);
+        }
+    }
+}
