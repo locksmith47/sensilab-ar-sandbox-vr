@@ -252,10 +252,12 @@ namespace ARSandbox.AntColony
             float w = cutWidth * 0.5f, d = TrenchDepthMetres;
             int sideColumns = Mathf.Max(8, Mathf.RoundToInt(Columns * d / cutWidth));
             // Back: from -w to +w along r at the frame. Faces the open side (+n).
-            Wall(sim, c - r * w, c + r * w, Columns, n, 0f);
+            // Each wall runs a couple of millimetres past its corners, so no sliver shows where they meet.
+            const float over = 0.002f;
+            Wall(sim, c - r * (w + over), c + r * (w + over), Columns, n, 0f);
             // Sides: from the frame out to the trench's open end, facing in.
-            Wall(sim, c + r * w + n * d, c + r * w, sideColumns, -r, 1f);
-            Wall(sim, c - r * w, c - r * w + n * d, sideColumns, r, 1f);
+            Wall(sim, c + r * w + n * (d + over), c + r * w - n * over, sideColumns, -r, 1f);
+            Wall(sim, c - r * w - n * over, c - r * w + n * (d + over), sideColumns, r, 1f);
             // Floor: the bed, a hair up.
             int b = verts.Count;
             Vector3[] corners = { c - r * w, c + r * w, c + r * w + n * d, c - r * w + n * d };
@@ -288,7 +290,7 @@ namespace ARSandbox.AntColony
                 Vector3 q = ClampToPit(p);
                 // A little above the sand, so no gap shows between the face and the sand's edge behind it.
                 float top = on ? Mathf.Max(0.0005f, HeightAtLocal(sim, q) + TopLipMetres) : 0f;
-                verts.Add(new Vector3(q.x, 0f, q.z));
+                verts.Add(new Vector3(q.x, -0.001f, q.z));
                 verts.Add(new Vector3(q.x, top, q.z));
                 normals.Add(facing); normals.Add(facing);
                 uvs.Add(new Vector2(top, kind)); uvs.Add(new Vector2(top, kind));
@@ -342,17 +344,20 @@ namespace ARSandbox.AntColony
             Vector3 c = cutCentre, r = cutRight, n = cutNormal;
             float w = cutWidth * 0.5f;
             float length = 0.011f;
+            shownCount = 0;
             foreach (TunnelAnt a in tunnels.Ants)
             {
-                Vector3 pos, fwd;
+                Vector3 pos, fwd, centre;
                 float radius;
-                tunnels.AntPose(a, out pos, out fwd, out radius);
-                Vector3 shown;
-                if (!OnFace(pos, radius, c, r, n, w, out shown)) continue;
+                tunnels.AntPose(a, out pos, out fwd, out radius, out centre);
+                Vector3 shown, along;
+                if (!OnFace(centre, fwd, radius, c, r, n, w, out shown, out along)) continue;
+                // Not on top of another ant already shown.
+                if (Crowded(shown)) continue;
                 int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
                 int slot = (a.Soldier ? AntFrames : 0) + frame;
-                float scale = a.Soldier ? 0.013f : length;
-                AddAnt(slot, trayToWorld * Basis(shown, Vector3.up, fwd, scale), a.Soldier ? AntColonyRenderer.SoldierColour : AntColonyRenderer.ForagerColour);
+                float scale = a.Soldier ? 0.012f : length;
+                AddAnt(slot, trayToWorld * Basis(shown, Vector3.up, along, scale), a.Soldier ? AntColonyRenderer.SoldierColour : AntColonyRenderer.ForagerColour);
             }
             // The queen rests in the founding chamber while she's home (not out founding a new nest).
             bool queenOut = sim.Queen != null && sim.Queen.Active && !sim.Queen.Digging;
@@ -363,10 +368,10 @@ namespace ARSandbox.AntColony
                     if (net.FoundingChamber < 0 || net.Nodes[net.FoundingChamber].Broken) continue;
                     TunnelNode ch = net.Nodes[net.FoundingChamber];
                     TunnelNode next = net.Nodes[Mathf.Min(net.FoundingChamber + 1, net.Nodes.Count - 1)];
-                    Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f) + Vector3.down * ch.R * 0.85f;
-                    Vector3 shown;
-                    if (OnFace(mid, ch.R, c, r, n, w, out shown))
-                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, (next.P - ch.P).normalized, 0.02f), AntColonyRenderer.QueenColour);
+                    Vector3 mid = Vector3.Lerp(ch.P, next.P, 0.5f);
+                    Vector3 shown, along;
+                    if (OnFace(mid, (next.P - ch.P).normalized, ch.R, c, r, n, w, out shown, out along))
+                        AddAnt(QueenSlot, trayToWorld * Basis(shown, Vector3.up, along, 0.017f), AntColonyRenderer.QueenColour);
                     break;
                 }
             }
@@ -389,26 +394,44 @@ namespace ARSandbox.AntColony
 
         public int SegmentsShown { get { return Cutting ? segmentCount : 0; } }
 
-        // An ant inside a tunnel that crosses a face is shown on that face (just in front of it).
-        private bool OnFace(Vector3 p, float radius, Vector3 c, Vector3 r, Vector3 n, float w, out Vector3 shown)
+        // An ant in a tunnel that the face cuts through is shown on the face, on the floor of the hole the tunnel
+        // leaves there, facing along the tunnel as it lies in the face. Tunnels that cross the face too steeply
+        // (a hole too small for an ant lying along it) show none. `centre`: the tunnel's axis where the ant is.
+        private bool OnFace(Vector3 centre, Vector3 fwd, float radius, Vector3 c, Vector3 r, Vector3 n, float w, out Vector3 shown, out Vector3 along)
         {
-            float x = Vector3.Dot(p - c, r), z = Vector3.Dot(p - c, n);
-            float reach = radius + 0.002f;
-            const float lift = 0.0012f;
-            shown = p;
-            // Behind the back face.
-            if (Mathf.Abs(x) <= w && z <= 0f && z > -reach)
-            {
-                shown = p - n * z + n * lift;
-                return true;
-            }
-            // Beside a side face.
-            if (z >= 0f && z <= TrenchDepthMetres && Mathf.Abs(x) > w && Mathf.Abs(x) < w + reach)
-            {
-                float s = Mathf.Sign(x);
-                shown = p - r * (x - s * w) - r * s * lift;
-                return true;
-            }
+            float x = Vector3.Dot(centre - c, r), z = Vector3.Dot(centre - c, n);
+            shown = centre;
+            along = fwd;
+            Vector3 face;
+            float behind;
+            if (Mathf.Abs(x) <= w && z <= 0f) { face = n; behind = -z; }
+            else if (z >= 0f && z <= TrenchDepthMetres && Mathf.Abs(x) > w) { face = -r * Mathf.Sign(x); behind = Mathf.Abs(x) - w; }
+            else return false;
+            if (behind > radius * 2f) return false;
+            float steep = Mathf.Abs(Vector3.Dot(fwd, face));
+            // How far the axis is from the face where the ant's projection lands, and the hole's radius there.
+            float off = behind * Mathf.Sqrt(Mathf.Max(0f, 1f - steep * steep));
+            if (off > radius * 0.5f) return false;
+            float rs = Mathf.Sqrt(radius * radius - off * off);
+            // Room along the hole for the ant's body.
+            if (steep > 0.05f && rs / steep < 0.0045f) return false;
+            Vector3 onFace = centre + face * behind;
+            shown = onFace + Vector3.down * (rs * 0.85f) + face * 0.0012f;
+            along = fwd - face * Vector3.Dot(fwd, face);
+            if (along.sqrMagnitude < 1e-6f) return false;
+            along.Normalize();
+            if (shownCount < shownAt.Length) shownAt[shownCount++] = shown;
+            return true;
+        }
+
+        private readonly Vector3[] shownAt = new Vector3[512];
+        private int shownCount;
+
+        private bool Crowded(Vector3 p)
+        {
+            // The last one in the list is p itself (OnFace just added it).
+            for (int i = 0; i < shownCount - 1; i++)
+                if ((shownAt[i] - p).sqrMagnitude < 0.0055f * 0.0055f) { shownCount--; return true; }
             return false;
         }
 

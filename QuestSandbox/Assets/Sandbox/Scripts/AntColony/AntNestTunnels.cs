@@ -460,11 +460,11 @@ namespace ARSandbox.AntColony
         }
 
         // Where an ant stands (tray-local, on the tunnel floor) and which way it faces.
-        public void AntPose(TunnelAnt a, out Vector3 pos, out Vector3 forward, out float radius)
+        public void AntPose(TunnelAnt a, out Vector3 pos, out Vector3 forward, out float radius, out Vector3 centre)
         {
             List<TunnelNode> nodes = a.Net.Nodes;
             TunnelNode f = nodes[Mathf.Min(a.From, nodes.Count - 1)], t = nodes[Mathf.Min(a.To, nodes.Count - 1)];
-            Vector3 centre = Vector3.Lerp(f.P, t.P, a.T);
+            centre = Vector3.Lerp(f.P, t.P, a.T);
             radius = Mathf.Lerp(f.R, t.R, a.T);
             forward = t.P - f.P;
             if (forward.sqrMagnitude < 1e-10f) forward = Vector3.forward;
