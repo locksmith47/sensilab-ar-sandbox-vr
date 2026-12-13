@@ -1,7 +1,7 @@
 // AntColonyBench.cs - a driver for AutoCheck runs that measures Ant Colony mode. NOT part of the project: copy it
 // into the checked copy's Assets (e.g. Assets/_XCheck/AntColonyBench.cs), set SANDBOX_ANTBENCH=1, and run
 //   autocheck.ps1 -Mode capture -NoEdits -WarmupFrames 1500
-// With 1000 ants out it logs the main thread's time in each part of the mode ("AntColony.*" profiler markers),
+// With a full colony out it logs the main thread's time in each part of the mode ("AntColony.*" profiler markers),
 // and the CPU + GPU time of drawing one eye (2000 x 2000, 4x MSAA, from where someone stands) with the mode off,
 // on, and on without the ants or without the water. Times come from one machine: compare them with each other.
 //
@@ -45,7 +45,7 @@ namespace ARSandbox.AntColony
             mode.StartCoroutine(Queen());
             for (int i = 0; i < 120; i++) yield return null;
             Render("mode on, " + mode.Sim.FieldForagers + " ants");
-            mode.Sim.SetPopulation(1000, 20);
+            mode.Sim.SetPopulation(mode.Sim.MaxForagers, 20);
             for (int i = 0; i < 10; i++) { mode.Sim.CreateAnts(100); for (int k = 0; k < 40; k++) yield return null; }
 
             var recorders = new List<ProfilerRecorder>();

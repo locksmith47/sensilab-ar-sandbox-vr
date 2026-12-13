@@ -18,9 +18,9 @@ namespace ARSandbox.AntColony
 {
     public class AntColonyRenderer
     {
-        public float AntLengthMetres = 0.011f;
-        public float SoldierLengthMetres = 0.014f;
-        public float QueenLengthMetres = 0.02f;
+        public const float AntLengthMetres = 0.0132f;
+        public const float SoldierLengthMetres = 0.0168f;
+        public const float QueenLengthMetres = 0.024f;
         public bool ShowScent;
         public AntColonyRipples Ripples;
 
