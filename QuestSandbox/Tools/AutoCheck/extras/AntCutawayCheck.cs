@@ -95,8 +95,11 @@ namespace ARSandbox.AntColony
             if (frame == 2009) PortalShots("c2009_portalclose", 0.07f, 0.22f);
             if (frame == 2012) HoldPortal(0.12f, 0.3f, 70f);
             if (frame == 2015) PortalShots("c2015_portalside", 0.12f, 0.3f, 70f);
-            if (frame == 2020) { cut.Tool.DebugLetGo(); AntNestCutaway.ViewFromOverride = null; }
-            if (frame == 2030) Debug.Log("[CutCheck] let go over the sand: placed " + cut.Tool.Placed + ", cutting " + cut.Cutting);
+            // Let go in the air: it stays there, still a portal.
+            if (frame == 2020) cut.Tool.DebugLetGo();
+            if (frame == 2024) { Debug.Log("[CutCheck] let go in the air: floating " + cut.Tool.Floating + ", placed " + cut.Tool.Placed + ", portal " + cut.Portaling); PortalShots("c2024_portalleft", 0.12f, 0.3f, 70f); }
+            if (frame == 2026) AntNestCutaway.ViewFromOverride = null;
+            if (frame == 2030) Debug.Log("[CutCheck] after letting go: placed " + cut.Tool.Placed + ", cutting " + cut.Cutting);
 
             // Dig down onto a tunnel away from the nest: a hole should open there.
             if (frame == 2090) cut.Tool.ResetPlace();   // out of the way of the hole pictures

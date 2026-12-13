@@ -293,7 +293,7 @@ namespace ARSandbox.AntColony
             Transform tray = Mode.VRCamera.Placement;
             half = Mode.VRCamera.SandpitSizeMetres() * 0.5f;
             // Held: a portal to look through, not a cut.
-            if (Tool.IsHeld) { StopCut(); UpdatePortal(sim, tray); return; }
+            if (Tool.IsHeld || Tool.Floating) { StopCut(); UpdatePortal(sim, tray); return; }
             Portaling = false;
 
             Vector3 centre = tray.InverseTransformPoint(Tool.transform.position);
@@ -422,6 +422,15 @@ namespace ARSandbox.AntColony
                 // The ant ground sets it again next frame if it's on.
                 SandboxVRCamera.ForceSandOnly = false;
             }
+        }
+
+        // The sand's height (tray metres above the bed) at a tray-local point, 0 off the pit or before the sim runs.
+        public float SandHeightAtLocal(Vector3 local)
+        {
+            AntColonySim sim = Mode != null ? Mode.Sim : null;
+            if (sim == null || !sim.HeightsReady || Mode.VRCamera == null) return 0f;
+            half = Mode.VRCamera.SandpitSizeMetres() * 0.5f;
+            return OnPit(local) ? HeightAtLocal(sim, local) : 0f;
         }
 
         private float HeightAtLocal(AntColonySim sim, Vector3 local)
@@ -882,7 +891,7 @@ namespace ARSandbox.AntColony
         // ------ Drawing ------
         private void DrawOnTray(SandboxVRCamera camera, CommandBuffer buffer)
         {
-            if (Portaling && Tool != null && Tool.IsHeld && portalMaterial != null && Mode != null && Mode.VRCamera != null && Mode.VRCamera.Placement != null)
+            if (Portaling && Tool != null && (Tool.IsHeld || Tool.Floating) && portalMaterial != null && Mode != null && Mode.VRCamera != null && Mode.VRCamera.Placement != null)
             {
                 DrawPortal(buffer);
                 return;

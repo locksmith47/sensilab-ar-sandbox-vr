@@ -443,6 +443,9 @@ namespace ARSandbox.AntColony
             lastNestCount = 0;
             lastEvent = null;
             nextHandFood[0] = nextHandFood[1] = Time.time + 1f;
+            // The nest frame back on the shelf too (as the garden's reset does for the sun).
+            var cut = GetComponent<AntNestCutaway>();
+            if (cut != null && cut.Tool != null && !cut.Tool.IsHeld) cut.Tool.ResetPlace();
         }
 
         // New Colony's button: starts over, or while that's waiting for a queen puts her on the highest ground.
