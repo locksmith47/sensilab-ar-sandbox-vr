@@ -34,6 +34,7 @@ Shader "Hidden/Sandbox/AntCutaway"
 			sampler2D _DirtTex;
 			float _Ambient;
 			float4 _LightDir;
+			// Capsule ends: xyz, w = section + radius (section 0 tunnel, 1 queen, 2 nursery, 3 pantry, 4 rest).
 			float4 _Seg[256];
 			float _SegCount;
 
@@ -112,7 +113,7 @@ Shader "Hidden/Sandbox/AntCutaway"
 				col *= floorFace ? 1 : lerp(0.7, 1, smoothstep(0.0, 0.0015, depth));
 
 				// The tunnels crossing the face.
-				float best = 1e3, bestR = 1, bestY = 0;
+				float best = 1e3, bestR = 1, bestY = 0, bestKind = 0;
 				[loop]
 				int count = (int)_SegCount;
 				for (int k = 0; k < count; k++)
@@ -121,9 +122,10 @@ Shader "Hidden/Sandbox/AntCutaway"
 					float3 ab = b.xyz - a.xyz;
 					float t = saturate(dot(p - a.xyz, ab) / max(dot(ab, ab), 1e-10));
 					float3 c = a.xyz + ab * t;
-					float r = lerp(a.w, b.w, t);
+					float ka = floor(a.w), kb = floor(b.w);
+					float r = lerp(a.w - ka, b.w - kb, t);
 					float d = length(p - c) - r;
-					if (d < best) { best = d; bestR = r; bestY = c.y; }
+					if (d < best) { best = d; bestR = r; bestY = c.y; bestKind = min(ka, kb); }
 				}
 				float aa = max(fwidth(best), 1e-5);
 				float inside = 1 - saturate(best / aa + 0.5);
@@ -132,6 +134,10 @@ Shader "Hidden/Sandbox/AntCutaway"
 				col = lerp(col, col * 1.12 + 0.04, rim * 0.7);
 				float v = saturate((p.y - bestY) / max(bestR, 1e-4) * 0.5 + 0.5);
 				float3 hole = lerp(float3(0.19, 0.13, 0.08), float3(0.05, 0.035, 0.025), v);
+				// Rooms a little tinted (as in the see-through view): queen purple, nursery blue, pantry green, rest yellow.
+				float3 room = bestKind < 0.5 ? hole : bestKind < 1.5 ? float3(0.42, 0.16, 0.5) : bestKind < 2.5 ? float3(0.18, 0.34, 0.46)
+				            : bestKind < 3.5 ? float3(0.16, 0.4, 0.14) : float3(0.45, 0.4, 0.12);
+				hole = lerp(hole, room * lerp(1, 0.45, v), 0.6);
 				col = lerp(col, hole, inside);
 
 				col *= _Ambient + (1 - _Ambient) * i.lit;
