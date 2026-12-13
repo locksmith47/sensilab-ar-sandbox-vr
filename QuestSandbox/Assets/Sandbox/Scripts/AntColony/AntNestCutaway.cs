@@ -296,8 +296,7 @@ namespace ARSandbox.AntColony
             for (int i = 0; i < 32; i++)
             {
                 Vector3 p = cutCentre + cutRight * (cutWidth * 0.5f * (i / 31f * 2f - 1f));
-                float top = OnPit(p) ? HeightAtLocal(sim, ClampToPit(p)) : 0f;
-                xrayTop[i >> 2][i & 3] = top;
+                xrayTop[i >> 2][i & 3] = OnPit(p) ? HeightAtLocal(sim, ClampToPit(p)) : 0f;
             }
             if (!Cutting) Shader.EnableKeyword(CutKeyword);
             Cutting = true;

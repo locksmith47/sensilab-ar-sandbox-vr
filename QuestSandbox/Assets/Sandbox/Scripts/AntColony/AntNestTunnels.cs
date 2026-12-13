@@ -237,6 +237,19 @@ namespace ARSandbox.AntColony
             AddNode(n, last, tip.P + step, TunnelRadius, false, targetDepth);
         }
 
+        // The next chamber's use: a nursery, then a pantry, then more of each (about one of each per 60 tunnel
+        // pieces), otherwise somewhere to rest.
+        private RoomKind NextRoomKind(TunnelNetwork n)
+        {
+            if (!n.Has(RoomKind.Nursery)) return RoomKind.Nursery;
+            if (!n.Has(RoomKind.Pantry)) return RoomKind.Pantry;
+            int pantries = n.Count(RoomKind.Pantry), nurseries = n.Count(RoomKind.Nursery);
+            int wanted = 1 + n.Nodes.Count / 60;
+            if (pantries < wanted && pantries <= nurseries) return RoomKind.Pantry;
+            if (nurseries < wanted) return RoomKind.Nursery;
+            return RoomKind.Rest;
+        }
+
         private int PickDigFrom(TunnelNetwork n, bool tip)
         {
             int count = n.Nodes.Count;
