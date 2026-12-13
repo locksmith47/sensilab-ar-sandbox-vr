@@ -201,6 +201,7 @@ namespace ARSandbox.AntColony
             Sandbox.OnNewProcessedData -= OnSandChanged;
             if (sim != null) sim.Reset();
             drawer.Clear();
+            SandboxVRCamera.ScentOnSand = null;
             ground.Remove();
             ripples.Clear();
         }
@@ -276,7 +277,7 @@ namespace ARSandbox.AntColony
             TicksLastFrame = ticks;
             LastTickMs = (float)timer.Elapsed.TotalMilliseconds;
 
-            drawer.ShowScent = ShowScent;
+            SandboxVRCamera.ScentOnSand = ShowScent ? sim.Scent.Texture : null;
             // Nothing moves between steps, so at 72 or 90 Hz a good part of the frames draw the last one's.
             Matrix4x4 tray = VRCamera.Placement.localToWorldMatrix;
             if (ticks > 0 || tray != builtTray)

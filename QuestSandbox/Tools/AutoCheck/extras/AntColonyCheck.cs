@@ -92,6 +92,9 @@ namespace ARSandbox.AntColony
             if (frame == 1900) Shots("a1900_spider", SpiderPos(), 0.25f);
             if (frame == 1950) mode.SetShowScent(true);
             if (frame == 2000) { Shots("a2000_scent", Nest(), 0.5f); Overview("a2000_scent"); }
+            // The same trails over the contour map, and from low down, where they used to cut into the sand.
+            if (frame == 2010) mode.SetNaturalGround(false);
+            if (frame == 2030) { Shots("a2030_scent_map", Nest(), 0.5f); mode.SetNaturalGround(true); }
             if (frame == 2050) { mode.SetShowScent(false); Overview("a2050"); Panel("a2050"); }
             // One drop on still water, to see how fast its ring spreads.
             if (frame == 1960)
