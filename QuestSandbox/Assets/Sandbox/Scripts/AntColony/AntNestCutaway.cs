@@ -96,7 +96,7 @@ namespace ARSandbox.AntColony
         private const int ItemSlots = 2 + FoodSource.Types, PreySlot = ItemSlots - 1, MaxItems = 128;
         public int MaxStoresShown = 96;
         // The queen underground, drawn bigger than life so she's easy to find.
-        public float QueenScale = 0.024f;
+        public float QueenScale = AntColonyRenderer.QueenLengthMetres * 1.25f;
         public int MaxEggsShown = 40;
         private Mesh[] itemMeshes;
         private readonly Matrix4x4[][] itemAt = new Matrix4x4[ItemSlots][];
@@ -538,7 +538,7 @@ namespace ARSandbox.AntColony
             for (int i = 0; i < Slots; i++) antCounts[i] = 0;
             Vector3 c = cutCentre, r = cutRight, n = cutNormal;
             float w = cutWidth * 0.5f;
-            float length = 0.011f;
+            float length = AntColonyRenderer.AntLengthMetres;
             shownCount = 0;
             // The queen rests in the founding chamber while she's home (not out founding a new nest).
             bool queenOut = sim.Queen != null && sim.Queen.Active && !sim.Queen.Digging;
@@ -567,7 +567,7 @@ namespace ARSandbox.AntColony
                 if (Crowded(shown)) continue;
                 int frame = (a.Pause > 0 ? 0 : (int)(a.WalkPhase / (length * 0.12f)) + a.Variant) % AntFrames;
                 int slot = (a.Soldier ? AntFrames : 0) + frame;
-                float scale = a.Soldier ? 0.012f : length;
+                float scale = a.Soldier ? AntColonyRenderer.SoldierLengthMetres : length;
                 AddAnt(slot, trayToWorld * Basis(shown, Vector3.up, along, scale), a.Soldier ? AntColonyRenderer.SoldierColour : AntColonyRenderer.ForagerColour);
             }
         }
@@ -634,7 +634,7 @@ namespace ARSandbox.AntColony
                     break;
                 }
             }
-            const float length = 0.011f;
+            const float length = AntColonyRenderer.AntLengthMetres;
             int xrayAntsShown = 0;
             foreach (TunnelAnt a in tunnels.Ants)
             {
@@ -816,7 +816,7 @@ namespace ARSandbox.AntColony
             if (off > radius * 0.5f) return false;
             rs = Mathf.Sqrt(radius * radius - off * off);
             // Room along the hole for the ant's body.
-            if (steep > 0.05f && rs / steep < 0.0045f) return false;
+            if (steep > 0.05f && rs / steep < 0.0054f) return false;
             Vector3 onFace = centre + face * behind;
             shown = onFace + Vector3.down * (rs * 0.85f) + face * 0.0012f;
             along = fwd - face * Vector3.Dot(fwd, face);
@@ -833,7 +833,7 @@ namespace ARSandbox.AntColony
         {
             // The last one in the list is p itself (OnFace just added it).
             for (int i = 0; i < shownCount - 1; i++)
-                if ((shownAt[i] - p).sqrMagnitude < 0.0055f * 0.0055f) { shownCount--; return true; }
+                if ((shownAt[i] - p).sqrMagnitude < 0.0066f * 0.0066f) { shownCount--; return true; }
             return false;
         }
 

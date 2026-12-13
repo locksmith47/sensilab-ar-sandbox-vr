@@ -73,8 +73,8 @@ namespace ARSandbox.AntColony
 
     public class AntNestTunnels
     {
-        public float TunnelRadius = 0.0032f;
-        public float ChamberRadius = 0.0065f;
+        public float TunnelRadius = 0.0038f;   // 20% up with the ants (13.2 mm long)
+        public float ChamberRadius = 0.0078f;
         public float StepMetres = 0.008f;
         public int MaxNodesPerNest = 300;
         public float MinCover = 0.009f;             // metres of sand kept over a tunnel when it's dug
