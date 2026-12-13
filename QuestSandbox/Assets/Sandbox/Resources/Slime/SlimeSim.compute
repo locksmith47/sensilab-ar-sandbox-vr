@@ -123,12 +123,15 @@ void InitAgents(uint3 id : SV_DispatchThreadID)
 	Agents[id.x] = agent;
 }
 
+uint KeepBelow;   // agents of the species under this stay as they are
+
 [numthreads(64, 1, 1)]
 void SetSpecies(uint3 id : SV_DispatchThreadID)
 {
 	if (id.x >= AgentCount) return;
 	uint s = Hash(id.x * 7919u + Seed);
 	Agent agent = Agents[id.x];
+	if (agent.Species < KeepBelow) return;
 	agent.Species = PickSpecies(Rand(s));
 	Agents[id.x] = agent;
 }

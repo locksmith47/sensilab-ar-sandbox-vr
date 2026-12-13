@@ -4,7 +4,8 @@
 // It turns slime mode on, raises a mound at uv (0.3, 0.5) and digs a pit at (0.72, 0.5), and saves screenshots to
 // SANDBOX_SLIMECHECK_OUT (default: current folder) of: one species at full speed, with contours and with the sand
 // button on; slow running (logging steps run); four species with the real hand trigger held over the sand adding
-// pink (logging agents before and after); glow off for half of them; the panel at each; the main menu; and the
+// pink (logging agents before and after); glow off for half of them; a restart with no slime, then
+// two species put down by hand, with the room dimmed (logging the passthrough and key light); the panel at each; the main menu; and the
 // sand after leaving the mode (it should be back to normal). It also times the sim's GPU work on this PC.
 //
 // This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
@@ -60,7 +61,7 @@ namespace ARSandbox.Slime
                 for (int k = 6; k > 0; k--) depth.ApplyBrush(new Vector2(0.3f, 0.5f), 0.14f * k / 6f, units / 6f);
                 for (int k = 6; k > 0; k--) depth.ApplyBrush(new Vector2(0.72f, 0.5f), 0.12f * k / 6f, -units / 8f);
             }
-            if (frame == 30 && slime.Sim != null) slime.Restart();
+            if (frame == 30 && slime.Sim != null) { slime.SetRoomLight(0.3f); slime.Restart(false); }
             if (frame == 60 || frame == 300 || frame == 599 || frame == 1109) LogLabels();
             if (frame == 600) Shots("a_one_species", true);
             if (frame == 601) SetSandOnly(true);
@@ -69,7 +70,7 @@ namespace ARSandbox.Slime
             // Slow: 0.05x for 144 frames (2 s) should run about 7 steps.
             if (frame == 610) { slime.SetSpeed(0.05f); steps = slime.Sim.StepsRun; }
             if (frame == 754) Debug.Log("[SlimeCheck] 0.05x ran " + (slime.Sim.StepsRun - steps) + " steps in 144 frames (expect about 7)");
-            if (frame == 755) { slime.SetSpeed(0.5f); slime.SetSpeciesCount(4); slime.Restart(); for (int i = 0; i < 4; i++) { slime.Select(i); slime.SetSelectedGlow(true); } slime.Select(2); RefreshPage(); }
+            if (frame == 755) { slime.SetSpeed(0.5f); slime.SetSpeciesCount(4); slime.Restart(false); for (int i = 0; i < 4; i++) { slime.Select(i); slime.SetSelectedGlow(true); } slime.Select(2); RefreshPage(); }
             // The real hand trigger, with a pretend hand over the front left of the pit.
             if (frame == 900)
             {
@@ -98,20 +99,42 @@ namespace ARSandbox.Slime
             }
             if (frame == 1110) Shots("d_yellow_pink_no_glow", true);
             if (frame >= 1120 && frame < 1180) TimeGpu();
-            if (frame == 1180)
+            // Restart empty, then yellow and blue put down by hand. Going up to two species must leave the yellow yellow.
+            if (frame == 1181)
             {
-                exitTime = Time.unscaledTime;
+                slime.SetSpeciesCount(1); slime.Select(0); slime.SetSelectedGlow(true);
+                slime.Restart(true);
+                RefreshPage();
+                Debug.Log("[SlimeCheck] empty restart: " + slime.Sim.AgentCount + " agents");
+            }
+            if (frame == 1190) { LogRoom("in slime mode"); Shots("f_empty", true); }
+            if (frame == 1200) HoverAt(-0.22f, -0.1f, true);
+            if (frame == 1330) HoverAt(0, 0, false);
+            if (frame == 1375)   // once the last drops have landed
+            {
+                Debug.Log("[SlimeCheck] yellow by hand: " + slime.Sim.AgentCount + " agents");
+                slime.SetSpeciesCount(2); slime.Select(1); slime.SetSelectedGlow(true); RefreshPage();
+            }
+            if (frame == 1380) HoverAt(0.2f, -0.15f, true);
+            if (frame == 1510) { HoverAt(0, 0, false); Debug.Log("[SlimeCheck] and blue: " + slime.Sim.AgentCount + " agents"); }
+            if (frame == 1600) Shots("g_added_by_hand", true);
+            if (frame == 1180)
                 Debug.Log(string.Format("[SlimeCheck] PC GPU: empty sync {0:F3} ms, step+sync {1:F3} ms -> sim about {2:F3} ms a step",
                                         emptyMs / timed, stepMs / timed, (stepMs - emptyMs) / timed));
+            if (frame == 1610)
+            {
+                slime.Restart(false);   // leave the setting as it comes
+                exitTime = Time.unscaledTime;
                 FindFirstObjectByType<ModeSelector>(FindObjectsInactive.Include).DisableCurrentMode();
                 var menus = FindFirstObjectByType<UI_MenuManager>(FindObjectsInactive.Include);
                 if (menus != null) menus.OpenMainMenu();
             }
-            if (exitTime > 0 && !exitShot && Time.unscaledTime - exitTime > 1f && frame > 1190)
+            if (exitTime > 0 && !exitShot && Time.unscaledTime - exitTime > 1f && frame > 1710)
             {
                 exitShot = true;
+                LogRoom("after leaving");
                 LogLabels();
- Shots("e_after_exit", false); PanelShot("e_main_menu");
+                Shots("e_after_exit", false); PanelShot("e_main_menu");
             }
         }
 
@@ -125,6 +148,24 @@ namespace ARSandbox.Slime
             Debug.Log(string.Format("[SlimeCheck] contour labels: manager {0}, enabled {1}, labels {2}, readbacks {3}/{4}, places {5}; in the headset view {6} of {7}",
                                     m != null && m.isActiveAndEnabled, m != null && m.ContourLabelsEnabled, m != null && m.Labels != null ? m.Labels.Count : -1,
                                     TopographyLabelManager.DebugProcessed, TopographyLabelManager.DebugRequests, TopographyLabelManager.DebugPotential, showing, all));
+        }
+
+        void HoverAt(float x, float z, bool on)
+        {
+            if (hand == null) return;
+            Vector2 size = slime.VRCamera.SandpitSizeMetres();
+            if (on) hand.DebugPalmWorld = slime.VRCamera.Placement.TransformPoint(new Vector3(x * size.x, 0.36f, z * size.y));
+            hand.DebugHover = on;
+        }
+
+        static void LogRoom(string when)
+        {
+            var pass = FindFirstObjectByType<OVRPassthroughLayer>(FindObjectsInactive.Include);
+            var key = GameObject.Find(VRRoomLayout.KeyLightName);
+            Debug.Log(string.Format("[SlimeCheck] room {0}: level {1:F2}, passthrough {2}, key light {3}", when,
+                                    RoomDimmer.Instance != null ? RoomDimmer.Instance.Level : 1f,
+                                    pass != null ? pass.textureOpacity.ToString("F2") : "none",
+                                    key != null ? key.GetComponent<Light>().intensity.ToString("F2") : "none"));
         }
 
         float exitTime;

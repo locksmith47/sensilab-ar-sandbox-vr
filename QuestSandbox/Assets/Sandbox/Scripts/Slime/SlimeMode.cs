@@ -16,7 +16,8 @@ namespace ARSandbox.Slime
     // draws the slime in and a mound parts it; the page's Sand slider turns that round so they climb the peaks.
     // The sand goes dark while it runs, with white contour lines if contours are showing (SlimeGround.shader), and
     // species can glow. Holding an open hand, palm down, over the sand adds more of the species picked on the page
-    // (HandSimTrigger).
+    // (HandSimTrigger); Restart can begin with the burst in the middle or with nothing, so all the slime is what
+    // hands add. The room dims while it runs (RoomDimmer), so the glow stands out.
     //
     // Built at startup like volcano mode (a main-menu button and page copied from the wind simulation's), so the
     // scene doesn't change. Exit Simulation turns it off; the slime is kept until Restart.
@@ -36,6 +37,11 @@ namespace ARSandbox.Slime
         public const float MinSpeed = 0.05f, MaxSpeed = 2f;
         public float Speed = 0.5f;
         public float AddedPerSecond = 9000f;
+        // Begin with no slime (the last kind of restart picked).
+        public bool StartEmpty;
+        // How bright the room is while the mode runs, 1 = as usual. Never black, so people can see where they are.
+        public const float MinRoomLight = 0.1f;
+        public float RoomLight = 0.3f;
         public Color GroundColour = new Color(0.17f, 0.18f, 0.22f);
         [Range(1, 4)] public int SpeciesCount = 1;
         // + climb to the peaks, - run down into the valleys.
@@ -59,6 +65,8 @@ namespace ARSandbox.Slime
         private const string SpeedKey = "Slime.Speed";
         private const string SelectedKey = "Slime.Selected";
         private const string GlowKey = "Slime.Glow";
+        private const string EmptyKey = "Slime.StartEmpty";
+        private const string RoomKey = "Slime.RoomLight";
 
         // The species hands add and the page's glow switch is for.
         public int Selected { get { return Mathf.Clamp(selected, 0, SpeciesCount - 1); } }
@@ -97,6 +105,8 @@ namespace ARSandbox.Slime
             SandPull = Mathf.Clamp(PlayerPrefs.GetFloat(PullKey, SandPull), -1f, 1f);
             Speed = Mathf.Clamp(PlayerPrefs.GetFloat(SpeedKey, Speed), MinSpeed, MaxSpeed);
             selected = PlayerPrefs.GetInt(SelectedKey, 0);
+            StartEmpty = PlayerPrefs.GetInt(EmptyKey, 0) == 1;
+            RoomLight = Mathf.Clamp(PlayerPrefs.GetFloat(RoomKey, RoomLight), MinRoomLight, 1f);
             int glowing = PlayerPrefs.GetInt(GlowKey, ~0);
             for (int i = 0; i < glow.Length; i++) glow[i] = (glowing & (1 << i)) != 0;
             if (!BuildMainMenuButton()) Debug.LogWarning("[SlimeMode] Couldn't add the Slime button to the main menu");
@@ -131,10 +141,12 @@ namespace ARSandbox.Slime
         private void OnEnable()
         {
             Instance = this;
+            RoomDimmer.Set(RoomLight);
         }
 
         private void OnDisable()
         {
+            RoomDimmer.Set(1f);
             RemoveGround();
             toAdd = 0;
         }
@@ -187,7 +199,7 @@ namespace ARSandbox.Slime
             int w = Mathf.Max(32, Resolution);
             int h = Mathf.Max(32, Mathf.RoundToInt(w * size.y / size.x));
             sim = new SlimeSim(cs, w, h, Agents, MaxAgents) { SpeciesCount = SpeciesCount, TerrainPull = SandPull };
-            sim.Restart();   // with the species it's just been given
+            sim.Restart(StartEmpty);   // with the species it's just been given
             Debug.Log(string.Format("[SlimeMode] {0} agents on a {1} x {2} grid ({3:F1} mm cells)", sim.AgentCount, w, h,
                                     size.x / w * 1000));
             return true;
@@ -230,11 +242,23 @@ namespace ARSandbox.Slime
         }
 
         // ------ The page's controls ------
-        public void Restart()
+        // From the burst in the middle, or from nothing, for hands to add to. Kept for the next time it starts.
+        public void Restart(bool empty)
         {
+            StartEmpty = empty;
+            PlayerPrefs.SetInt(EmptyKey, empty ? 1 : 0);
+            PlayerPrefs.Save();
             if (sim == null) return;
             sim.SpeciesCount = SpeciesCount;
-            sim.Restart();
+            sim.Restart(empty);
+        }
+
+        public void SetRoomLight(float light)
+        {
+            RoomLight = Mathf.Clamp(light, MinRoomLight, 1f);
+            PlayerPrefs.SetFloat(RoomKey, RoomLight);
+            PlayerPrefs.Save();
+            if (isActiveAndEnabled) RoomDimmer.Set(RoomLight);
         }
 
         // New behaviour for every species (the original's R key), keeping the slime where it is.
@@ -247,13 +271,16 @@ namespace ARSandbox.Slime
         {
             int n = Mathf.Clamp(Mathf.RoundToInt(count), 1, SlimeSim.MaxSpecies);
             if (n == SpeciesCount) return;
+            bool more = n > SpeciesCount;
             SpeciesCount = n;
             PlayerPrefs.SetInt(SpeciesKey, n);
             PlayerPrefs.Save();
             if (sim != null)
             {
                 sim.SpeciesCount = n;
-                sim.ReassignSpecies();
+                // Fewer: only the ones that went change. More: shared out again, unless people placed them all.
+                if (!more) sim.ReassignSpecies(n);
+                else if (!sim.StartedEmpty) sim.ReassignSpecies();
             }
         }
 

@@ -23,6 +23,8 @@ namespace ARSandbox
         public float Bottom = -0.06f;
         public float Top = 0.2f;
         public int CornerSegments = 10;
+        // What the shell is drawn with, once built.
+        public Material TrayMaterial { get; private set; }
 
         private readonly List<Vector3> vertices = new List<Vector3>();
         private readonly List<Vector3> normals = new List<Vector3>();
@@ -55,6 +57,7 @@ namespace ARSandbox
             if (renderer == null) renderer = shell.AddComponent<MeshRenderer>();
             filter.sharedMesh = BuildMesh();
             renderer.sharedMaterial = material;
+            TrayMaterial = material;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             foreach (string name in BoxNames)

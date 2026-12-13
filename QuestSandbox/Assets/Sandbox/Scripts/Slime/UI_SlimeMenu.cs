@@ -11,13 +11,13 @@ namespace ARSandbox.Slime
 {
     // Slime mode's page on the panel, built at startup from a copy of the Wind Simulation page: how many Species,
     // which one is picked (a row of coloured buttons, from the page's hemisphere buttons: hands add that one, and
-    // the Glow switch under them is for it), Speed and Sand sliders, and New Species and Restart (copies of the
-    // Water page's button). Exit Simulation (the panel's own button) leaves the mode.
+    // the Glow switch under them is for it), Speed, Sand and Room sliders, New Species (a copy of the Water page's
+    // button) and Restart, with slime or empty (a row like the species one). Exit Simulation (the panel's own button) leaves the mode.
     public class UI_SlimeMenu : MonoBehaviour
     {
         private SlimeMode slime;
-        private Slider speciesSlider, speedSlider, sandSlider;
-        private UI_SliderText speciesText, speedText, sandText;
+        private Slider speciesSlider, speedSlider, sandSlider, roomSlider;
+        private UI_SliderText speciesText, speedText, sandText, roomText;
         private Toggle glowToggle;
         private Text glowLabel;
         private readonly GameObject[] picks = new GameObject[SlimeSim.MaxSpecies];
@@ -68,6 +68,11 @@ namespace ARSandbox.Slime
                 if (child != title && child != sliderRow && child != fill && child != glowRow && child != pickRow)
                     Destroy(child.gameObject);
             int index = 0;
+
+            Transform restartTitle = Instantiate(title.gameObject, panel, false).transform;
+            Transform restartRow = Instantiate(pickRow.gameObject, panel, false).transform;
+            Transform roomTitle = Instantiate(title.gameObject, panel, false).transform;
+            Transform roomRow = Instantiate(sliderRow.gameObject, panel, false).transform;
 
             Transform sandTitle = Instantiate(title.gameObject, panel, false).transform;
             Transform sandRow = Instantiate(sliderRow.gameObject, panel, false).transform;
@@ -131,14 +136,32 @@ namespace ARSandbox.Slime
             SetText(sandRow, "SliderMinTitle", "Valleys");
             SetText(sandRow, "SliderMaxTitle", "Peaks");
 
+            // Room: how bright the real world is.
+            roomTitle.SetSiblingIndex(index++);
+            roomTitle.name = "RoomTitle";
+            foreach (Text t in roomTitle.GetComponentsInChildren<Text>(true)) t.text = "Room Light";
+            roomRow.SetSiblingIndex(index++);
+            roomRow.name = "RoomSlider";
+            roomSlider = SetUpSlider(roomRow, SlimeMode.MinRoomLight, 1f, false, slime.RoomLight, "Room:", "", null, 2, out roomText);
+            if (roomSlider == null) return false;
+            roomSlider.onValueChanged = new Slider.SliderEvent();
+            roomSlider.onValueChanged.AddListener(v => { slime.SetRoomLight(v); ShowRoom(); });
+            SetText(roomRow, "SliderMinTitle", "Dark");
+            SetText(roomRow, "SliderMaxTitle", "Normal");
+
             // Buttons: copies of the Water page's Reset Landscape button.
             Transform button = menus.UI_WaterSimulation != null
                 ? Volcano.VolcanoMode.FindDeep(menus.UI_WaterSimulation.transform, "ResetLandscapeBG") : null;
             if (button != null)
             {
                 AddButton(button, panel, index++, "NewSpecies", "New Species", slime.NewSpecies);
-                AddButton(button, panel, index++, "RestartSlime", "Restart", slime.Restart);
             }
+            restartTitle.SetSiblingIndex(index++);
+            restartTitle.name = "RestartTitle";
+            foreach (Text t in restartTitle.GetComponentsInChildren<Text>(true)) t.text = "Restart";
+            restartRow.SetSiblingIndex(index++);
+            restartRow.name = "RestartSlime";
+            if (!FillRestart(restartRow)) return false;
             if (fill != null) fill.SetAsLastSibling();
             Refresh();
             return true;
@@ -169,6 +192,28 @@ namespace ARSandbox.Slime
             return true;
         }
 
+        // The row's two buttons: start again with the burst in the middle, or with no slime.
+        private bool FillRestart(Transform row)
+        {
+            Transform group = row.childCount > 0 ? row.GetChild(0) : null;
+            if (group == null || group.childCount < 2) return false;
+            for (int i = group.childCount - 1; i >= 2; i--) Destroy(group.GetChild(i).gameObject);
+            for (int i = 0; i < 2; i++)
+            {
+                bool empty = i == 1;
+                Transform item = group.GetChild(i);
+                item.name = empty ? "RestartEmpty" : "RestartWithSlime";
+                Button button = item.GetComponentInChildren<Button>(true);
+                if (button == null) return false;
+                button.onClick = new Button.ButtonClickedEvent();
+                button.onClick.AddListener(() => slime.Restart(empty));
+                foreach (Text t in item.GetComponentsInChildren<Text>(true)) t.text = empty ? "Empty" : "With Slime";
+                var frame = item.GetComponent<Image>();
+                if (frame != null) frame.color = NotPicked;
+            }
+            return true;
+        }
+
         private static float SpeedToSlider(float speed)
         {
             return Mathf.Log(speed / SlimeMode.MinSpeed) / Mathf.Log(SlimeMode.MaxSpeed / SlimeMode.MinSpeed);
@@ -182,10 +227,16 @@ namespace ARSandbox.Slime
             if (speedText != null && speedText.UI_Text != null) speedText.UI_Text.text = "Speed: " + slime.Speed.ToString("F2") + "x";
         }
 
+        private void ShowRoom()
+        {
+            if (roomText != null && roomText.UI_Text != null)
+                roomText.UI_Text.text = "Room: " + Mathf.RoundToInt(slime.RoomLight * 100) + "%";
+        }
+
         // Everything on the page from the mode's settings.
         public void Refresh()
         {
-            if (slime == null || speciesSlider == null || speedSlider == null || sandSlider == null) return;
+            if (slime == null || speciesSlider == null || speedSlider == null || sandSlider == null || roomSlider == null) return;
             speciesSlider.SetValueWithoutNotify(slime.SpeciesCount);
             if (speciesText != null) speciesText.UpdateText(slime.SpeciesCount);
             for (int i = 0; i < picks.Length; i++)
@@ -200,6 +251,8 @@ namespace ARSandbox.Slime
             ShowSpeed();
             sandSlider.SetValueWithoutNotify(slime.SandPull);
             ShowSand(slime.SandPull);
+            roomSlider.SetValueWithoutNotify(slime.RoomLight);
+            ShowRoom();
         }
 
         private void ShowSand(float v)
