@@ -3,8 +3,8 @@
 //
 //  Ant Colony mode's page on the panel, built at startup from a copy of the Wind Simulation page (its title, a
 //  slider row and a toggle row) plus copies of the Water page's button, like the volcano page: a status line (what
-//  just happened), a graph of the ants out and in the nest, what a hand held over the sand drops (a food, a spider or a
-//  grasshopper) and a button that drops one, Water Level, "Dirt and grass ground", "Show scent trails" and New Colony. Exit Simulation (the panel's own button) leaves the mode.
+//  just happened), a graph of the ants out and in the nest, what a hand held over the sand drops (a food, a spider, a
+//  grasshopper or rain) and a button that drops one (or rains on the nest), Water Level, "Dirt and grass ground", "Show scent trails" and New Colony. Exit Simulation (the panel's own button) leaves the mode.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 //
@@ -24,7 +24,7 @@ namespace ARSandbox.AntColony
         private float nextStatus;
         private AntColonyGraph graph;
         private Text newColonyText;
-        private readonly Image[] foodFrames = new Image[FoodSource.Types], animalFrames = new Image[2];
+        private readonly Image[] foodFrames = new Image[FoodSource.Types], animalFrames = new Image[3];
         private static readonly AgentKind[] Animals = { AgentKind.Spider, AgentKind.Grasshopper };
         private Text dropText;
         private static readonly Color Picked = new Color(0.12f, 0.12f, 0.14f, 1f), NotPicked = new Color(1f, 1f, 1f, 0.392f);
@@ -121,7 +121,9 @@ namespace ARSandbox.AntColony
             }
             pairRow.name = "AnimalRow";
             pairRow.SetSiblingIndex(index++);
-            if (!FillRow(pairRow, 2, i => i == 0 ? "Spider" : "Grasshopper", i => { mode.SetAnimalInHand(Animals[i]); ShowFood(); },
+            // Spider, Grasshopper, and Rain (third, as the food rows have three).
+            if (!FillRow(pairRow, 3, i => i == 0 ? "Spider" : i == 1 ? "Grasshopper" : "Rain",
+                         i => { if (i < Animals.Length) mode.SetAnimalInHand(Animals[i]); else mode.SetRainInHand(); ShowFood(); },
                          (i, frame) => animalFrames[i] = frame)) return false;
             Transform button = menus.UI_WaterSimulation != null
                 ? AntColonyMode.FindDeep(menus.UI_WaterSimulation.transform, "ResetLandscapeBG") : null;
@@ -222,10 +224,17 @@ namespace ARSandbox.AntColony
 
         private void ShowFood()
         {
-            bool food = mode.InHand == AgentKind.Berry;
+            bool rain = mode.RainInHand;
+            bool food = !rain && mode.InHand == AgentKind.Berry;
             for (int i = 0; i < foodFrames.Length; i++) if (foodFrames[i] != null) foodFrames[i].color = food && i == mode.FoodType ? Picked : NotPicked;
-            for (int i = 0; i < animalFrames.Length; i++) if (animalFrames[i] != null) animalFrames[i].color = mode.InHand == Animals[i] ? Picked : NotPicked;
-            if (dropText != null) dropText.text = food ? "Drop Food" : mode.InHand == AgentKind.Spider ? "Drop a Spider" : "Drop a Grasshopper";
+            for (int i = 0; i < animalFrames.Length; i++)
+            {
+                if (animalFrames[i] == null) continue;
+                bool picked = i < Animals.Length ? !rain && mode.InHand == Animals[i] : rain;
+                animalFrames[i].color = picked ? Picked : NotPicked;
+            }
+            if (dropText != null)
+                dropText.text = rain ? "Rain on the Nest" : food ? "Drop Food" : mode.InHand == AgentKind.Spider ? "Drop a Spider" : "Drop a Grasshopper";
         }
 
         private static Text AddButton(Transform template, Transform panel, int index, string name, string label,

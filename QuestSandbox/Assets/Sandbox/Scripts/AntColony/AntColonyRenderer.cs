@@ -75,7 +75,7 @@ namespace ARSandbox.AntColony
         private Material bodyMaterial, overlayMaterial;
         private readonly Batch[,,] ants = new Batch[2, 3, AntColonyMeshes.AntFrames];      // [0 simple, 1 detailed]
         private readonly Batch[] deadAnts = new Batch[3];
-        private Batch grains, spiders, hoppers, legs;
+        private Batch grains, spiders, hoppers, legs, carriedEggs;
         private readonly Batch[] carriedFood = new Batch[FoodSource.Types];   // what an ant, or several, take from each
         private readonly AntColonyNests nests = new AntColonyNests();
         private System.Action<Vector2, float, float, float> addGrain;
@@ -124,6 +124,7 @@ namespace ARSandbox.AntColony
                 carriedFood[i] = BodyBatch(i == FoodSource.Blueberries ? AntColonyMeshes.Berry()
                                        : i == FoodSource.Strawberry ? AntColonyMeshes.StrawberryPiece()
                                        : i == FoodSource.Raspberry ? AntColonyMeshes.RaspberryPiece() : AntColonyMeshes.Carried(i));
+            carriedEggs = BodyBatch(AntColonyMeshes.Egg());
             spiders = BodyBatch(AntColonyMeshes.Spider());
             hoppers = BodyBatch(AntColonyMeshes.Grasshopper());
             legs = BodyBatch(AntColonyMeshes.LegSegment());
@@ -318,6 +319,19 @@ namespace ARSandbox.AntColony
             int detail = ex * ex + ey * ey + ez * ez < DetailMetres * DetailMetres || caste == AntColonyMeshes.Queen ? 1 : 0;
             ants[detail, caste, frame].Add(m, tint);
             if (a.HasFood && a.Kind == AgentKind.Forager) AddBit(new Vector3(px, py, pz), new Vector3(nx, ny, nz), AntColonySim.DirDeg(facing), length, a.FoodType);
+            if (a.HasEgg && a.Kind == AgentKind.Forager) AddEgg(new Vector3(px, py, pz), new Vector3(nx, ny, nz), AntColonySim.DirDeg(facing), length);
+        }
+
+        // An egg carried out of a flooded nest, held out in front like a crumb but longer (it's nearly as big as the
+        // ant's head).
+        private static readonly Color EggColour = new Color(0.97f, 0.95f, 0.86f);
+
+        private void AddEgg(Vector3 pos, Vector3 up, float dirDeg, float length)
+        {
+            float r = dirDeg * Mathf.Deg2Rad;
+            Vector3 f = new Vector3(Mathf.Cos(r), 0, Mathf.Sin(r));
+            Vector3 at = pos + f * (length * 0.55f) + up * (length * 0.14f);
+            carriedEggs.Add(trayToWorld * Basis(at, up, dirDeg, Vector3.one * length * 0.36f), EggColour);
         }
 
         // Seeds, sugar and crumbs, by food type (the rest are fruit, which takes several ants).

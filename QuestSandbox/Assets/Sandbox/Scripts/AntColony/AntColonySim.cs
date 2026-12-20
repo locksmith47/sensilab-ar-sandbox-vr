@@ -98,6 +98,9 @@ namespace ARSandbox.AntColony
         // Thrown up out of an opened nest, and then running about for a bit before it thinks of home.
         public float AirFrom, AirUntil, AirHeight;      // seconds, metres
         public float ScatterUntil;
+        // An egg carried out of a flooded nest, and how long it has still to go before it hatches (seconds).
+        public bool HasEgg;
+        public float EggLeft;
         // Loose things lying in water drift to the shore: which way, and when to look again.
         public Vector2 Drift;
         public float NextDrift;
@@ -119,6 +122,8 @@ namespace ARSandbox.AntColony
         // Its ant hill: how big (1 the main one's, 0 none), and whether it has been scooped away for now.
         public float HillSize = 1f;
         public bool Razed;
+        // How full of water it is (rain soaking in, the water coming up close): 1 and it floods.
+        public float Soak;
 
         public bool InAttraction(Vector2 p) { return !Destroyed && (p - Pos).sqrMagnitude < AttractionRange * AttractionRange; }
         public bool InCollection(Vector2 p) { return !Destroyed && (p - Pos).sqrMagnitude < CollectionRange * CollectionRange; }
@@ -204,6 +209,16 @@ namespace ARSandbox.AntColony
         public float SoldierNoticeUnits = 6f;
         public float SoldierBite = 1.5f;
         public float NestBuryMetres = 0.012f;
+        // Rain: how long it has to fall right on the nest (or a way into it) to flood it, how far from a way in it
+        // still soaks in (units, falling off with distance), and how long a soaked nest takes to dry out. The water
+        // coming up within FloodSeepLevels of the nest (a fraction of the height range) seeps in too, slower.
+        public float FloodSeconds = 6f;
+        public float SoakUnits = 15f;
+        public float DrySeconds = 25f;
+        public float FloodSeepLevels = 0.15f;
+        // A flooded nest: how many of the ants at home come rushing out at most, and over how long.
+        public int MostFloodedOut = 260;
+        public float FloodOutSeconds = 3.5f;
 
         // ------ State ------
         public readonly List<Agent> Foragers = new List<Agent>();
@@ -230,6 +245,11 @@ namespace ARSandbox.AntColony
         // What's in the nest's store, oldest (next to be eaten) first: one entry for each thing carried home.
         public readonly List<StoredFood> Stored = new List<StoredFood>();
         public float FoodStore { get { float sum = 0; foreach (StoredFood f in Stored) sum += f.Left; return sum; } }
+        // Floods so far, and eggs carried out of one and safely into a nest again.
+        public int Floods { get; private set; }
+        public int EggsSaved { get; private set; }
+        // How soaked the colony's nest is now (0..1).
+        public float NestSoak { get { Nest n = OperatingNest(); return n != null ? n.Soak : 0f; } }
         public float WaterHeight { get; private set; }  // metres above the sand bed; below it is water
         public float LowHeight { get; private set; }
         public float HighHeight { get; private set; }
@@ -237,6 +257,8 @@ namespace ARSandbox.AntColony
         private int totalForagers, totalSoldiers, fieldForagers, fieldSoldiers;
         private float antsPerSecond, antsOnTick, nextEgg;
         private readonly Queue<float> eggs = new Queue<float>();      // when each hatches
+        private readonly Queue<float> eggsOut = new Queue<float>();   // eggs on their way out of a flooded nest (seconds left)
+        private float lastRain = -100f;
         private float nextDecay;
         private int nextWaterRow;
 
@@ -375,6 +397,9 @@ namespace ARSandbox.AntColony
             FoodCollected = 0;
             totalForagers = totalSoldiers = 0;
             eggs.Clear();
+            eggsOut.Clear();
+            Floods = EggsSaved = 0;
+            lastRain = -100f;
             Stored.Clear();
             nextEgg = 0;
             fieldForagers = fieldSoldiers = 0;
@@ -567,14 +592,19 @@ namespace ARSandbox.AntColony
 
         // ------ Bursting out ------
         // Digging into a nest: the ants in there come flying out, over a second or two, and run about in a panic.
-        private struct Burst { public Vector2 Pos; public float Foragers, Soldiers, PerTick; }
+        // A flood's ants aren't thrown: they rush out (Rush), some with eggs (Eggs, taken from eggsOut).
+        private struct Burst { public Vector2 Pos; public float Foragers, Soldiers, PerTick; public int Eggs; public bool Rush; }
         private readonly List<Burst> bursts = new List<Burst>();
         public int BurstCount { get; private set; }     // ants thrown out so far
 
-        public void BurstOut(Vector2 pos, int foragers, int soldiers, float seconds)
+        public void BurstOut(Vector2 pos, int foragers, int soldiers, float seconds, int eggsCarried = 0, bool rush = false)
         {
             if (bursts.Count >= 24 || foragers + soldiers <= 0) return;
-            bursts.Add(new Burst { Pos = pos, Foragers = foragers, Soldiers = soldiers, PerTick = (foragers + soldiers) * TickSeconds / Mathf.Max(TickSeconds, seconds) });
+            bursts.Add(new Burst
+            {
+                Pos = pos, Foragers = foragers, Soldiers = soldiers, Eggs = eggsCarried, Rush = rush,
+                PerTick = (foragers + soldiers) * TickSeconds / Mathf.Max(TickSeconds, seconds),
+            });
         }
 
         private void EmitBursts()
@@ -592,7 +622,18 @@ namespace ARSandbox.AntColony
                     if (Blocked(at)) at = b.Pos;
                     if (soldier) { b.Soldiers--; CreateSoldiers(1, at, Random.value * 360f); }
                     else { b.Foragers--; CreateAnts(1, at, 0, true); }
-                    if (list.Count > before) Throw(list[list.Count - 1]);
+                    if (list.Count <= before) continue;
+                    Agent a = list[list.Count - 1];
+                    if (!b.Rush) { Throw(a); continue; }
+                    Rush(a);
+                    // Eggs first: every one that can be carried out is.
+                    if (!soldier && b.Eggs > 0 && eggsOut.Count > 0)
+                    {
+                        b.Eggs--;
+                        a.HasEgg = true;
+                        a.EggLeft = eggsOut.Dequeue();
+                        a.ReturnAt = Time + ForageSeconds * 2f;     // patient: it's waiting for a new nest
+                    }
                 }
                 if (b.Foragers + b.Soldiers < 1f) bursts.RemoveAt(i); else bursts[i] = b;
             }
@@ -604,6 +645,14 @@ namespace ARSandbox.AntColony
             a.AirUntil = Time + Random.Range(0.3f, 0.6f);
             a.AirHeight = Random.Range(0.012f, 0.035f);
             a.ScatterUntil = a.AirUntil + Random.Range(1.5f, 4.5f);
+            BurstCount++;
+        }
+
+        // Out of a flooded nest at a run, in every direction, before it thinks where to go.
+        private void Rush(Agent a)
+        {
+            a.ScatterUntil = Time + Random.Range(1f, 2.5f);
+            a.Speed = a.BaseSpeed * 1.5f;
             BurstCount++;
         }
 
@@ -1237,6 +1286,8 @@ namespace ARSandbox.AntColony
         {
             if (!a.Alive || Flying(a)) return;
             if (!a.ForceReturnHome && Time >= a.ReturnAt) a.ForceReturnHome = true;
+            // Rushing out of a flood: back to a walk once it has got clear.
+            if (!a.ForceReturnHome && a.Speed > a.BaseSpeed && Time >= a.ScatterUntil + 2f) a.Speed = a.BaseSpeed;
             if (a.ForceReturnHome && !a.AttemptingLift)
             {
                 // Tired: slows to 30% over StarveSeconds, then drops any food and tries again, then dies.
@@ -1245,6 +1296,7 @@ namespace ARSandbox.AntColony
                 if (a.StarveClock >= a.StarveSeconds)
                 {
                     if (a.HasFood) { a.HasFood = false; a.StarveClock = 0; }
+                    else if (a.HasEgg) { a.HasEgg = false; a.StarveClock = 0; }     // the egg's lost
                     else { Kill(a); return; }
                 }
             }
@@ -1259,7 +1311,7 @@ namespace ARSandbox.AntColony
             // (Just thrown out of its nest, it runs anywhere.)
             if (Time >= a.ScatterUntil)
             {
-                if (a.HasFood || a.FearMode || a.ForceReturnHome) SearchForNest(a);
+                if (a.HasFood || a.HasEgg || a.FearMode || a.ForceReturnHome) SearchForNest(a);
                 else SearchForFood(a);
             }
             if (!a.Active || !a.Alive) return;
@@ -1279,6 +1331,7 @@ namespace ARSandbox.AntColony
             foreach (FoodSource f in Foods)
             {
                 if (f.Gone || !f.InCollection(a.Pos)) continue;
+                if (a.HasEgg) break;      // its jaws are full
                 if (!a.HasFood)
                 {
                     TakeFood(f);
@@ -1300,6 +1353,14 @@ namespace ARSandbox.AntColony
                 {
                     if (a.FearMode && Random.value < 0.7f) CreateSoldiers(1, nest.Pos, a.Dir + 180f);   // back the way it came
                     if (a.HasFood) ReturnFood(a.FoodType);
+                    if (a.HasEgg)
+                    {
+                        // Into the new nursery, still on its way to hatching. (Behind any laid meanwhile: it may hatch a
+                        // little late.)
+                        eggs.Enqueue(Time + a.EggLeft);
+                        a.HasEgg = false;
+                        EggsSaved++;
+                    }
                     foundNest = true;
                     ReturnForager(a);
                     break;
@@ -1314,8 +1375,15 @@ namespace ARSandbox.AntColony
             {
                 ScentResult r = Scent.Strongest(ScentX(a.Pos), ScentY(a.Pos), AntPheromones.Home, a.Dir);
                 if (Random.value < r.Highest / 512f) a.Dir = DirDeg(r.Dx, r.Dy);
-                // Off the trail it goes by memory, roughly towards the nest (not a frightened one).
-                else if (r.Highest <= 0f && !a.FearMode && OperatingNest() != null && Random.value < 0.05f) a.Dir = WayHome(a.Pos);
+                // Off the trail it goes by memory, roughly towards the nest (not a frightened one, unless it has an egg
+                // to bring in).
+                else if (r.Highest <= 0f && (!a.FearMode || a.HasEgg) && OperatingNest() != null && Random.value < 0.05f) a.Dir = WayHome(a.Pos);
+            }
+            // With an egg and no nest yet, it keeps near the queen while she looks for one.
+            if (!foundNest && a.HasEgg && OperatingNest() == null && Queen != null && Queen.Active && Queen.Alive)
+            {
+                Vector2 to = Queen.Pos - a.Pos;
+                if (to.sqrMagnitude > 6f * 6f && Random.value < 0.08f) a.Dir = DirDeg(to) + Random.Range(-35f, 35f);
             }
         }
 
@@ -1387,7 +1455,7 @@ namespace ARSandbox.AntColony
                 a.FearMode = true;
                 a.Dir += 180;
             }
-            else if (!IsLifted(hit) && !hit.LiftedToDestination)
+            else if (!a.HasEgg && !IsLifted(hit) && !hit.LiftedToDestination)
             {
                 a.AttemptingLift = true;
                 a.InLiftPosition = false;
@@ -1726,7 +1794,9 @@ namespace ARSandbox.AntColony
                 if (!nest.Destroyed)
                 {
                     bool flooded = WaterHeight >= 0 && HeightFraction(h) < WaterLevel + 0.1f;
-                    if ((h - nest.StartHeight < -NestDigMetres && !nest.Tunnelled) || flooded) Wreck(nest);
+                    if (!flooded) flooded = Seep(nest, h);
+                    if (flooded) Wreck(nest, true);
+                    else if (h - nest.StartHeight < -NestDigMetres && !nest.Tunnelled) Wreck(nest);
                 }
                 else if (h - nest.BrokenHeight > NestBuryMetres || UnderWater(nest.Pos))
                 {
@@ -1735,14 +1805,78 @@ namespace ARSandbox.AntColony
             }
         }
 
-        // The nest is wrecked: the queen escapes with some of the colony to found a new one.
-        public void Wreck(Nest nest)
+        // The nest is wrecked: the queen escapes with some of the colony to found a new one. Flooded, most of the ants
+        // at home rush out of it and every other way in, carrying the eggs.
+        public void Wreck(Nest nest, bool flooded = false)
         {
             if (nest.Destroyed) return;
             nest.Destroyed = true;
             nest.BrokenHeight = HeightAt(nest.Pos);
             if (Queen == null || !Queen.Active) SpawnQueen(nest.Pos);
-            BurstOut(nest.Pos, Mathf.Clamp((totalForagers - fieldForagers) / 3, 30, 90), 10, 2f);
+            if (flooded) FloodOut(nest);
+            else BurstOut(nest.Pos, Mathf.Clamp((totalForagers - fieldForagers) / 3, 30, 90), 10, 2f);
+        }
+
+        // ------ Rain ------
+        // Rain falling on the sand at `at` (sim units, over a circle this wide) for this long: what lands on the nest,
+        // or near a way into it, soaks in.
+        public void RainOn(Vector2 at, float radiusUnits, float seconds)
+        {
+            Nest home = OperatingNest();
+            if (home == null || Time < home.Born + 2f) return;
+            float near = 0f;
+            foreach (Nest n in Nests)
+            {
+                if (n.Destroyed) continue;
+                float d = Mathf.Max(0f, (n.Pos - at).magnitude - radiusUnits);
+                near = Mathf.Max(near, 1f - Mathf.Clamp01(d / SoakUnits));
+            }
+            if (near <= 0f) return;
+            home.Soak += near * seconds / Mathf.Max(0.1f, FloodSeconds);
+            lastRain = Time;
+        }
+
+        // A step of the nest soaking (water close below it seeps in) or drying out; true once it's full.
+        private bool Seep(Nest nest, float h)
+        {
+            float seep = 0f;
+            if (WaterHeight >= 0 && FloodSeepLevels > 0f)
+                seep = 1f - Mathf.Clamp01((HeightFraction(h) - WaterLevel - 0.1f) / FloodSeepLevels);
+            if (seep > 0f) nest.Soak += seep * TickSeconds / (FloodSeconds * 3f);
+            else if (Time - lastRain > 1f) nest.Soak = Mathf.Max(0f, nest.Soak - TickSeconds / Mathf.Max(0.1f, DrySeconds));
+            return nest.Soak >= 1f;
+        }
+
+        private readonly List<Vector2> waysOut = new List<Vector2>();
+
+        private void FloodOut(Nest nest)
+        {
+            Floods++;
+            int home = Mathf.Max(0, totalForagers - fieldForagers);
+            int homeSoldiers = Mathf.Max(0, totalSoldiers - fieldSoldiers);
+            int down = eggs.Count;
+            int foragers = Mathf.Min(home, Mathf.Clamp(home * 3 / 4, Mathf.Max(30, down), MostFloodedOut));
+            int soldiers = Mathf.Min(homeSoldiers, Mathf.Max(4, homeSoldiers / 2));
+            // The eggs go with the workers, as many as there are workers to carry them; the rest are lost.
+            eggsOut.Clear();
+            while (eggs.Count > 0)
+            {
+                float hatch = eggs.Dequeue();
+                if (eggsOut.Count < foragers) eggsOut.Enqueue(Mathf.Max(1f, hatch - Time));
+            }
+            // Out of the nest and every other way in.
+            waysOut.Clear();
+            waysOut.Add(nest.Pos);
+            foreach (Nest n in Nests)
+                if (n.Entrance && !n.Destroyed && (n.Pos - nest.Pos).sqrMagnitude < 80f * 80f) waysOut.Add(n.Pos);
+            int ways = waysOut.Count, eggsLeft = eggsOut.Count;
+            for (int i = 0; i < ways; i++)
+            {
+                int left = ways - i;
+                int f = foragers / left, s = soldiers / left, e = eggsLeft / left;
+                foragers -= f; soldiers -= s; eggsLeft -= e;
+                BurstOut(waysOut[i], f, s, FloodOutSeconds, e, true);
+            }
         }
 
         // ------ Food ------

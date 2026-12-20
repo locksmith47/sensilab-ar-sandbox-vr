@@ -7,7 +7,8 @@
 //    Fire:  lightning strikes from the hand and starts fires where it hits.
 //    Wind:  orange dust streams down from the hand and is picked up by the wind.
 //    Slime: more of the species picked on the slime page falls from the hand, in its colour.
-//    Ants:  food drops from the hand, a pile at a time, or a spider or a grasshopper if that's picked.
+//    Ants:  food drops from the hand, a pile at a time, or a spider or a grasshopper if that's picked, or rain falls
+//           (Rain picked) that brings the water up and soaks into the nest.
 //  The hand has to be open, palm down, at least StartHoverMetres above the sand and held still there for
 //  HoldSeconds, so reaching down to dig, scoop or carry sand doesn't set it off. While it is held, a cloud
 //  fades in under the hand, so you can see it coming (and move away if you didn't mean it). Once going, it
@@ -208,7 +209,8 @@ namespace ARSandbox
             if (!h.Active) return;
 
             Mode mode = ActiveMode;
-            SetEmitting(h.Rain, mode == Mode.Water || mode == Mode.Garden || mode == Mode.SphWater);
+            bool antRain = mode == Mode.Ants && AntColony.AntColonyMode.Instance.RainFromHand;
+            SetEmitting(h.Rain, mode == Mode.Water || mode == Mode.Garden || mode == Mode.SphWater || antRain);
             SetEmitting(h.Dust, mode == Mode.Wind || mode == Mode.Slime);
             if (mode == Mode.Wind || mode == Mode.Slime)
             {
@@ -249,7 +251,12 @@ namespace ARSandbox
                     TouchFrames++;
                     break;
                 case Mode.Ants:
-                    AntColony.AntColonyMode.Instance.DropFoodWorld(h.Surface, height - CloudBelowPalmMetres, h.Left ? 0 : 1);
+                    if (antRain)
+                    {
+                        Aim(h.Rain, h.Palm + down * CloudBelowPalmMetres, down, height - CloudBelowPalmMetres, RainSpeed);
+                        AntColony.AntColonyMode.Instance.RainWorld(h.Surface, RainRadiusMetres, Time.deltaTime);
+                    }
+                    else AntColony.AntColonyMode.Instance.DropFoodWorld(h.Surface, height - CloudBelowPalmMetres, h.Left ? 0 : 1);
                     TouchFrames++;
                     break;
                 case Mode.Fire:
@@ -350,7 +357,7 @@ namespace ARSandbox
             Quaternion frame = placement != null ? placement.rotation : Quaternion.identity;
             h.Cloud.SetPositionAndRotation(h.Palm - up * CloudBelowPalmMetres, frame);
             Color colour = ActiveMode == Mode.Fire ? StormCloudColour : ActiveMode == Mode.Wind ? DustCloudColour
-                          : ActiveMode == Mode.Ants ? FoodCloudColour : RainCloudColour;
+                          : ActiveMode == Mode.Ants && !AntColony.AntColonyMode.Instance.RainFromHand ? FoodCloudColour : RainCloudColour;
             if (ActiveMode == Mode.Slime)
             {
                 colour = Slime.SlimeMode.Instance.SelectedColour;
