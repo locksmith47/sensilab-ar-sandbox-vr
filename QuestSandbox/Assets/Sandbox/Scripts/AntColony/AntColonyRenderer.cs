@@ -20,7 +20,7 @@ namespace ARSandbox.AntColony
     {
         public const float AntLengthMetres = 0.0132f;
         public const float SoldierLengthMetres = 0.0168f;
-        public const float QueenLengthMetres = 0.024f;
+        public const float QueenLengthMetres = 0.0205f;
         public AntColonyRipples Ripples;
 
         private const int Chunk = 1023;
@@ -245,8 +245,9 @@ namespace ARSandbox.AntColony
         private void AddAnt(Agent a, float length)
         {
             if (!a.Active) return;
-            Vector2 p = a.Pos + a.Lunge;
-            float r = a.Dir * Mathf.Deg2Rad, cos = Mathf.Cos(r), sin = Mathf.Sin(r);
+            Vector2 p = (a.Following ? a.Shown : a.Pos) + a.Lunge;
+            Vector2 facing = a.Following ? a.Facing : AntColonySim.Heading(a.Dir);
+            float cos = facing.x, sin = facing.y;
             // The sand under its middle, head, gaster and feet to each side.
             float along = length / U * 0.42f, across = length / U * 0.3f;
             float ax = cos * along, ay = sin * along, bx = -sin * across, by = cos * across;
@@ -271,6 +272,13 @@ namespace ARSandbox.AntColony
             float slope = (front - back) * 0.5f, tilt = (left - right) * 0.5f;
             float lift = Mathf.Max(0f, (front + back) * 0.5f - h) + 0.0003f;
             float px = p.x * U - half.x, py = h + lift, pz = p.y * U - half.y;
+            // Flying out of a nest that has been dug open: up and over, and level.
+            if (sim.Time < a.AirUntil)
+            {
+                float t = Mathf.Clamp01((sim.Time - a.AirFrom) / (a.AirUntil - a.AirFrom));
+                py += 4f * t * (1f - t) * a.AirHeight;
+                slope = tilt = 0f;
+            }
 
             // Tray-local axes: f forward, s to its left (made square to it), n = up.
             float fl = 1f / Mathf.Sqrt(along * along * U * U + slope * slope);
@@ -305,11 +313,11 @@ namespace ARSandbox.AntColony
             int caste = Caste(a);
             Color tint = caste == AntColonyMeshes.Soldier ? SoldierColour : caste == AntColonyMeshes.Queen ? QueenColour
                        : a.FearMode ? FrightenedColour : ForagerColour;
-            int frame = ((int)(a.WalkPhase / (length / U * 0.12f)) + a.Variant) % AntColonyMeshes.AntFrames;
+            int frame = ((int)(a.Stride / (length / U * 0.12f)) + a.Variant) % AntColonyMeshes.AntFrames;
             float ex = px - eye.x, ey = py - eye.y, ez = pz - eye.z;
             int detail = ex * ex + ey * ey + ez * ez < DetailMetres * DetailMetres || caste == AntColonyMeshes.Queen ? 1 : 0;
             ants[detail, caste, frame].Add(m, tint);
-            if (a.HasFood && a.Kind == AgentKind.Forager) AddBit(new Vector3(px, py, pz), new Vector3(nx, ny, nz), a.Dir, length, a.FoodType);
+            if (a.HasFood && a.Kind == AgentKind.Forager) AddBit(new Vector3(px, py, pz), new Vector3(nx, ny, nz), AntColonySim.DirDeg(facing), length, a.FoodType);
         }
 
         // Seeds, sugar and crumbs, by food type (the rest are fruit, which takes several ants).
@@ -334,10 +342,12 @@ namespace ARSandbox.AntColony
             float fade = Mathf.Clamp01((sim.DeadFadeSeconds - age) / 5f);
             if (fade <= 0) return;
             float length = a.Kind == AgentKind.Soldier ? SoldierLengthMetres : a.Kind == AgentKind.Queen ? QueenLengthMetres : AntLengthMetres;
-            Vector3 up = Normal(a.Pos, Mathf.Max(1.5f, length / U * 0.45f));
+            Vector2 p = a.Following ? a.Shown : a.Pos;
+            float dir = a.Following ? AntColonySim.DirDeg(a.Facing) : a.Dir;
+            Vector3 up = Normal(p, Mathf.Max(1.5f, length / U * 0.45f));
             // On its back (the model turned over about its length), shrinking into the sand as it fades.
             float scale = length * Mathf.Sqrt(fade);
-            Matrix4x4 m = trayToWorld * Basis(Local(a.Pos, 0f), up, a.Dir, Vector3.one * scale)
+            Matrix4x4 m = trayToWorld * Basis(Local(p, 0f), up, dir, Vector3.one * scale)
                           * Matrix4x4.Translate(new Vector3(0, 0.3f, 0)) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, 180));
             int caste = Caste(a);
             Color c = caste == AntColonyMeshes.Soldier ? SoldierColour : caste == AntColonyMeshes.Queen ? QueenColour : ForagerColour;
@@ -362,13 +372,21 @@ namespace ARSandbox.AntColony
             foods[f.Type].Add(m, Color.white);
         }
 
+        // Held clear of the sand under all of it, so it rides over a bump instead of through it.
+        private float CarriedLift(Agent t)
+        {
+            float middle = GroundAt(t.Pos), top = middle, r = t.Radius * 0.6f;
+            for (int k = 0; k < 4; k++) top = Mathf.Max(top, GroundAt(t.Pos + new Vector2(k == 0 ? r : k == 1 ? -r : 0f, k == 2 ? r : k == 3 ? -r : 0f)));
+            return 0.004f + top - middle;
+        }
+
         private static readonly Color BerryBlue = new Color(0.22f, 0.24f, 0.55f);
 
         private void AddBerry(Agent b, float now)
         {
             float d = b.Radius * U * 1.6f * b.Shrink;
             bool carried = b.WeightSupported >= b.Weight && !b.LiftedToDestination;
-            Vector3 pos = Local(b.Pos, carried ? 0.004f : 0f);
+            Vector3 pos = Local(b.Pos, carried ? CarriedLift(b) : 0f);
             float grow = Mathf.Clamp01((now - b.SpawnTime) / 0.3f);
             Matrix4x4 m = trayToWorld * Basis(pos, Vector3.up, b.Dir, Vector3.one * d * grow);
             Color c = b.Variant == 1 ? new Color(0.28f, 0.22f, 0.5f) : b.Variant == 2 ? new Color(0.2f, 0.28f, 0.6f) : BerryBlue;
@@ -384,10 +402,10 @@ namespace ARSandbox.AntColony
         {
             float B = s.Radius * U * 1.1f * s.Shrink;               // body length
             float drop = Mathf.Clamp01((now - s.SpawnTime) / 0.67f);
-            float above = (1f - drop) * (1f - drop) * 0.1f;
+            float above = (1f - drop) * (1f - drop) * s.DropFrom;
             bool carried = !s.Alive && s.WeightSupported >= s.Weight && !s.LiftedToDestination;
             Vector3 up = s.Alive ? Vector3.Slerp(Vector3.up, Normal(s.Pos, 3f), 0.7f) : Vector3.up;
-            Vector3 centre = Local(s.Pos, above + (carried ? 0.004f : 0f));
+            Vector3 centre = Local(s.Pos, above + (carried ? CarriedLift(s) : 0f));
             float dir = s.Dir;
             if (s.Alive && now < s.HurtUntil) dir += Mathf.Sin(now * 60f) * 6f;
             bool attacking = s.Alive && s.Attacking;
@@ -478,7 +496,10 @@ namespace ARSandbox.AntColony
                 hop = 4f * arc * (1f - arc) * G * 0.35f;
             }
             Vector3 up = g.Alive ? Vector3.Slerp(Vector3.up, Normal(g.Pos, 3f), 0.7f) : Vector3.up;
-            Vector3 centre = Local(g.Pos, hop + (carried ? 0.004f : 0f));
+            // Dropped from a hand.
+            float fall = Mathf.Clamp01((now - g.SpawnTime) / 0.35f);
+            hop += g.DropFrom * (1f - fall * fall);
+            Vector3 centre = Local(g.Pos, hop + (carried ? CarriedLift(g) : 0f));
             Matrix4x4 frame = Basis(centre, up, g.Dir, Vector3.one);
             if (!g.Alive) frame = frame * Matrix4x4.Translate(new Vector3(0, G * 0.1f, 0)) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, 90));
             hoppers.Add(trayToWorld * frame * Matrix4x4.Scale(Vector3.one * G), HopperColour);

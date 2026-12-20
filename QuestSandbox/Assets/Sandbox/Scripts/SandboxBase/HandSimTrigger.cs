@@ -7,7 +7,7 @@
 //    Fire:  lightning strikes from the hand and starts fires where it hits.
 //    Wind:  orange dust streams down from the hand and is picked up by the wind.
 //    Slime: more of the species picked on the slime page falls from the hand, in its colour.
-//    Ants:  food drops from the hand, a pile at a time.
+//    Ants:  food drops from the hand, a pile at a time, or a spider or a grasshopper if that's picked.
 //  The hand has to be open, palm down, at least StartHoverMetres above the sand and held still there for
 //  HoldSeconds, so reaching down to dig, scoop or carry sand doesn't set it off. While it is held, a cloud
 //  fades in under the hand, so you can see it coming (and move away if you didn't mean it). Once going, it

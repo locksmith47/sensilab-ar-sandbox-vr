@@ -9,8 +9,12 @@
 //
 //  The tunnels are fixed in the tray's space once dug, so the sand above them can change. Dig the sand down onto
 //  a tunnel and it opens there as a new hole (a nest entrance the foragers use; sand piled back on closes it);
-//  dig below a tunnel and that part of it is gone. The holes are extra AntColonySim nests whose starting height
-//  is set far below the bed, so the sim never counts them as dug up (only this file removes them).
+//  dig below a tunnel and that part of it is gone. Either way the ants in there come flying out. The holes are
+//  extra AntColonySim nests (Nest.Entrance), which only this file makes and removes. A grown colony digs itself
+//  a few of those too, each with a small hill.
+//
+//  Digging at the nest itself only takes its hill away, and the ants put up another once it's quiet. It's wrecked
+//  when the queen's chamber is dug open; its tunnels stay where they were (Ruins) for AntBurrows to show.
 //
 //  This file is part of sensilab-ar-sandbox (GPL-3.0-or-later).
 //
@@ -28,6 +32,10 @@ namespace ARSandbox.AntColony
         public readonly List<int> Links = new List<int>(3);
         public bool Chamber;
         public bool Broken;             // dug away from above
+        public bool Opened;             // the sand's surface has cut into it (and its ants have been thrown out)
+        public bool Filled;             // buried again since it was dug away: nothing's left of it
+        public bool Cut;                // no way from here to the queen any more
+        public bool Shaft;              // runs up to an entrance, so it's meant to reach the surface
         public bool DeadEnd;            // no more digging from here
         public float PreferredDepth;    // metres below the nest's starting surface this branch keeps to
     }
@@ -54,6 +62,9 @@ namespace ARSandbox.AntColony
         public int Count(RoomKind kind) { int c = 0; foreach (Room r in Rooms) if (r.Kind == kind) c++; return c; }
         public float DigCredit;
         public float SurfaceAtNest;     // tray-local height of the sand at the nest when it was founded
+        // Digging at the nest: how high the sand was there when last looked at, and since when that hasn't changed.
+        public float LastSurface, QuietSince;
+        public int EntrancesDug { get { int c = 0; foreach (Nest h in Holes) if (h.HillSize > 0f) c++; return c; } }
     }
 
     // An ant walking the tunnels (drawn only where the cutaway shows it).
@@ -85,14 +96,25 @@ namespace ARSandbox.AntColony
         public int StartingSteps = 10;              // the queen's shaft and founding chamber
         public int MaxTunnelAnts = 160;
         public float HoleSpacingMetres = 0.03f;
+        // The colony digs another entrance each time it gets this big, this far (metres) at least from the others.
+        public int[] EntranceAt = { 120, 240, 380, 540 };
+        public float EntranceSpacingMetres = 0.06f;
+        public float EntranceHillSize = 0.62f;
+        // Ants thrown out where a tunnel or a chamber is dug open, and at most this many in any few seconds.
+        public int AntsPerTunnel = 4, AntsPerChamber = 14, MostThrown = 60;
+        // Digging this much (metres) off the nest takes its hill away; left alone this long (seconds), they rebuild it.
+        public float RazeMetres = 0.006f, RebuildSeconds = 6f;
 
         public readonly List<TunnelNetwork> Networks = new List<TunnelNetwork>();
         public readonly List<TunnelAnt> Ants = new List<TunnelAnt>();
+        // The tunnels of wrecked nests, as long as the wreck is there.
+        public readonly List<TunnelNetwork> Ruins = new List<TunnelNetwork>();
+        private const int MaxRuins = 3;
         public int AntsAtHome { get; private set; }
         public int HolesOpened { get; private set; }
 
         private const float U = AntColonySim.UnitMetres;
-        private float nextExposureCheck;
+        private float nextExposureCheck, nextEntrance, thrown;
         private Vector2 half;
         private System.Random rng = new System.Random(1234);
 
@@ -106,6 +128,7 @@ namespace ARSandbox.AntColony
         {
             foreach (TunnelNetwork n in Networks) RemoveHoles(sim, n);
             Networks.Clear();
+            Ruins.Clear();
             Ants.Clear();
         }
 
@@ -123,11 +146,14 @@ namespace ARSandbox.AntColony
                 {
                     RemoveHoles(sim, n);
                     Networks.RemoveAt(i);
+                    if (n.Nest.Destroyed) Ruins.Add(n);
                 }
             }
+            // The sand slumping in soon hides where the nest was, but not the tunnels round it: those fill piece by piece.
+            while (Ruins.Count > MaxRuins) Ruins.RemoveAt(0);
             foreach (Nest nest in sim.Nests)
             {
-                if (nest.Destroyed || IsHole(nest) || Find(nest) != null) continue;
+                if (nest.Destroyed || nest.Entrance || Find(nest) != null) continue;
                 Found(sim, nest);
             }
 
@@ -145,18 +171,19 @@ namespace ARSandbox.AntColony
                 }
             }
 
+            thrown = Mathf.Max(0f, thrown - dt * MostThrown / 4f);
             if (Time.time >= nextExposureCheck)
             {
-                nextExposureCheck = Time.time + 0.2f;
-                foreach (TunnelNetwork n in Networks) CheckExposure(sim, n);
+                nextExposureCheck = Time.time + 0.1f;
+                foreach (TunnelNetwork n in Networks) { CheckExposure(sim, n, home); CheckNest(sim, n); }
+                foreach (TunnelNetwork n in Ruins) CheckRuin(sim, n);
+            }
+            if (Time.time >= nextEntrance)
+            {
+                nextEntrance = Time.time + 2f;
+                foreach (TunnelNetwork n in Networks) DigEntrances(sim, n);
             }
             UpdateAnts(dt, home);
-        }
-
-        public bool IsHole(Nest nest)
-        {
-            foreach (TunnelNetwork n in Networks) if (n.Holes.Contains(nest)) return true;
-            return false;
         }
 
         private TunnelNetwork Find(Nest nest)
@@ -169,12 +196,15 @@ namespace ARSandbox.AntColony
         private void Found(AntColonySim sim, Nest nest)
         {
             var n = new TunnelNetwork { Nest = nest };
+            nest.Tunnelled = true;
             float surface = sim.HeightAt(nest.Pos);
-            n.SurfaceAtNest = surface;
+            n.SurfaceAtNest = n.LastSurface = surface;
+            n.QuietSince = sim.Time;
             // The entrance, just under the surface at the nest.
             AddNode(n, -1, ToLocal(nest.Pos, surface - TunnelRadius * 0.6f), TunnelRadius, false, 0.03f);
             Networks.Add(n);
             for (int i = 0; i < StartingSteps; i++) DigStep(sim, n);
+            for (int i = 0; i < n.FoundingChamber; i++) n.Nodes[i].Shaft = true;
         }
 
         private int AddNode(TunnelNetwork n, int parent, Vector3 p, float r, bool chamber, float preferredDepth)
@@ -251,7 +281,7 @@ namespace ARSandbox.AntColony
             {
                 int i = rng.Next(count);
                 TunnelNode node = n.Nodes[i];
-                if (node.Broken || node.DeadEnd) continue;
+                if (node.Broken || node.Cut || node.DeadEnd) continue;
                 if (i == 0) continue;
                 if (tip ? node.Links.Count == 1 : node.Links.Count < 3) return i;
             }
@@ -260,7 +290,7 @@ namespace ARSandbox.AntColony
             {
                 int i = rng.Next(count);
                 TunnelNode node = n.Nodes[i];
-                if (!node.Broken && !node.DeadEnd && node.Links.Count < 3 && i != 0) return i;
+                if (!node.Broken && !node.Cut && !node.DeadEnd && node.Links.Count < 3 && i != 0) return i;
             }
             return -1;
         }
@@ -383,15 +413,33 @@ namespace ARSandbox.AntColony
         }
 
         // ------ The sand above ------
-        private void CheckExposure(AntColonySim sim, TunnelNetwork n)
+        private void CheckExposure(AntColonySim sim, TunnelNetwork n, int home)
         {
-            for (int i = 1; i < n.Nodes.Count; i++)
+            bool broke = false;
+            for (int i = 0; i < n.Nodes.Count; i++)
             {
                 TunnelNode node = n.Nodes[i];
-                if (node.Broken) continue;
                 Vector2 s = ToSim(node.P);
                 float surface = sim.HeightAt(s);
-                if (surface < node.P.y - node.R * 0.7f)
+                bool gone = surface < node.P.y - node.R * 0.7f;
+                if (node.Broken)
+                {
+                    if (surface > node.P.y - node.R * 0.2f) node.Filled = true;
+                    continue;
+                }
+                if ((gone || (!node.Shaft && surface < node.P.y + node.R * 0.7f)) && !node.Opened)
+                {
+                    node.Opened = true;
+                    if (!node.Cut) ThrowOut(sim, s, node.Chamber ? AntsPerChamber : AntsPerTunnel, home);
+                }
+                if (gone) broke = true;
+                if (i == 0)
+                {
+                    // The nest's own entrance: CheckNest sees to that.
+                    node.Broken = gone;
+                    continue;
+                }
+                if (gone)
                 {
                     // Dug straight through: the tunnel now opens into the pit, so a hole here leads into whatever
                     // is left of it.
@@ -401,15 +449,16 @@ namespace ARSandbox.AntColony
                     if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) continue;
                     if (NearHole(n, node.P) || (n.Nest.Pos - s).magnitude * U < HoleSpacingMetres) continue;
                     int whole = NearestWhole(n, i, 4);
-                    if (whole > 0) OpenHole(sim, n, s, whole);
+                    if (whole > 0) OpenHole(sim, n, s, whole, 0f);
                     continue;
                 }
-                if (surface > node.P.y + node.R * 0.8f) continue;
+                if (node.Shaft || node.Cut || surface > node.P.y + node.R * 0.8f) continue;
                 // Opened from above: a new hole, unless one is already close by.
                 if (sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f) continue;
                 if (NearHole(n, node.P) || (n.Nest.Pos - s).magnitude * U < HoleSpacingMetres) continue;
-                OpenHole(sim, n, s, i);
+                OpenHole(sim, n, s, i, 0f);
             }
+            if (broke) FindCutOff(n);
             // Holes close when the tunnel under them is dug away, sand is piled back over them, or water comes up.
             for (int h = n.Holes.Count - 1; h >= 0; h--)
             {
@@ -417,7 +466,7 @@ namespace ARSandbox.AntColony
                 Nest hole = n.Holes[h];
                 float surface = sim.HeightAt(hole.Pos);
                 bool flooded = sim.WaterHeight >= 0 && sim.HeightFraction(surface) < sim.WaterLevel + 0.12f;
-                if (node.Broken || flooded || surface > node.P.y + node.R + 0.008f || hole.Destroyed)
+                if (node.Broken || node.Cut || flooded || surface > node.P.y + node.R + 0.008f)
                 {
                     sim.Nests.Remove(hole);
                     n.Holes.RemoveAt(h);
@@ -426,13 +475,167 @@ namespace ARSandbox.AntColony
             }
         }
 
-        private void OpenHole(AntColonySim sim, TunnelNetwork n, Vector2 at, int node)
+        private void OpenHole(AntColonySim sim, TunnelNetwork n, Vector2 at, int node, float hillSize)
         {
-            Nest hole = sim.AddNest(at);
-            hole.StartHeight = -1000f;      // never "dug up" in the sim's eyes; this removes it
-            n.Holes.Add(hole);
+            n.Holes.Add(sim.AddEntrance(at, hillSize));
             n.HoleNodes.Add(node);
             HolesOpened++;
+        }
+
+        // The ants in a piece of tunnel that has been dug into, thrown out on to the sand.
+        private void ThrowOut(AntColonySim sim, Vector2 at, int ants, int home)
+        {
+            ants = Mathf.Min(Mathf.Min(ants, home / 3), Mathf.FloorToInt(MostThrown - thrown));
+            if (ants <= 0) return;
+            thrown += ants;
+            int soldiers = ants / 6;
+            sim.BurstOut(at, ants - soldiers, soldiers, ants > 6 ? 0.8f : 0.4f);
+        }
+
+        private readonly List<int> reach = new List<int>();
+
+        // Which tunnels can't be reached from the queen's chamber any more: nobody lives in those.
+        private void FindCutOff(TunnelNetwork n)
+        {
+            foreach (TunnelNode node in n.Nodes) node.Cut = true;
+            reach.Clear();
+            if (n.FoundingChamber < 0) return;
+            for (int k = 0; k < 2; k++)
+            {
+                int i = n.FoundingChamber + k;
+                if (n.Nodes[i].Broken) continue;
+                n.Nodes[i].Cut = false;
+                reach.Add(i);
+            }
+            for (int at = 0; at < reach.Count; at++)
+                foreach (int l in n.Nodes[reach[at]].Links)
+                {
+                    if (n.Nodes[l].Broken || !n.Nodes[l].Cut) continue;
+                    n.Nodes[l].Cut = false;
+                    reach.Add(l);
+                }
+        }
+
+        // Digging at the nest itself.
+        private void CheckNest(AntColonySim sim, TunnelNetwork n)
+        {
+            Nest nest = n.Nest;
+            if (nest.Destroyed || n.FoundingChamber < 0) return;
+            for (int k = 0; k < 2; k++)
+            {
+                TunnelNode queen = n.Nodes[n.FoundingChamber + k];
+                if (sim.HeightAt(ToSim(queen.P)) > queen.P.y + queen.R * 0.3f) continue;
+                nest.Razed = true;      // its hill goes too
+                sim.Wreck(nest);
+                return;
+            }
+            float surface = sim.HeightAt(nest.Pos);
+            if (Mathf.Abs(surface - n.LastSurface) > 0.001f) { n.LastSurface = surface; n.QuietSince = sim.Time; }
+            bool quiet = sim.Time - n.QuietSince > RebuildSeconds;
+            if (!nest.Razed)
+            {
+                if (surface < nest.StartHeight - RazeMetres) { nest.Razed = true; ThrowOut(sim, nest.Pos, AntsPerChamber, sim.InNestCount); }
+                else if (quiet && surface > nest.StartHeight) nest.StartHeight = surface;
+                return;
+            }
+            if (!quiet) return;
+            // A new hill, over what's left of the shaft.
+            if (n.Nodes[0].Broken || n.Nodes[0].Cut)
+            {
+                int whole = -1;
+                float best = 0.05f * 0.05f;
+                Vector3 at = ToLocal(nest.Pos, surface);
+                for (int i = 1; i < n.Nodes.Count; i++)
+                {
+                    TunnelNode node = n.Nodes[i];
+                    float d = (node.P - at).sqrMagnitude;
+                    if (node.Broken || node.Cut || d >= best || sim.HeightAt(ToSim(node.P)) < node.P.y || sim.Blocked(ToSim(node.P))) continue;
+                    best = d;
+                    whole = i;
+                }
+                if (whole >= 0)
+                {
+                    DigUp(sim, n, whole);
+                    nest.Pos = ToSim(n.Nodes[whole].P);
+                }
+            }
+            nest.StartHeight = n.LastSurface = sim.HeightAt(nest.Pos);
+            nest.Razed = false;
+            nest.Born = sim.Time;
+        }
+
+        // Nobody lives in a wrecked nest, but it still fills with sand.
+        private void CheckRuin(AntColonySim sim, TunnelNetwork n)
+        {
+            foreach (TunnelNode node in n.Nodes)
+            {
+                float surface = sim.HeightAt(ToSim(node.P));
+                if (surface < node.P.y - node.R * 0.7f) node.Broken = true;
+                else if (node.Broken && surface > node.P.y - node.R * 0.2f) node.Filled = true;
+            }
+        }
+
+        // ------ More entrances ------
+        public int EntrancesWanted(int colony)
+        {
+            int c = 0;
+            foreach (int at in EntranceAt) if (colony >= at) c++;
+            return c;
+        }
+
+        private void DigEntrances(AntColonySim sim, TunnelNetwork n)
+        {
+            if (n.Nest.Razed || n.Holes.Count >= 10 || n.EntrancesDug >= EntrancesWanted(sim.ForagersLeft + sim.SoldiersLeft)) return;
+            // From a tunnel not far down, clear of the other ways in, with dry sand over it. The furthest out of a few.
+            int pick = -1;
+            float furthest = 0f;
+            for (int k = 0; k < 30; k++)
+            {
+                int i = rng.Next(n.Nodes.Count);
+                TunnelNode node = n.Nodes[i];
+                if (node.Broken || node.Cut || node.Chamber || node.Shaft) continue;
+                Vector2 s = ToSim(node.P);
+                float cover = sim.HeightAt(s) - node.P.y;
+                if (cover < node.R || cover > 0.06f || !sim.CanNestAt(s)) continue;
+                float nearest = float.MaxValue;
+                foreach (Nest other in sim.Nests) nearest = Mathf.Min(nearest, (other.Pos - s).magnitude * U);
+                if (nearest < EntranceSpacingMetres || nearest <= furthest || !ClearAbove(n, i, sim.HeightAt(s))) continue;
+                furthest = nearest;
+                pick = i;
+            }
+            if (pick < 0) return;
+            int top = DigUp(sim, n, pick);
+            OpenHole(sim, n, ToSim(n.Nodes[top].P), top, EntranceHillSize);
+            EntrancesDug++;
+        }
+
+        public int EntrancesDug { get; private set; }
+
+        // No other tunnel in the way straight up from a node.
+        private bool ClearAbove(TunnelNetwork n, int from, float surface)
+        {
+            Vector3 a = n.Nodes[from].P, b = new Vector3(a.x, surface, a.z);
+            Near(n, from);
+            for (int i = 0; i < n.Nodes.Count; i++)
+                if (!near.Contains(i) && !n.Nodes[i].Broken && SegmentDistance(n.Nodes[i].P, a, b) < TunnelRadius + n.Nodes[i].R) return false;
+            return true;
+        }
+
+        // A shaft straight up from a node to just under the surface. Returns its top node.
+        private int DigUp(AntColonySim sim, TunnelNetwork n, int from)
+        {
+            Vector3 p = n.Nodes[from].P;
+            float top = sim.HeightAt(ToSim(p)) - TunnelRadius * 0.6f;
+            int at = from;
+            while (top - p.y > 0.002f)
+            {
+                p.y = Mathf.Min(top, p.y + StepMetres);
+                at = AddNode(n, at, p, TunnelRadius, false, 0.03f);
+                n.Nodes[at].Shaft = true;
+                n.Nodes[at].DeadEnd = true;
+            }
+            n.Nodes[at].Shaft = true;
+            return at;
         }
 
         // Breadth-first search along the tunnels from a broken node for the closest node still intact.
@@ -447,7 +650,7 @@ namespace ARSandbox.AntColony
                     foreach (int l in n.Nodes[a].Links)
                     {
                         if (!seen.Add(l)) continue;
-                        if (l != 0 && !n.Nodes[l].Broken) return l;
+                        if (l != 0 && !n.Nodes[l].Broken && !n.Nodes[l].Cut) return l;
                         next.Add(l);
                     }
                 ring = next;
@@ -475,13 +678,14 @@ namespace ARSandbox.AntColony
             int nodes = 0;
             foreach (TunnelNetwork n in Networks) nodes += n.Nodes.Count;
             int target = Networks.Count == 0 ? 0 : Mathf.Min(Mathf.Min(MaxTunnelAnts, home), nodes * 2);
+            // (The ones in a piece that has been dug away, or cut off from the rest, have gone: they were thrown out.)
             for (int i = Ants.Count - 1; i >= 0; i--)
-                if (!Networks.Contains(Ants[i].Net) || i >= target) Ants.RemoveAt(i);
-            while (Ants.Count < target)
+                if (!Networks.Contains(Ants[i].Net) || i >= target || !Lived(Ants[i].Net, Ants[i].From) || !Lived(Ants[i].Net, Ants[i].To)) Ants.RemoveAt(i);
+            for (int tries = target * 4; Ants.Count < target && tries > 0; tries--)
             {
                 TunnelNetwork net = Networks[rng.Next(Networks.Count)];
                 int start = rng.Next(net.Nodes.Count);
-                if (net.Nodes[start].Broken) start = 0;
+                if (!Lived(net, start)) continue;
                 var a = new TunnelAnt
                 {
                     Net = net, From = start, To = start, T = 1f, Pause = Rand(0f, 2f), Side = Rand(-1f, 1f),
@@ -490,6 +694,11 @@ namespace ARSandbox.AntColony
                 Ants.Add(a);
             }
             foreach (TunnelAnt a in Ants) StepAnt(a, dt);
+        }
+
+        private static bool Lived(TunnelNetwork n, int node)
+        {
+            return node < n.Nodes.Count && !n.Nodes[node].Broken && !n.Nodes[node].Cut;
         }
 
         private void StepAnt(TunnelAnt a, float dt)

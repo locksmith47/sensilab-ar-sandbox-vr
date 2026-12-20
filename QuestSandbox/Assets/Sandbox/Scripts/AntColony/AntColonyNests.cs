@@ -47,6 +47,7 @@ namespace ARSandbox.AntColony
             foreach (Mound m in mounds) m.Seen = false;
             foreach (Nest n in sim.Nests)
             {
+                if (n.HillSize <= 0f) continue;     // only a hole, dug open
                 Mound m = null;
                 foreach (Mound other in mounds) if (other.Nest == n) { m = other; break; }
                 if (m == null)
@@ -56,7 +57,8 @@ namespace ARSandbox.AntColony
                     mounds.Add(m);
                 }
                 m.Seen = true;
-                float grown = Mathf.SmoothStep(0f, 1f, (sim.Time - n.Born) / RiseSeconds);
+                // Scooped away, it's gone at once, and rises again when they rebuild it.
+                float grown = n.Razed ? Mathf.MoveTowards(m.Grown, 0f, Time.deltaTime * 6f) : Mathf.SmoothStep(0f, 1f, (sim.Time - n.Born) / RiseSeconds);
                 float slumped = Mathf.MoveTowards(m.Slumped, n.Destroyed ? 1f : 0f, Time.deltaTime * 2f);
                 bool changing = grown != m.Grown || slumped != m.Slumped;
                 m.Grown = grown;
@@ -77,8 +79,11 @@ namespace ARSandbox.AntColony
         // Whether an ant hill may reach within `margin` units of a sim position.
         public bool Near(Vector2 p, float margin)
         {
-            float reach = RadiusMetres * 1.2f / U + margin;
-            for (int i = 0; i < mounds.Count; i++) if ((p - mounds[i].Nest.Pos).sqrMagnitude < reach * reach) return true;
+            for (int i = 0; i < mounds.Count; i++)
+            {
+                float reach = RadiusMetres * mounds[i].Nest.HillSize * 1.2f / U + margin;
+                if ((p - mounds[i].Nest.Pos).sqrMagnitude < reach * reach) return true;
+            }
             return false;
         }
 
@@ -96,14 +101,14 @@ namespace ARSandbox.AntColony
 
         private float Outline(Mound m, float angle)
         {
-            return RadiusMetres * Mathf.Lerp(0.5f, 1f, m.Grown)
+            return RadiusMetres * m.Nest.HillSize * Mathf.Lerp(0.5f, 1f, m.Grown)
                    * (1f + 0.07f * Mathf.Sin(angle * 2f + m.Turn) + 0.05f * Mathf.Sin(angle * 3f + m.Turn * 2.3f));
         }
 
         private float Rise(Mound m, Vector2 metres)
         {
             float t = metres.magnitude / Outline(m, Mathf.Atan2(metres.y, metres.x));
-            return t >= 1f ? 0f : Profile(t, m.Slumped) * HeightMetres * m.Grown;
+            return t >= 1f ? 0f : Profile(t, m.Slumped) * HeightMetres * m.Nest.HillSize * m.Grown;
         }
 
         // The hill's height (of 1) from its middle (t = 0) to its foot (1), meeting the sand level.
@@ -130,7 +135,7 @@ namespace ARSandbox.AntColony
                 Vector2 p = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * (r / U);
                 // Lumpy with grains, less towards the foot.
                 float lump = Mathf.PerlinNoise(p.x * 1.9f + 50f, p.y * 1.9f + 50f);
-                float rise = Profile(t, m.Slumped) * HeightMetres * m.Grown;
+                float rise = Profile(t, m.Slumped) * HeightMetres * m.Nest.HillSize * m.Grown;
                 float y = sim.HeightAt(p) + rise + (lump - 0.5f) * 0.0022f * (1 - t) * m.Grown + 0.0007f;
                 verts[i] = new Vector3(p.x * U - half.x, y, p.y * U - half.y);
 
@@ -172,7 +177,8 @@ namespace ARSandbox.AntColony
         {
             foreach (Mound m in mounds)
             {
-                for (int i = 0; i < Grains; i++)
+                int grains = Mathf.RoundToInt(Grains * m.Nest.HillSize);
+                for (int i = 0; i < grains; i++)
                 {
                     float a = i * 2.39996f + m.Turn, k = Mathf.Repeat(i * 0.754877f + m.Turn, 1f);
                     float r = Mathf.Lerp(0.3f, m.Slumped > 0.5f ? 1.35f : 1.12f, k) * Outline(m, a);

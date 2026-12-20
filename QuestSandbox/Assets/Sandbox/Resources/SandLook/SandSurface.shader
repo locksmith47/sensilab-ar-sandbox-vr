@@ -204,6 +204,102 @@ Shader "Hidden/Sandbox/SandSurface"
 		                 lerp(LayerHash(i + float3(0, 1, 1)), LayerHash(i + float3(1, 1, 1)), f.x), f.y), f.z);
 	}
 
+#ifdef ANT_BURROWS
+	// An ant nest the sand has been dug away from (AntBurrows): the tunnels and chambers its surface cuts through, as
+	// capsules (pairs of xyz + radius, tray metres), and the eggs and food lying in them (xyz + radius).
+	// _BurrowCount: capsules, things, the pit's size. _BurrowMid and _BurrowHalf: the box they're all in.
+	float4 _BurrowSeg[80];
+	float4 _BurrowItem[24];
+	float4 _BurrowItemColour[24];
+	float4 _BurrowCount;
+	float4 _BurrowMid;
+	float4 _BurrowHalf;
+
+	// How far `p` is from the nearest capsule's wall (negative inside one), and the middle of it there.
+	float BurrowWall(float3 p, out float3 middle)
+	{
+		float best = 1e3;
+		middle = p;
+		int count = (int)_BurrowCount.x;
+		[loop]
+		for (int k = 0; k < count; k++)
+		{
+			float4 a = _BurrowSeg[k * 2], ab = _BurrowSeg[k * 2 + 1] - a;
+			float t = saturate(dot(p - a.xyz, ab.xyz) / max(dot(ab.xyz, ab.xyz), 1e-10));
+			float3 c = a.xyz + ab.xyz * t;
+			float d = length(p - c) - (a.w + ab.w * t);
+			if (d < best) { best = d; middle = c; }
+		}
+		return best;
+	}
+
+	// What's seen through the sand's surface at a point on it (refPos), and how much it covers the sand (alpha): from
+	// there the line of sight goes on through the hollow to its wall, or to something lying in it.
+	float4 Burrow(float3 refPos)
+	{
+		float4 seen = 0;
+		float2 size = _BurrowCount.zw;
+		float3 p = float3((refPos.x - 0.5) * size.x, refPos.y, (refPos.z - 0.5) * size.y);
+		float3 away = abs(p - _BurrowMid.xyz) - _BurrowHalf.xyz;
+		[branch]
+		if (max(away.x, max(away.y, away.z)) <= 0)
+		{
+			float3 middle;
+			float ragged = (LayerNoise(p * 450.0) - 0.5) * 0.0016;
+			float d = BurrowWall(p, middle) + ragged;
+			const float Rim = 0.002;
+			float3 soil = float3(0.40, 0.28, 0.18);
+			float lit = saturate(_SandLightDir.y);
+			// Damp, packed soil round the opening.
+			[branch]
+			if (d > 0)
+			{
+				seen = float4(soil * 0.62 * (0.6 + 0.5 * lit), (1 - smoothstep(0.2, 1, saturate(d / Rim))) * 0.85);
+			}
+			else
+			{
+				float3 eye = mul(_SandRefMatrix, float4(_WorldSpaceCameraPos, 1)).xyz;
+				eye = float3((eye.x - 0.5) * size.x, eye.y, (eye.z - 0.5) * size.y);
+				float3 look = normalize(p - eye);
+				float gone = 0;
+				float3 q = p;
+				[loop]
+				for (int i = 0; i < 12; i++)
+				{
+					gone += max(-d, 0.0004);
+					q = p + look * gone;
+					d = BurrowWall(q, middle);
+					if (d > -0.0002) break;
+				}
+				float3 n = normalize(middle - q + float3(0, 1e-5, 0));
+				float3 colour = soil * (0.75 + 0.5 * LayerNoise(q * 700.0));
+
+				int things = (int)_BurrowCount.y;
+				[loop]
+				for (int k = 0; k < things; k++)
+				{
+					float4 s = _BurrowItem[k];
+					float3 to = p - s.xyz;
+					float b = dot(to, look), c = dot(to, to) - s.w * s.w, h = b * b - c;
+					if (h < 0) continue;
+					float at = -b - sqrt(h);
+					if (at < 0 || at > gone) continue;
+					gone = at;
+					n = (to + look * at) / s.w;
+					colour = _BurrowItemColour[k].rgb;
+				}
+
+				float3 light = mul((float3x3)_SandRefMatrix, _SandLightDir.xyz) * float3(size.x, 1, size.y);
+				float shade = 0.4 + 0.6 * saturate(dot(n, normalize(light)));
+				// Darker further in.
+				shade *= lerp(0.16, 1, exp(-gone * 70.0));
+				seen = float4(colour * shade, 1);
+			}
+		}
+		return seen;
+	}
+#endif
+
 	// How far this point is dug below the starting surface, in tray metres (negative: piled above it), and a
 	// 0..1 wobble so layer boundaries aren't flat contour bands. One texture read and one noise per pixel.
 	float DugMetres(v2f i, out float wobble)
@@ -292,14 +388,23 @@ Shader "Hidden/Sandbox/SandSurface"
 			float4 scent = SandScent(i.refPos.xz);
 			colour = lerp(colour, scent.rgb, scent.a);
 		}
+	#ifdef ANT_BURROWS
+		float4 burrow = Burrow(i.refPos);
+		colour = lerp(colour, burrow.rgb, burrow.a);
+	#endif
 		return fixed4(colour, _SandAlpha);   // SandOnly is drawn with _SandAlpha = 1
 	}
 
-	// The scent trails alone, for over the contour map.
+	// The scent trails and dug-open nests alone, for over the contour map.
 	fixed4 fragScent(v2f i) : SV_Target
 	{
 		SandCut(i.worldPos);
-		return SandScent(i.refPos.xz);
+		float4 c = _SandScentAmount > 0 ? SandScent(i.refPos.xz) : 0;
+	#ifdef ANT_BURROWS
+		float4 burrow = Burrow(i.refPos);
+		c = lerp(c, float4(burrow.rgb, 1), burrow.a);
+	#endif
+		return c;
 	}
 
 	fixed4 fragShade(v2f i) : SV_Target
@@ -333,6 +438,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			#pragma fragment fragSand
 			#pragma target 4.5
 			#pragma multi_compile _ SANDBOX_CUT
+			#pragma multi_compile _ ANT_BURROWS
 			ENDCG
 		}
 
@@ -381,6 +487,7 @@ Shader "Hidden/Sandbox/SandSurface"
 			#pragma fragment fragScent
 			#pragma target 4.5
 			#pragma multi_compile _ SANDBOX_CUT
+			#pragma multi_compile _ ANT_BURROWS
 			ENDCG
 		}
 	}
