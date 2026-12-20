@@ -8,10 +8,10 @@
 //  or flood the nest and the queen escapes to found a new one on high ground. Low ground below the water level
 //  is water, which the ants walk around.
 //
-//  Hands: ants near a hand on the sand run from it. Hold an open hand, palm down, over the sand and food drops
-//  from it (HandSimTrigger, the same gesture as rain in water mode). Fingers through the water make ripples (AntColonyRipples). The sand shows dirt
+//  Hands: ants near a hand on the sand run from it. Hold an open hand, palm down, over the sand and what's picked on
+//  the page, a food, a spider or a grasshopper, drops from it (HandSimTrigger, the same gesture as rain in water mode). Fingers through the water make ripples (AntColonyRipples). The sand shows dirt
 //  and grass instead of the contour map (AntColonyGround). The page has the water level, the ground, scent
-//  trails, Drop Food, Add Spider, Add Grasshopper and New Colony.
+//  trails, what the hand drops, a button that drops one somewhere, and New Colony.
 //
 //  Built at startup like volcano mode (a main-menu button and a page copied from the wind simulation's), so the
 //  scene doesn't change. Exit Simulation turns it off and clears the colony.
@@ -53,6 +53,9 @@ namespace ARSandbox.AntColony
         // While a hand is held over the sand (HandSimTrigger): a pile of food this often, up to this many about.
         public float HandFoodSeconds = 1.5f;
         public int MaxFoods = 16;
+        // Spiders and grasshoppers come one at a time, this far apart (seconds) while the hand stays, up to this many.
+        public float HandAnimalSeconds = 5f;
+        public int MaxSpiders = 3, MaxGrasshoppers = 4;
 
         public AntColonySim Sim { get { return sim; } }
         public AntColonyRipples Ripples { get { return ripples; } }
@@ -61,6 +64,8 @@ namespace ARSandbox.AntColony
         public bool WaitingForQueen { get; private set; }
         // What hands and Drop Food drop: a FoodSource type.
         public int FoodType { get; private set; }
+        // Or one of these, when the page has a spider or a grasshopper picked: Spider, Grasshopper, or Berry for food.
+        public AgentKind InHand { get; private set; } = AgentKind.Berry;
         public AntColonyHistory History { get { return history; } }
         // Main-thread cost of the last frame's simulation steps, and of gathering what to draw (ms).
         public float LastTickMs { get; private set; }
@@ -92,7 +97,8 @@ namespace ARSandbox.AntColony
         private readonly AntColonyHistory history = new AntColonyHistory();
         private string lastEvent;
         private float lastEventTime = -100f;
-        private int lastNestCount;
+        private int lastNestCount, lastEntrances;
+        private bool wasScooped;
 
         private const string WaterKey = "AntColony.WaterLevel";
         private const string ScentKey = "AntColony.ShowScent";
@@ -414,6 +420,18 @@ namespace ARSandbox.AntColony
                 nextHandFood[0] = nextHandFood[1] = Time.time + 4f;
                 return;
             }
+            if (InHand != AgentKind.Berry)
+            {
+                for (int i = 0; i < 24; i++)
+                {
+                    Vector2 p = under + Random.insideUnitCircle * i * 0.7f;
+                    if (p.x < 6 || p.y < 6 || p.x > sim.Width - 6 || p.y > sim.Height - 6 || sim.Blocked(p)) continue;
+                    if (AddAnimal(InHand, p, Mathf.Clamp(from, 0.05f, 0.4f))) nextHandFood[0] = nextHandFood[1] = Time.time + HandAnimalSeconds;
+                    return;
+                }
+                Event((InHand == AgentKind.Spider ? "Spiders need" : "Grasshoppers need") + " dry sand");
+                return;
+            }
             if (sim.Foods.Count >= MaxFoods) { Event("That's plenty of food for now"); return; }
             for (int i = 0; i < 24; i++)
             {
@@ -441,7 +459,8 @@ namespace ARSandbox.AntColony
             sim.Reset();
             history.Clear();
             WaitingForQueen = true;
-            lastNestCount = 0;
+            lastNestCount = lastEntrances = 0;
+            wasScooped = false;
             lastEvent = null;
             nextHandFood[0] = nextHandFood[1] = Time.time + 1f;
             // The nest frame back on the shelf too (as the garden's reset does for the sun).
@@ -483,9 +502,21 @@ namespace ARSandbox.AntColony
 
         public void SetFoodType(int type)
         {
+            InHand = AgentKind.Berry;
             FoodType = Mathf.Clamp(type, 0, FoodSource.Types - 1);
             PlayerPrefs.SetInt(FoodKey, FoodType);
             PlayerPrefs.Save();
+        }
+
+        // Spider or Grasshopper. (Not saved: the next visit starts with food again.)
+        public void SetAnimalInHand(AgentKind kind) { InHand = kind; }
+
+        // The page's button: one of what's picked, somewhere on the sand.
+        public void DropPicked()
+        {
+            if (InHand == AgentKind.Spider) AddSpider();
+            else if (InHand == AgentKind.Grasshopper) AddGrasshopper();
+            else DropFood();
         }
 
         public void DropFood()
@@ -500,21 +531,29 @@ namespace ARSandbox.AntColony
         public void AddSpider()
         {
             Vector2 pos;
-            if (sim == null) return;
-            int spiders = 0;
-            foreach (Agent o in sim.Others) if (o.Kind == AgentKind.Spider && o.Alive) spiders++;
-            if (spiders >= 3) { Event("Three spiders is plenty!"); return; }
-            if (sim.TryRandomSpot(20f, 30f, out pos)) { sim.AddSpider(pos); Event("A hungry spider! Soldiers can drive it off"); }
+            if (sim != null && sim.TryRandomSpot(20f, 30f, out pos)) AddAnimal(AgentKind.Spider, pos, 0.1f);
         }
 
         public void AddGrasshopper()
         {
             Vector2 pos;
-            if (sim == null) return;
+            if (sim != null && sim.TryRandomSpot(20f, 25f, out pos)) AddAnimal(AgentKind.Grasshopper, pos, 0.1f);
+        }
+
+        // Drops one at `pos` (sim units) from this high (metres), unless there are plenty already.
+        private bool AddAnimal(AgentKind kind, Vector2 pos, float from)
+        {
+            bool spider = kind == AgentKind.Spider;
             int count = 0;
-            foreach (Agent o in sim.Others) if (o.Kind == AgentKind.Grasshopper && o.Alive) count++;
-            if (count >= 4) return;
-            if (sim.TryRandomSpot(20f, 25f, out pos)) sim.AddGrasshopper(pos);
+            foreach (Agent o in sim.Others) if (o.Kind == kind && o.Alive) count++;
+            if (count >= (spider ? MaxSpiders : MaxGrasshoppers))
+            {
+                Event(spider ? "That's plenty of spiders!" : "That's plenty of grasshoppers!");
+                return false;
+            }
+            (spider ? sim.AddSpider(pos) : sim.AddGrasshopper(pos)).DropFrom = from;
+            Event(spider ? "A hungry spider! Soldiers can drive it off" : "A grasshopper! The ants will defend the nest");
+            return true;
         }
 
         public void SetWaterLevel(float level)
@@ -558,10 +597,19 @@ namespace ARSandbox.AntColony
                 Status = lastEvent != null && Time.time - lastEventTime < 3f ? lastEvent : "Hold a flat palm over the sand to set down the queen";
                 return;
             }
-            int destroyed = 0;
-            foreach (Nest n in sim.Nests) if (n.Destroyed) destroyed++;
+            int alive = 0, entrances = 0;
+            bool scooped = false;
+            foreach (Nest n in sim.Nests)
+            {
+                if (n.Destroyed) continue;
+                if (!n.Entrance) { alive++; scooped |= n.Razed; }
+                else if (n.HillSize > 0f) entrances++;
+            }
             Nest home = sim.OperatingNest();
-            int alive = sim.Nests.Count - destroyed;
+            if (entrances > lastEntrances) Event("The colony has dug another way in");
+            lastEntrances = entrances;
+            if (scooped && !wasScooped) Event("You've dug into the nest! The ants are pouring out");
+            wasScooped = scooped;
             if (alive < lastNestCount) Event("The nest is wrecked! The queen is looking for a new one");
             else if (alive > lastNestCount) Event("The queen has dug a new nest");
             lastNestCount = alive;

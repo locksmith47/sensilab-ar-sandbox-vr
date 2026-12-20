@@ -61,6 +61,8 @@ namespace ARSandbox.AntColony
         private readonly System.Diagnostics.Stopwatch timer = new System.Diagnostics.Stopwatch();
 
         private readonly AntNestTunnels tunnels = new AntNestTunnels();
+        private readonly AntBurrows burrows = new AntBurrows();
+        public AntBurrows Burrows { get { return burrows; } }
         private Material faceMaterial, antMaterial;
         private Mesh faceMesh;
         private Mesh[,] antMeshes;
@@ -95,10 +97,10 @@ namespace ARSandbox.AntColony
         // and see-through behind it.
         private const int ItemSlots = 2 + FoodSource.Types, PreySlot = ItemSlots - 1, MaxItems = 128;
         public int MaxStoresShown = 96;
-        // The queen underground, drawn bigger than life so she's easy to find.
+        // The queen underground, small enough to have room in her chamber.
         public Color QueenFaceColour = new Color(0.85f, 0.2f, 0.5f);
         public Color QueenXrayColour = new Color(1f, 0.15f, 0.55f, 2.6f);   // hot pink: nothing else is
-        public float QueenScale = AntColonyRenderer.QueenLengthMetres * 1.25f;
+        public float QueenScale = AntColonyRenderer.QueenLengthMetres;
         public int MaxEggsShown = 40;
         private Mesh[] itemMeshes;
         private readonly Matrix4x4[][] itemAt = new Matrix4x4[ItemSlots][];
@@ -180,6 +182,7 @@ namespace ARSandbox.AntColony
             SandboxVRCamera.DrawOnTray -= DrawOnTray;
             StopCut();
             tunnels.Clear(Mode != null ? Mode.Sim : null);
+            burrows.Clear();
         }
 
         private void OnDestroy()
@@ -279,6 +282,7 @@ namespace ARSandbox.AntColony
             half = size * 0.5f;
             timer.Restart();
             tunnels.Update(sim, size, Mathf.Min(Time.deltaTime, 0.1f));
+            burrows.Update(sim, tunnels, size);
             LastTunnelMs = (float)timer.Elapsed.TotalMilliseconds;
             LastCutMs = 0f;
             // Without the frame (no bucket to copy) there's nothing to cut with.

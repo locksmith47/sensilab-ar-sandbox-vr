@@ -83,6 +83,8 @@ namespace ARSandbox
         // Set by the ant colony while its scent trails show: painted on the sand by the sand's own shader (R food,
         // G alarm, B home, over the pit). Null = none.
         public static Texture ScentOnSand;
+        // Set while an ant nest is dug open (AntBurrows), which the sand's shader shows: over the map too, like the trails.
+        public static bool BurrowsInSand;
         private const float ScentStrength = 1.3f;
         // Whether the contour map is showing (the sand button is off and the map isn't faded right down).
         public bool ContoursShowing
@@ -255,7 +257,7 @@ namespace ARSandbox
             }
             if (!sand)
             {
-                if (ScentOnSand != null && !ModeDrawsGround && meshVertices != null && EnsureSandMaterial())
+                if ((ScentOnSand != null || BurrowsInSand) && !ModeDrawsGround && meshVertices != null && EnsureSandMaterial())
                 {
                     SetSandProperties(object2World, 1f, meshVertices, meshUVs, meshWidth);
                     drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, ScentPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
@@ -274,7 +276,7 @@ namespace ARSandbox
             drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, OverlayShadePass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
             if (mapOpacity < 1f)
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, SandBlendPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
-            if (ScentOnSand != null)
+            if (ScentOnSand != null || BurrowsInSand)
                 drawSandboxBuffer.DrawProcedural(Matrix4x4.identity, sandMaterial, ScentPass, MeshTopology.Triangles, totalVerts, 1, sandBlock);
         }
 

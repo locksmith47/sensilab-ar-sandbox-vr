@@ -78,6 +78,7 @@ namespace ARSandbox.AntColony
         public Agent Prey;
         public float NextLook, NextAttack;
         public int Kills;
+        public float DropFrom = 0.1f;   // metres above the sand it was dropped from (drawn falling)
         public Agent Meal;              // the ant a spider has caught and is eating
         public float MealUntil, HungryAt, ChaseUntil, BittenAt, FleeUntil;
         public int MealsWanted;
@@ -89,6 +90,17 @@ namespace ARSandbox.AntColony
         public float DeathTime;
         public int Variant;
         public Vector2 Lunge;           // soldier bite, sim units
+        // Where an ant is drawn, which way its body points (a unit vector) and how far its legs have walked: its nose
+        // goes where it is, and the rest of it is pulled along behind (AntColonySim.Follow).
+        public Vector2 Shown, Facing, Tow;
+        public float Stride;
+        public bool Following;
+        // Thrown up out of an opened nest, and then running about for a bit before it thinks of home.
+        public float AirFrom, AirUntil, AirHeight;      // seconds, metres
+        public float ScatterUntil;
+        // Loose things lying in water drift to the shore: which way, and when to look again.
+        public Vector2 Drift;
+        public float NextDrift;
     }
 
     public class Nest
@@ -99,6 +111,14 @@ namespace ARSandbox.AntColony
         public bool Gone;
         public float Born;
         public float AttractionRange = 10f, CollectionRange = 0.5f;
+        // A way in besides the main one: dug by a grown colony, or opened by digging the sand off a tunnel. The tunnels
+        // (AntNestTunnels) make and remove these.
+        public bool Entrance;
+        // The tunnels under it are watched (AntNestTunnels), which says when it's wrecked; otherwise digging here does.
+        public bool Tunnelled;
+        // Its ant hill: how big (1 the main one's, 0 none), and whether it has been scooped away for now.
+        public float HillSize = 1f;
+        public bool Razed;
 
         public bool InAttraction(Vector2 p) { return !Destroyed && (p - Pos).sqrMagnitude < AttractionRange * AttractionRange; }
         public bool InCollection(Vector2 p) { return !Destroyed && (p - Pos).sqrMagnitude < CollectionRange * CollectionRange; }
@@ -198,6 +218,7 @@ namespace ARSandbox.AntColony
         public float Width { get; private set; }        // sim units
         public float Height { get; private set; }
         public AntPheromones Scent { get; private set; }
+        public AntWayHome Way { get; private set; }
         public int FoodCollected { get; private set; }
         public int ForagersLeft { get { return totalForagers; } }
         public int SoldiersLeft { get { return totalSoldiers; } }
@@ -242,6 +263,7 @@ namespace ARSandbox.AntColony
             hh = Mathf.CeilToInt(Height) + 1;
             heights = new float[hw * hh];
             Scent = new AntPheromones(Mathf.CeilToInt(Width / 2f), Mathf.CeilToInt(Height / 2f));
+            Way = new AntWayHome(Width, Height);
         }
 
         // ------ Heights ------
@@ -348,6 +370,8 @@ namespace ARSandbox.AntColony
             Foods.Clear();
             Queen = null;
             Scent.Clear();
+            Way.Clear();
+            bursts.Clear();
             FoodCollected = 0;
             totalForagers = totalSoldiers = 0;
             eggs.Clear();
@@ -411,10 +435,49 @@ namespace ARSandbox.AntColony
             return nest;
         }
 
+        // Another way in to the nest there is.
+        public Nest AddEntrance(Vector2 pos, float hillSize)
+        {
+            var nest = new Nest { Pos = pos, StartHeight = HeightAt(pos), Born = Time, Entrance = true, HillSize = hillSize };
+            Nests.Add(nest);
+            return nest;
+        }
+
+        // The colony's main nest.
         public Nest OperatingNest()
         {
-            foreach (Nest n in Nests) if (!n.Destroyed) return n;
+            foreach (Nest n in Nests) if (!n.Destroyed && !n.Entrance) return n;
             return null;
+        }
+
+        // The way in nearest to `from`.
+        public Nest NearestNest(Vector2 from)
+        {
+            Nest best = null;
+            float bestSqr = float.MaxValue;
+            foreach (Nest n in Nests)
+            {
+                float d = (n.Pos - from).sqrMagnitude;
+                if (n.Destroyed || d >= bestSqr) continue;
+                bestSqr = d;
+                best = n;
+            }
+            return best;
+        }
+
+        // The way out an ant takes: any of them, the main one twice as often as each of the others.
+        private Nest WayOut()
+        {
+            Nest pick = null;
+            int seen = 0;
+            foreach (Nest n in Nests)
+            {
+                if (n.Destroyed || Time < n.Born + (n.Entrance ? 3f : 0f)) continue;
+                int weight = n.Entrance ? 1 : 2;
+                seen += weight;
+                if (Random.Range(0, seen) < weight) pick = n;
+            }
+            return pick ?? OperatingNest();
         }
 
         // ------ Stepping ------
@@ -423,6 +486,8 @@ namespace ARSandbox.AntColony
             Time += TickSeconds;
             Breed();
             Spawn();
+            EmitBursts();
+            Way.Tick(this);
             if (Time >= nextDecay)
             {
                 nextDecay += 0.1f;
@@ -440,6 +505,7 @@ namespace ARSandbox.AntColony
                 Agent o = Others[i];
                 if (!o.Active) continue;
                 if (o.LiftedToDestination) { o.Shrink *= 0.93f; if (o.Shrink < 0.02f) o.Active = false; continue; }
+                if ((!o.Alive || o.Kind == AgentKind.Berry) && !IsLifted(o)) WashAshore(o);
                 switch (o.Kind)
                 {
                     case AgentKind.Spider: UpdateSpider(o); break;
@@ -457,6 +523,130 @@ namespace ARSandbox.AntColony
             for (int i = Foods.Count - 1; i >= 0; i--) if (Foods[i].Gone) Foods.RemoveAt(i);
             for (int i = Nests.Count - 1; i >= 0; i--) if (Nests[i].Gone) Nests.RemoveAt(i);
             if (Queen != null && !Queen.Active) Queen = null;
+
+            for (int i = 0; i < Foragers.Count; i++) Follow(Foragers[i]);
+            for (int i = 0; i < Soldiers.Count; i++) Follow(Soldiers[i]);
+            if (Queen != null) Follow(Queen);
+        }
+
+        // An ant's heading is changed by chance and by scent every step, up to 50 times a second, which looked like it
+        // was shaking. So it's drawn as if its nose went where it is and its body was towed behind: that swings round
+        // smoothly, and turning back, it turns on the spot first. Held to something (carrying, biting), it faces that.
+        private const float TowUnits = 1.6f, TurnDegrees = 11f, MostShift = 0.8f;
+
+        private void Follow(Agent a)
+        {
+            if (!a.Following)
+            {
+                a.Following = true;
+                a.Facing = Heading(a.Dir);
+                a.Tow = a.Pos - a.Facing * TowUnits;
+                a.Shown = a.Pos;
+                return;
+            }
+            bool held = (a.AttemptingLift && a.InLiftPosition) || a.Attacking || a.Digging;
+            Vector2 want = a.Facing, d = a.Pos - a.Tow;
+            float m = d.magnitude;
+            if (held) want = Heading(a.Dir);
+            else if (m > TowUnits * 0.4f) want = d / m;
+            float off = Mathf.Atan2(a.Facing.x * want.y - a.Facing.y * want.x, Vector2.Dot(a.Facing, want));
+            float turn = Mathf.Clamp(off * 0.3f, -TurnDegrees * Mathf.Deg2Rad, TurnDegrees * Mathf.Deg2Rad);
+            if (Mathf.Abs(turn) > 1e-4f)
+            {
+                float c = Mathf.Cos(turn), s = Mathf.Sin(turn);
+                a.Facing = new Vector2(a.Facing.x * c - a.Facing.y * s, a.Facing.x * s + a.Facing.y * c).normalized;
+            }
+            if (held) a.Tow = a.Pos - a.Facing * TowUnits;
+            else if (m > TowUnits) a.Tow = a.Pos - d * (TowUnits / m);
+            Vector2 shift = a.Tow + a.Facing * TowUnits - a.Shown;
+            float far = shift.magnitude;
+            if (far > MostShift) { shift *= MostShift / far; far = MostShift; }
+            a.Shown += shift;
+            a.Stride += far + Mathf.Abs(turn) * 0.6f;
+        }
+
+        // ------ Bursting out ------
+        // Digging into a nest: the ants in there come flying out, over a second or two, and run about in a panic.
+        private struct Burst { public Vector2 Pos; public float Foragers, Soldiers, PerTick; }
+        private readonly List<Burst> bursts = new List<Burst>();
+        public int BurstCount { get; private set; }     // ants thrown out so far
+
+        public void BurstOut(Vector2 pos, int foragers, int soldiers, float seconds)
+        {
+            if (bursts.Count >= 24 || foragers + soldiers <= 0) return;
+            bursts.Add(new Burst { Pos = pos, Foragers = foragers, Soldiers = soldiers, PerTick = (foragers + soldiers) * TickSeconds / Mathf.Max(TickSeconds, seconds) });
+        }
+
+        private void EmitBursts()
+        {
+            for (int i = bursts.Count - 1; i >= 0; i--)
+            {
+                Burst b = bursts[i];
+                int n = (int)b.PerTick + (Random.value < b.PerTick - (int)b.PerTick ? 1 : 0);
+                for (; n > 0 && b.Foragers + b.Soldiers >= 1f; n--)
+                {
+                    bool soldier = Random.value * (b.Foragers + b.Soldiers) < b.Soldiers;
+                    List<Agent> list = soldier ? Soldiers : Foragers;
+                    int before = list.Count;
+                    Vector2 at = b.Pos + Random.insideUnitCircle;
+                    if (Blocked(at)) at = b.Pos;
+                    if (soldier) { b.Soldiers--; CreateSoldiers(1, at, Random.value * 360f); }
+                    else { b.Foragers--; CreateAnts(1, at, 0, true); }
+                    if (list.Count > before) Throw(list[list.Count - 1]);
+                }
+                if (b.Foragers + b.Soldiers < 1f) bursts.RemoveAt(i); else bursts[i] = b;
+            }
+        }
+
+        private void Throw(Agent a)
+        {
+            a.AirFrom = Time;
+            a.AirUntil = Time + Random.Range(0.3f, 0.6f);
+            a.AirHeight = Random.Range(0.012f, 0.035f);
+            a.ScatterUntil = a.AirUntil + Random.Range(1.5f, 4.5f);
+            BurstCount++;
+        }
+
+        // In the air: carries on the way it was thrown, as far as the water.
+        private bool Flying(Agent a)
+        {
+            if (Time >= a.AirUntil) return false;
+            Vector2 next = a.Pos + Heading(a.Dir) * a.BaseSpeed * 2.5f;
+            if (!Blocked(next)) a.Pos = next;
+            return true;
+        }
+
+        // ------ Things lying in the water ------
+        // Something dead or dropped in a puddle (or too near one for ants to stand round it) drifts to the shore:
+        // nothing could get at it, and it lay there until somebody put sand under it.
+        private void WashAshore(Agent o)
+        {
+            if (Time >= o.NextDrift)
+            {
+                o.NextDrift = Time + 0.4f;
+                o.Drift = Vector2.zero;
+                int dry = 0;
+                Vector2 towards = Vector2.zero;
+                for (int k = 0; k < 12; k++)
+                {
+                    Vector2 h = Heading(k * 30f);
+                    if (Blocked(o.Pos + h * o.Radius)) continue;
+                    dry++;
+                    towards += h;
+                }
+                if (!Blocked(o.Pos) && dry >= 7) return;
+                if (dry > 0 && towards.sqrMagnitude > 0.04f) o.Drift = towards.normalized;
+                else
+                {
+                    // Nothing dry near it: the nearest that is.
+                    for (int r = 3; r <= 60 && o.Drift == Vector2.zero; r += 3)
+                        for (int k = 0; k < 16; k++)
+                            if (!Blocked(o.Pos + Heading(k * 22.5f) * (o.Radius + r))) { o.Drift = Heading(k * 22.5f); break; }
+                }
+            }
+            if (o.Drift == Vector2.zero) return;
+            o.Pos += o.Drift * 0.08f;
+            foreach (Agent l in o.Lifters) l.Pos += o.Drift * 0.08f;
         }
 
         private static void Compact(List<Agent> list)
@@ -534,7 +724,7 @@ namespace ARSandbox.AntColony
                 // A small colony with nothing in store can't count on its few scouts stumbling over food: half of
                 // them set off roughly towards the nearest, as if they'd caught its smell.
                 FoodSource smelt = hungry ? NearestFood(nest.Pos, 60f) : null;
-                if (smelt == null) { CreateAnts(n); return; }
+                if (smelt == null) { for (int i = 0; i < n; i++) CreateAnts(1); return; }
                 for (int i = 0; i < n; i++)
                 {
                     if (Random.value < 0.5f) CreateAnts(1, nest.Pos, DirDeg(smelt.Pos - nest.Pos) + Random.Range(-25f, 25f));
@@ -583,7 +773,7 @@ namespace ARSandbox.AntColony
         // ------ Creating things ------
         public void CreateAnts(int amount)
         {
-            Nest nest = OperatingNest();
+            Nest nest = WayOut();
             if (nest != null) CreateAnts(amount, nest.Pos, 360f * Random.value);
         }
 
@@ -659,6 +849,8 @@ namespace ARSandbox.AntColony
             g.Speed = 0.4f + Random.value * 0.1f;
             g.ChangeProb = 0.2f; g.DirVar = 15; g.StopMean = 30; g.StopVar = 15;
             g.Health = 25f; g.Radius = 4f; g.Weight = 10; g.LiftStrength = 1;
+            g.DropFrom = 0f;
+            g.HopRest = 20;     // lands first
             Others.Add(g);
             return g;
         }
@@ -820,6 +1012,7 @@ namespace ARSandbox.AntColony
                         a.DeathTime = Time;
                         a.Variant = Random.Range(0, 2);
                         if (a.AttemptingLift && a.InLiftPosition && a.Lifted != null) DropLift(a.Lifted, a);
+                        a.AttemptingLift = false;
                         fieldForagers--;
                         totalForagers--;
                         a.Active = false;
@@ -887,15 +1080,21 @@ namespace ARSandbox.AntColony
             a.LiftAngle = angle;
             float r = a.Lifted.Radius;
             float radius = r - r * 0.1f * Random.value + r * 0.2f * Random.value;
+            // A dry place to stand, if there is one.
+            for (int i = 0; i < 10 && Blocked(a.Lifted.Pos + Heading(angle) * radius); i++) angle += 137.5f;
+            a.LiftAngle = NormaliseAngle(angle);
             a.LiftVec = Heading(angle) * radius;
         }
 
-        // Two or more ants stuck with a piece of fruit too heavy for them cut it down, until they can carry it.
+        // Two or more ants stuck with a piece of fruit too heavy for them cut it down, until they can carry it. A dead
+        // spider or grasshopper takes more of them, and gets lighter, not smaller.
         private void Trim(Agent t)
         {
-            if (t.Kind != AgentKind.Berry || t.WeightSupported < 2f || t.Weight <= 2f || IsLifted(t)) return;
-            float w = Mathf.Max(2f, t.Weight - 0.3f * TickSeconds);
-            t.Radius *= Mathf.Pow(w / t.Weight, 1f / 3f);
+            bool fruit = t.Kind == AgentKind.Berry;
+            float least = fruit ? 2f : 4f;
+            if (t.WeightSupported < least || t.Weight <= least || IsLifted(t)) return;
+            float w = Mathf.Max(least, t.Weight - 0.3f * TickSeconds);
+            if (fruit) t.Radius *= Mathf.Pow(w / t.Weight, 1f / 3f);
             t.Weight = w;
         }
 
@@ -941,8 +1140,10 @@ namespace ARSandbox.AntColony
                     // is easily missed by a big berry. Without a trail they go by memory, roughly towards the nest.
                     if (!t.CarryStarted) { t.CarryStarted = true; t.CarryDir = t.CarryGoal = WayHome(t.Pos); t.CarryNearest = float.MaxValue; }
                     // Trails cross and loop: when they've got no nearer home for a while they trust their memory instead.
-                    Nest home = OperatingNest();
-                    float toGo = home == null ? 0f : (home.Pos - t.Pos).magnitude;
+                    // (Nearer the way they'd have to walk, round any water.)
+                    Nest home = NearestNest(t.Pos);
+                    float toGo = Way.Distance(t.Pos);
+                    if (toGo < 0f) toGo = home == null ? 0f : (home.Pos - t.Pos).magnitude;
                     if (toGo < t.CarryNearest - 1f) { t.CarryNearest = toGo; t.CarryNearerAt = Time; }
                     else if (home != null && Time - t.CarryNearerAt > 3f && Time >= t.CarryMemoryUntil)
                     {
@@ -967,12 +1168,29 @@ namespace ARSandbox.AntColony
             t.CarryDir = NormaliseAngle(Mathf.LerpAngle(t.CarryDir, t.CarryGoal, 0.3f));
 
             Vector2 dir = Heading(t.CarryDir);
-            float probe = t.Radius * 0.8f + speed;
-            if (Blocked(t.Pos + dir * probe))
+            // Going by the trail it's kept well clear of water. Going by memory they know the way round, which may be
+            // a gap narrower than what they're carrying.
+            bool squeeze = Time < t.CarryMemoryUntil;
+            float probe = squeeze ? 0.6f + speed : t.Radius * 0.8f + speed;
+            if (Blocked(t.Pos))
             {
-                t.CarryGoal = BounceDir(t.Pos, t.CarryDir, probe);
-                if (Time >= t.CarryIgnoreUntil) t.CarryIgnoreUntil = Time + 1f;
-                if (Blocked(t.Pos)) FreeLifters(t);
+                // The water has risen round it, or the sand under it was dug: out to the nearest dry sand.
+                WashAshore(t);
+            }
+            else if (Blocked(t.Pos + dir * probe))
+            {
+                if (!squeeze && Way.Distance(t.Pos) >= 0f)
+                {
+                    // Water in the way: round it, the way they remember.
+                    t.CarryMemoryUntil = Time + 4f;
+                    t.CarryNearerAt = Time + 4f;
+                    t.CarryGoal = WayHome(t.Pos);
+                }
+                else
+                {
+                    t.CarryGoal = BounceDir(t.Pos, t.CarryDir, probe);
+                    if (Time >= t.CarryIgnoreUntil) t.CarryIgnoreUntil = Time + (squeeze ? 0.25f : 1f);
+                }
             }
             else
             {
@@ -985,11 +1203,15 @@ namespace ARSandbox.AntColony
             }
         }
 
-        // Roughly towards the nest, as well as an ant remembers it.
+        // Roughly towards the nest, as well as an ant remembers it: straight there, or if there's water between, the way
+        // round it.
         private float WayHome(Vector2 from)
         {
-            Nest nest = OperatingNest();
-            return nest == null ? Random.value * 360f : DirDeg(nest.Pos - from) + Random.Range(-20f, 20f);
+            Nest nest = NearestNest(from);
+            if (nest == null) return Random.value * 360f;
+            Vector2 along;
+            if (!ClearPath(from, nest.Pos, 0f) && Way.Along(from, 4, out along)) return DirDeg(along - from) + Random.Range(-8f, 8f);
+            return DirDeg(nest.Pos - from) + Random.Range(-20f, 20f);
         }
 
         // A direction bounced off the water or edge around `pos`: the heading reflected about the shore's normal
@@ -1013,7 +1235,7 @@ namespace ARSandbox.AntColony
         // ------ Foragers ------
         private void UpdateForager(Agent a)
         {
-            if (!a.Alive) return;
+            if (!a.Alive || Flying(a)) return;
             if (!a.ForceReturnHome && Time >= a.ReturnAt) a.ForceReturnHome = true;
             if (a.ForceReturnHome && !a.AttemptingLift)
             {
@@ -1034,8 +1256,12 @@ namespace ARSandbox.AntColony
 
         private void ForagingLogic(Agent a)
         {
-            if (a.HasFood || a.FearMode || a.ForceReturnHome) SearchForNest(a);
-            else SearchForFood(a);
+            // (Just thrown out of its nest, it runs anywhere.)
+            if (Time >= a.ScatterUntil)
+            {
+                if (a.HasFood || a.FearMode || a.ForceReturnHome) SearchForNest(a);
+                else SearchForFood(a);
+            }
             if (!a.Active || !a.Alive) return;
 
             ProbabilityToStop(a);
@@ -1228,7 +1454,13 @@ namespace ARSandbox.AntColony
             }
             else
             {
-                if (Blocked(a.Pos)) Kill(a);
+                if (Blocked(a.Pos))
+                {
+                    // Standing in a puddle: let go, and get out of it.
+                    DropLift(t, a);
+                    StopLifting(a);
+                    if (!Escape(a)) Kill(a);
+                }
                 // Nobody came to help: give up after a while (the original waited for ever).
                 else if (Time - a.LiftWaitStart > 30f)
                 {
@@ -1304,7 +1536,7 @@ namespace ARSandbox.AntColony
 
         private void UpdateSoldier(Agent s)
         {
-            if (!s.Alive) return;
+            if (!s.Alive || Flying(s)) return;
             if (!s.ForceReturnHome && Time >= s.ReturnAt) s.ForceReturnHome = true;
             if (s.ForceReturnHome && !s.FoundThreat)
             {
@@ -1489,17 +1721,12 @@ namespace ARSandbox.AntColony
         {
             foreach (Nest nest in Nests)
             {
-                if (nest.Gone) continue;
+                if (nest.Gone || nest.Entrance) continue;
                 float h = HeightAt(nest.Pos);
                 if (!nest.Destroyed)
                 {
                     bool flooded = WaterHeight >= 0 && HeightFraction(h) < WaterLevel + 0.1f;
-                    if (h - nest.StartHeight < -NestDigMetres || flooded)
-                    {
-                        nest.Destroyed = true;
-                        nest.BrokenHeight = h;
-                        DestroyNest(nest);
-                    }
+                    if ((h - nest.StartHeight < -NestDigMetres && !nest.Tunnelled) || flooded) Wreck(nest);
                 }
                 else if (h - nest.BrokenHeight > NestBuryMetres || UnderWater(nest.Pos))
                 {
@@ -1509,12 +1736,13 @@ namespace ARSandbox.AntColony
         }
 
         // The nest is wrecked: the queen escapes with some of the colony to found a new one.
-        private void DestroyNest(Nest nest)
+        public void Wreck(Nest nest)
         {
+            if (nest.Destroyed) return;
+            nest.Destroyed = true;
+            nest.BrokenHeight = HeightAt(nest.Pos);
             if (Queen == null || !Queen.Active) SpawnQueen(nest.Pos);
-            CreateAnts(30, nest.Pos, 0, true);
-            int n = Mathf.Min(10, totalSoldiers - fieldSoldiers);
-            for (int i = 0; i < n; i++) CreateSoldiers(1, nest.Pos, Random.value * 360f);
+            BurstOut(nest.Pos, Mathf.Clamp((totalForagers - fieldForagers) / 3, 30, 90), 10, 2f);
         }
 
         // ------ Food ------
@@ -1722,7 +1950,7 @@ namespace ARSandbox.AntColony
         private void DropMeal(Agent s)
         {
             if (s.Meal == null) return;
-            s.Meal.Pos = s.Pos + Heading(s.Dir) * s.Radius;
+            s.Meal.Pos = s.Meal.Shown = s.Pos + Heading(s.Dir) * s.Radius;
             s.Meal.DeathTime = Time;
             Dead.Add(s.Meal);
             s.Meal = null;
