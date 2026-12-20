@@ -378,6 +378,14 @@ namespace ARSandbox.AntColony
             return b.ToMesh("Ant Colony Carried " + type);
         }
 
+        // An ant egg (tinted): a smooth oval, long along z.
+        public static Mesh Egg()
+        {
+            var b = new Builder();
+            b.Ellipsoid(Vector3.zero, new Vector3(0.36f, 0.33f, 0.6f), 4, 7, Tinted);
+            return b.ToMesh("Ant Colony Carried Egg");
+        }
+
         // Food piles, about 1 across, on y = 0. (Fixed colours; the same seeds each time.)
         public static Mesh Food(int type)
         {

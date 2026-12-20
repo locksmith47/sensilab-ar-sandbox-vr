@@ -6,7 +6,9 @@
 //  Spiders and grasshoppers frighten them; frightened ants run home laying alarm scent and soldiers come out to
 //  fight; the dead are carried home, and so are the blueberries broken off a raspberry, by teams of ants. Dig up
 //  or flood the nest and the queen escapes to found a new one on high ground. Low ground below the water level
-//  is water, which the ants walk around.
+//  is water, which the ants walk around. Rain (from a hand, with Rain picked on the page) brings the water up a
+//  little, and it drains away again after; rain on the nest soaks in, and once it's full the ants rush out of every
+//  way in, carrying the eggs, and follow the queen to her new nest.
 //
 //  Hands: ants near a hand on the sand run from it. Hold an open hand, palm down, over the sand and what's picked on
 //  the page, a food, a spider or a grasshopper, drops from it (HandSimTrigger, the same gesture as rain in water mode). Fingers through the water make ripples (AntColonyRipples). The sand shows dirt
@@ -57,6 +59,17 @@ namespace ARSandbox.AntColony
         public float HandAnimalSeconds = 5f;
         public int MaxSpiders = 3, MaxGrasshoppers = 4;
 
+        [Header("Rain")]
+        // Rain brings the water up, this much of the sand's height range a second while it falls, up to RainRiseMost;
+        // RainDrainDelay seconds after it stops it drains away again, this much a second.
+        public float RainRiseMost = 0.1f;
+        public float RainRisePerSecond = 0.012f;
+        public float RainDrainPerSecond = 0.004f;
+        public float RainDrainDelay = 3f;
+        // The page's Rain on the Nest button: rain over the nest (or the highest ground) for this long.
+        public float ButtonRainSeconds = 9f;
+        public float ButtonRainRadiusMetres = 0.05f;
+
         public AntColonySim Sim { get { return sim; } }
         public AntColonyRipples Ripples { get { return ripples; } }
         public string Status { get; private set; }
@@ -66,6 +79,12 @@ namespace ARSandbox.AntColony
         public int FoodType { get; private set; }
         // Or one of these, when the page has a spider or a grasshopper picked: Spider, Grasshopper, or Berry for food.
         public AgentKind InHand { get; private set; } = AgentKind.Berry;
+        // Rain picked on the page: a hand held over the sand rains instead (once the queen is down).
+        public bool RainInHand { get; private set; }
+        public bool RainFromHand { get { return RainInHand && !WaitingForQueen; } }
+        // How far rain has brought the water up now (a fraction of the height range, on top of WaterLevel).
+        public float RainRise { get; private set; }
+        public bool Raining { get { return Time.time - lastRainTime < 0.3f; } }
         public AntColonyHistory History { get { return history; } }
         // Main-thread cost of the last frame's simulation steps, and of gathering what to draw (ms).
         public float LastTickMs { get; private set; }
@@ -99,6 +118,11 @@ namespace ARSandbox.AntColony
         private float lastEventTime = -100f;
         private int lastNestCount, lastEntrances;
         private bool wasScooped;
+        private float lastRainTime = -100f, appliedRise, buttonRainUntil;
+        private Vector2 buttonRainAt;
+        private ParticleSystem buttonRain;
+        private int lastFloods;
+        private bool wasSoaking;
 
         private const string WaterKey = "AntColony.WaterLevel";
         private const string ScentKey = "AntColony.ShowScent";
@@ -210,6 +234,7 @@ namespace ARSandbox.AntColony
             SandboxVRCamera.ScentOnSand = null;
             ground.Remove();
             ripples.Clear();
+            StopRain();
         }
 
         private void OnDestroy()
@@ -262,6 +287,7 @@ namespace ARSandbox.AntColony
             }
 
             using (HandsMarker.Auto()) HandleHands(size);
+            UpdateRain(Time.deltaTime);
             using (RipplesMarker.Auto())
             {
                 if (ripples.Ensure(size)) ripples.UpdateWet(sim, 12);
@@ -455,12 +481,14 @@ namespace ARSandbox.AntColony
         {
             if (sim == null || !sim.HeightsReady) { needsStart = true; return; }
             sim.Freeze();
+            StopRain();
             sim.SetWaterLevel(WaterLevel);
             sim.Reset();
             history.Clear();
             WaitingForQueen = true;
             lastNestCount = lastEntrances = 0;
-            wasScooped = false;
+            lastFloods = 0;
+            wasScooped = wasSoaking = false;
             lastEvent = null;
             nextHandFood[0] = nextHandFood[1] = Time.time + 1f;
             // The nest frame back on the shelf too (as the garden's reset does for the sun).
@@ -503,18 +531,23 @@ namespace ARSandbox.AntColony
         public void SetFoodType(int type)
         {
             InHand = AgentKind.Berry;
+            RainInHand = false;
             FoodType = Mathf.Clamp(type, 0, FoodSource.Types - 1);
             PlayerPrefs.SetInt(FoodKey, FoodType);
             PlayerPrefs.Save();
         }
 
         // Spider or Grasshopper. (Not saved: the next visit starts with food again.)
-        public void SetAnimalInHand(AgentKind kind) { InHand = kind; }
+        public void SetAnimalInHand(AgentKind kind) { InHand = kind; RainInHand = false; }
+
+        // Rain in place of food (not saved either). What was picked before stays picked underneath.
+        public void SetRainInHand() { RainInHand = true; }
 
         // The page's button: one of what's picked, somewhere on the sand.
         public void DropPicked()
         {
-            if (InHand == AgentKind.Spider) AddSpider();
+            if (RainInHand) RainOnNest();
+            else if (InHand == AgentKind.Spider) AddSpider();
             else if (InHand == AgentKind.Grasshopper) AddGrasshopper();
             else DropFood();
         }
@@ -562,7 +595,7 @@ namespace ARSandbox.AntColony
             if (sim != null && sim.HeightsReady)
             {
                 sim.Freeze();
-                sim.SetWaterLevel(WaterLevel);
+                sim.SetWaterLevel(WaterLevel + appliedRise);
             }
             PlayerPrefs.SetFloat(WaterKey, WaterLevel);
             PlayerPrefs.Save();
@@ -580,6 +613,124 @@ namespace ARSandbox.AntColony
             ShowScent = on;
             PlayerPrefs.SetInt(ScentKey, on ? 1 : 0);
             PlayerPrefs.Save();
+        }
+
+        // ------ Rain ------
+        // From a hand held over the sand with Rain picked (HandSimTrigger calls this every frame it rains): rain over
+        // a circle this wide round the world point on the sand under it.
+        public void RainWorld(Vector3 onSand, float radiusMetres, float dt)
+        {
+            if (sim == null || !Ready || !sim.HeightsReady || WaitingForQueen) return;
+            Rain(ToSim(VRCamera.Placement.InverseTransformPoint(onSand), simSize), radiusMetres / AntColonySim.UnitMetres, dt);
+        }
+
+        // The page's button: a shower over the nest (or the highest ground, with no nest yet).
+        public void RainOnNest()
+        {
+            if (sim == null || !sim.HeightsReady || WaitingForQueen) { Event("Set down the queen first"); return; }
+            Nest home = sim.OperatingNest();
+            buttonRainAt = home != null ? home.Pos : sim.HighGround();
+            buttonRainUntil = Time.time + ButtonRainSeconds;
+            Event("Rain is coming down on the nest");
+        }
+
+        private void Rain(Vector2 at, float radiusUnits, float dt)
+        {
+            lastRainTime = Time.time;
+            RainRise = Mathf.Min(RainRiseMost, RainRise + RainRisePerSecond * dt);
+            sim.RainOn(at, radiusUnits, dt);
+            // Drops landing on the water ring it.
+            for (int i = 0; i < 3; i++)
+            {
+                Vector2 p = at + Random.insideUnitCircle * radiusUnits;
+                if (!sim.UnderWater(p)) continue;
+                ripples.Disturb(p.x * AntColonySim.UnitMetres - simSize.x * 0.5f, p.y * AntColonySim.UnitMetres - simSize.y * 0.5f, 0.12f, 0.005f);
+            }
+        }
+
+        private void UpdateRain(float dt)
+        {
+            bool showering = Time.time < buttonRainUntil && !WaitingForQueen;
+            if (showering) Rain(buttonRainAt, ButtonRainRadiusMetres / AntColonySim.UnitMetres, dt);
+            ShowButtonRain(showering);
+            if (Time.time - lastRainTime > RainDrainDelay) RainRise = Mathf.Max(0f, RainRise - RainDrainPerSecond * dt);
+            // In steps of a hundredth of the range: the ground, ripples and ways home are worked out again each time
+            // the water moves, so not every frame.
+            float rise = Mathf.Round(RainRise * 100f) / 100f;
+            if (rise != appliedRise && sim.HeightsReady)
+            {
+                appliedRise = rise;
+                sim.SetWaterLevel(Mathf.Clamp01(WaterLevel + rise));
+            }
+        }
+
+        private void StopRain()
+        {
+            RainRise = appliedRise = 0f;
+            lastRainTime = -100f;
+            buttonRainUntil = 0f;
+            ShowButtonRain(false);
+        }
+
+        // The button's shower: streaks falling from above the sand on to the spot.
+        private void ShowButtonRain(bool on)
+        {
+            if (!on)
+            {
+                if (buttonRain != null && buttonRain.isEmitting) buttonRain.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+                return;
+            }
+            if (buttonRain == null)
+            {
+                buttonRain = MakeRain();
+                if (buttonRain == null) return;
+            }
+            Transform tray = VRCamera.Placement;
+            const float fall = 0.3f;
+            var local = new Vector3(buttonRainAt.x * AntColonySim.UnitMetres - simSize.x * 0.5f, sim.HeightAt(buttonRainAt) + fall,
+                                    buttonRainAt.y * AntColonySim.UnitMetres - simSize.y * 0.5f);
+            buttonRain.transform.SetPositionAndRotation(tray.TransformPoint(local), Quaternion.LookRotation(-tray.up));
+            var main = buttonRain.main;
+            main.startLifetime = fall / 2f;
+            var shape = buttonRain.shape;
+            shape.radius = ButtonRainRadiusMetres;
+            if (!buttonRain.isEmitting) buttonRain.Play();
+        }
+
+        private ParticleSystem MakeRain()
+        {
+            Shader shader = Resources.Load<Shader>("HandEffects/HandEffect");
+            if (shader == null) shader = Shader.Find("Hidden/Sandbox/HandEffect");
+            if (shader == null) return null;
+            var material = new Material(shader) { name = "Ant Colony Rain" };
+            material.SetFloat("_Shape", 0);
+            material.SetFloat("_Core", 1.6f);
+            var go = new GameObject("Ant Colony Rain");
+            go.transform.SetParent(transform, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.7f, 2.2f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.004f, 0.007f);
+            main.startColor = new Color(0.65f, 0.8f, 1f, 0.7f);
+            main.maxParticles = 600;
+            var emission = ps.emission;
+            emission.rateOverTime = 700f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 3f;
+            shape.radius = ButtonRainRadiusMetres;
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.velocityScale = 0.025f;
+            renderer.lengthScale = 1f;
+            return ps;
         }
 
         // ------ Status ------
@@ -613,12 +764,22 @@ namespace ARSandbox.AntColony
             if (alive < lastNestCount) Event("The nest is wrecked! The queen is looking for a new one");
             else if (alive > lastNestCount) Event("The queen has dug a new nest");
             lastNestCount = alive;
+            int eggsCarried = 0;
+            foreach (Agent a in sim.Foragers) if (a.HasEgg && a.Alive) eggsCarried++;
+            if (sim.Floods > lastFloods)
+                Event(eggsCarried > 0 ? "The nest has flooded! The ants are rushing out with the eggs"
+                                      : "The nest has flooded! The ants are rushing out");
+            lastFloods = sim.Floods;
+            bool soaking = Raining && sim.NestSoak > 0.2f;
+            if (soaking && !wasSoaking) Event("The rain is soaking into the nest...");
+            wasSoaking = soaking;
 
             string colony;
             if (home == null && sim.Queen == null && sim.FieldForagers == 0)
                 colony = "No colony left: press New Colony";
             else
                 colony = string.Format("{0} ants; {1} food stored", sim.OutCount + sim.InNestCount, sim.Stored.Count);
+            if (eggsCarried > 0) colony += string.Format("; {0} eggs being carried", eggsCarried);
             Status = (lastEvent != null && Time.time - lastEventTime < 6f && lastEvent.Length > 0) ? lastEvent : colony;
         }
     }
